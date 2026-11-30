@@ -691,3 +691,22 @@ The MAC-AMP native workflow's organism-specific configuration consumption must b
 Apply on a separate review branch because the adapter return format has changed. Review `git diff` before merging with teammates' work.
 
 **Patch verification:** 91 pytest tests passed and the standalone RL-Diffusion review smoke tests passed in the authoring environment.
+
+## 19. Local job-review lifecycle scaffold — 2026-11-25
+
+This additive patch builds on Section 18. It starts the application/job-management milestone with a **mock-only**, synchronous local implementation. The existing interpreter, validator, and adapters are unchanged.
+
+- `core/review_jobs.py`: `ResourceRegistration` records trusted application-supplied logical resource metadata; `ResourceReviewRegistry` detects missing registrations and mismatched algorithm/field roles. Registration does not prove a file exists or a checkpoint is compatible. `ReviewJobService.submit()` accepts an existing `PipelineResult`, rechecks the shared contract, blocks rejected requests or unregistered references, and records a job ID, status and review warnings. The `run_mock()` method advances a queued job through `running_mock` to `completed_mock` and returns fixed synthetic output. The job retains `execution_ready=False` throughout. The service supports `get()` and `list_jobs()` using independent snapshots.
+- `run_review_demo.py`: demonstrates the job lifecycle with a synthetic metadata-only fixture. It makes no API calls and accesses no datasets or model files.
+- `tests/test_review_jobs.py`: ten offline regression tests, including a test of the existing natural-language review pipeline using a deterministic fake provider. Tests cover blocked requests, registry consistency, lifecycle transitions, duplicate execution, and independent snapshots.
+
+### Windows PowerShell verification
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe run_review_demo.py
+```
+
+The demo should print `queued_mock` and `completed_mock`, with `scientific_output: false` and `execution_ready: false`. These statuses establish only that the simulated application lifecycle works. IDs and state are held in memory and are discarded when the process exits. There is no background worker, database, frontend, subprocess launch, scientific output, native argument generation, or compatibility certification. The remaining native resource/entrypoint verification and supervised scientific execution remain outside this patch. Do not use registered metadata as evidence of scientific readiness.
+
+**Verification:** 101 pytest tests passed (91 previous + 10 new); the offline demo and standalone RL-Diffusion review smoke tests passed. No real API calls or model runs were performed.
