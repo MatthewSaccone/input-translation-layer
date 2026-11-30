@@ -791,3 +791,98 @@ Stop the server with Ctrl+C, restart it against the same database, and retrieve 
 - The API accepts only the exact configured loopback Host and rejects foreign Origin headers. POST requires `X-Review-Mode: mock` and an empty body. These restrictions reduce unwanted browser access; they do not authenticate local processes. Do not expose the service through a reverse proxy, LAN binding, or tunnel. Future browser integration needs same-origin delivery or explicitly reviewed local origin handling.
 - The only write endpoint completes an existing mock job. New job creation still uses the local review service or synthetic demo; there is no arbitrary request submission endpoint. The synchronous mock transition is not a background worker. No actual scientific output is produced.
 - No `.env` file was extracted, opened, or included in the patch. Existing optional LLM provider behavior remains outside this change.
+
+## 22. Unified repository local mock-review frontend — 2026-11-30
+
+**Architecture decision:** Keep the platform frontend and existing Python backend in the main `input-translation-layer` repository. The separately proposed HULAB frontend patch is superseded and is not required. Leave the HULAB reference repository unchanged.
+
+**Backend verification:** The team reported 124 tests passed in 5.40s on Windows, retrieval of a completed mock job after clearing the server port, and successful push of commit `6334635` on `main`. The successful restart launch command was not included in the transcript.
+
+**Changes:** Add `frontend/` containing a standalone HTML/JavaScript/CSS review page, existing restricted review client and proxy, eight Node tests, a frontend-specific `.gitignore`, and minimal Vite configuration and package manifest. No HULAB authentication, React workspace, external fonts, model code, database changes or cloud infrastructure is included. The Vite dev server binds to `127.0.0.1:5173` and proxies only existing mock-review endpoints to `127.0.0.1:8765`. The frontend displays metadata, job history, events and explicitly synthetic results, and permits explicit mock completion only. It is not a full scientific workspace.
+
+### Windows PowerShell verification
+
+From the repository root:
+
+```powershell
+cd .\frontend
+npm install
+npm test
+npm run dev
+```
+
+In a separate terminal at the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe run_review_api.py --database .\data\review-jobs.sqlite3
+```
+
+Visit `http://127.0.0.1:5173/`. Check `http://127.0.0.1:5173/local-review-api/health` and existing job history. Use the existing offline demo's `--queue-only` option with the same database to add a synthetic fixture, refresh and complete it in the UI. Confirm `execution_ready: false` and `scientific_output: false`. Verify disconnection/recovery and restart persistence. Commit the generated `frontend/package-lock.json` with the source; do not commit `node_modules` or generated databases.
+
+**Verification and limitations:** All eight frontend client/proxy tests and syntax checks passed under Node 22. The actual Vite install/launch and browser UI were not tested for this revised standalone package. Backend source is unchanged. A package download is needed for initial Vite setup; no external service is required for review-mode operation. The standalone HTML/JS implementation is an interim frontend, not yet a React conversion. No `.env` files were opened, copied or included in the patch.
+
+
+## 23. Local chat-style research assistant — 2026-11-30
+
+**Scope:** Replace the unified repository's default review dashboard with a chat-style research assistant, while keeping the original dashboard at `/review.html`. The old HULAB ZIPs were previously generated artifacts and were not used for this design. The source baseline is the existing unified frontend and persistent review backend. No changes to HULAB, native model adapters, validator, SQLite schema, or Python dependencies are required.
+
+### Implementation
+
+- `frontend/index.html`, `frontend/chat/page.js`, `frontend/chat/chat.css`: responsive chat workspace with independent prompt turns, example prompts, selected registered resource metadata, pipeline stage summaries, expandable request JSON and adapter previews, explicit queue/complete buttons, recent persistent jobs, and theme control. Chat messages are held only in the browser page and are cleared by New chat or reload. The new chat screen is English; the original bilingual review dashboard remains available at `frontend/review.html`.
+- `frontend/local-review/client.js`, `frontend/local-review/proxy.mjs`: narrowly scoped additions for chat capabilities, bounded JSON preview input and single-use preview approval. The existing fixed loopback destination, exact Host/Origin checks, explicit mock mode, credential stripping, method/path allowlist, and no-body rule for non-preview writes are retained. The preview request is capped at 16 KiB and 2,000 prompt characters; chunked bodies are rejected.
+- `core/chat_preview.py`, `core/review_api.py`, `run_review_api.py`: use the existing `prepare_from_prompt` pipeline with an explicitly injected provider. Default mode uses three exact, labelled deterministic examples (not language understanding). Optional `--ollama-model` uses a locally installed Ollama model through fixed loopback port 11434, checks installed model metadata, requests the existing structured extraction schema, and never falls back to OpenAI or auto-downloads weights. Configure Ollama itself for offline/local operation before enabling it; its daemon is outside this application's control.
+- New API routes: `GET /chat/capabilities`, `POST /chat/preview`, `POST /chat/previews/{preview_id}/queue`. Preview validation and selected resource role checks are performed by the existing Python services. Only eligible server-side previews receive an approval token; tokens are one-use, expire after ten minutes, and are held in a bounded in-memory cache. No job is created until approval. Existing mock completion writes the fixed synthetic result and history to SQLite. There is no native execution endpoint or claim of scientific readiness. Resource registrations are metadata, not proof of file existence or suitability.
+- `tests/test_chat_preview.py`, `frontend/tests/chat.test.mjs`, `frontend/package.json`: additional offline API, provider-transport, and client/proxy tests, with the existing test scripts retained through the expanded npm test glob.
+
+### Windows PowerShell verification
+
+Stop the old backend and frontend servers before extracting this patch into the root of `input-translation-layer`. Keep the existing SQLite database and dependencies.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+Push-Location .\frontend
+npm test
+Pop-Location
+.\.venv\Scripts\python.exe run_review_api.py --database .\data\review-jobs.sqlite3
+```
+
+In a second terminal at repository root:
+
+```powershell
+cd .\frontend
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/`. Select the first example, expand Resource metadata and select the existing `demo_metadata_only` registration for RL-Diffusion (if missing, use `run_review_demo.py --database .\data\review-jobs.sqlite3 --queue-only` to register the synthetic metadata). Send the request; inspect its JSON and preview. Approve and complete the mock job explicitly. Verify its persisted record through the sidebar or `/review.html`. Try the ambiguous example and verify that it cannot be queued. Clear selected RL-Diffusion metadata before reviewing the MAC-AMP example.
+
+Optional real local interpretation: with an already installed and locally running Ollama model, stop the review backend, then start it with `--ollama-model <installed-model-name>`. Do not select cloud models; verify the Ollama installation is configured to run offline. The optional provider is not a native scientific model runner.
+
+**Verification:** 135 Python tests passed (124 prior + 11 new); 10 Node tests passed (8 prior + 2 new). Live HTTP test using the actual FastAPI server and Node proxy confirmed preview, approval, completion, and SQLite retrieval after shutdown. The browser's environment policy blocked localhost navigation, so actual browser rendering and Vite startup on Windows remain to be verified. Ollama transport/schema was tested with a mock HTTP transport, not a real installed local model. No `.env` files were opened, copied, or included; no external inference or native scientific runs occurred.
+
+## 24. Supervisor-inspired light and dark workspace — 2026-11-30
+
+**Scope:** Restyle the local chat and job review pages using the supervisor team's supplied seven-page design PDF as the sole visual reference. Pages 1–6 establish the navy workspace, cyan accent, inset sidebar, breadcrumb header and framed content; the light companion palette is a new adaptation because the PDF shows dark screens only. Retain the existing Drug Discovery Platform identity and implemented routes rather than adding nonfunctional catalog/workflow links. The original HULAB repository remains unchanged.
+
+**Files:** `frontend/index.html`, `frontend/review.html`, `frontend/chat/page.js`, `frontend/local-review/shell.css` (new), `frontend/local-review/theme-init.js` (new). Shared shell tokens apply to both screens; theme initialization reads the existing `local-review-theme` browser preference before first paint. The connection indicator reflects actual chat API connection state. No new dependencies, external fonts, cloud services, API endpoints, schema changes or scientific execution are introduced. Review page language switching is retained for existing translated content; newly added shared navigation and chat remain English.
+
+**Installation:** The cumulative `supervisor-style-chat-patch.zip` includes the preceding Section 23 chat patch and this redesign; apply it to the root of the existing unified repository after Section 22, or over Section 23. Preserve independent changes and merge the changelog if necessary. Restart the existing backend and frontend. Run `npm test` inside `frontend` and `python -m pytest -q` in the repository root using the existing virtual environment. Verify chat preview, explicit mock approval/completion, review page, theme switching across reloads/navigation, and narrow viewport layout on Windows.
+
+**Verification:** All 10 existing Node tests and 135 Python tests passed in the authoring environment. Static Chromium renders with illustrative job records were inspected in both themes and checked at a 390px viewport for horizontal overflow. The browser administrator policy prevented live localhost navigation; interactive theme switching, live UI and Windows verification remain pending. The preview images are static renderings, not evidence of a running backend. No `.env` files were accessed.
+
+## 25. Supervisor layout refinement — 2026-11-30
+
+**Scope:** Match the supplied design PDF's page-one formatting more closely, rather than only its colour palette. The research assistant now uses a compact icon/title/subtitle header, metadata chips, underlined navigation tabs, an inset sidebar proportional to the desktop viewport, and a bordered two-column workbench. The left pane contains the chat and resource picker; the right pane shows the latest server response with Preview, Request JSON and Adapter tabs. The existing job-review page shares the same layout language. Both themes remain local and share the existing stored preference. Narrow screens stack the panes. The reference PDF shows only dark mode; the light palette is an adaptation. No unimplemented navigation or research tools have been added.
+
+**Files changed relative to Section 24:** `frontend/index.html`, `frontend/review.html`, `frontend/chat/page.js`, `frontend/local-review/shell.css`, and this changelog. The read-only output inspector displays the latest returned preview or job (not a scientific result); JSON/adapter tabs indicate when those data are unavailable for a saved job. Approval and mock completion remain in the conversation. New chat resets the inspector; sending a prompt collapses the resource picker without changing selected references. No Python implementation, API contracts, storage or dependencies changed relative to Section 24.
+
+**Verification:** 10 existing Node tests passed and the unchanged 135-test Python suite passed. Chromium interaction checks using the actual frontend HTML/CSS/JS with mocked API responses verified preview tabs, approval/completion UI, new-chat reset, theme switching and no horizontal overflow at 390px. Desktop screenshots in both themes use illustrative records and are not a live backend run. Windows Vite launch and real browser-to-backend interaction remain to be verified. No `.env` files were inspected or included. The cumulative ZIP includes Section 23/24 files for installation over the Section 22 unified frontend or subsequent patches. Preserve any independent changes, particularly to this changelog, before extracting.
+
+## 26. Full HU LAB-style local application shell — 2026-11-30
+
+**Scope:** Extend the supervisor's seven-page design across the entire unified frontend, rather than just the assistant. The root URL now opens a landing page; `/assistant.html` opens Agent Builder, `/review.html` opens Experiments (existing job review), and `/workspace.html#…` opens Models, Applications, Workflows, My models/applications/workflows, Compound library, Settings and Help. Shared navigation, page layout, filters, cards and saved collections use the same navy/cyan dark theme and adapted light theme. Theme selection persists using the existing local storage key. Model cards link to the relevant assistant example without automatically sending or approving it. Catalog search, category filters, integrated-only filtering, adding/removing saved entries and the saved collections are frontend functionality; collections are browser-local and not SQLite data.
+
+**Files:** Complete `frontend/` source/configuration/test tree is included, including `vite.config.mjs`, `.gitignore`, shared styles, previous chat and job-review modules and both previous test files. Added `assistant.html`, `workspace.html`, `platform/{catalog.js,shell.js,workspace.js,home.js,assistant-entry.js,review-entry.js,platform.css}`, `tests/platform.test.mjs`, and 11 compressed WebP design assets under `public/design-assets/`. Replaced `index.html` with the homepage; enhanced the existing assistant and review pages with the shared navigation. The backend, existing database, and Python dependencies are unchanged. No new npm dependencies; no bundled dependency directories, font files, credentials, database or `.env` files.
+
+**Reference assets:** The homepage's binding-pocket illustration and ten chemistry tool cover images were taken from the supervisor-provided original `DrugDiscoveryPlatform-HULAB/workbench/public/assets/` archive (`protein-pocket.png`, `tools/*-v2.png`), resized and encoded as WebP. They are illustrations, not generated or measured outputs. Confirm the lab's permission to redistribute these assets and HU LAB branding before publishing publicly. Catalog entries and workflow names are adapted from the supplied PDF; they are reference/planned integrations except for the existing two review adapters, the assistant, job review, and the existing request-review flow. No claim of implemented molecule rendering, native inference, chemistry tool execution, compound persistence, or multi-model workflow execution is made. The new catalog pages are English; the existing review-page language control is retained.
+
+**Verification:** 16/16 Node tests passed (10 existing + 6 catalog, saved state and packaging tests); 135/135 Python regression tests passed against the reconstructed previously verified backend. Live HTTP testing through the unchanged restricted proxy and actual local FastAPI backend with an isolated test database confirmed health, capabilities, job and resource reads, structured RL-Diffusion fixture preview, explicit mock approval and mock completion. No model was invoked. Chromium static desktop renders of the homepage, model list, applications, workflows and assistant in both themes were created from the actual styling and view functions with illustrative state. Browser administrator policy blocked live localhost navigation; interactive browser verification is pending. Offline npm installation was blocked by an uncached Vite dependency; Vite startup still needs verification on Windows. The user had already verified 135 Python tests and installed Vite; the new package restores the entire frontend foundation rather than relying on earlier partial patches. Run `npm --prefix .\frontend test` from the root and launch both local servers. Preserve independent frontend/changelog edits before extracting.

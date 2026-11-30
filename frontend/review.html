@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="/local-review/theme-init.js"></script>
+<title>Drug Discovery Platform · Local review</title>
+  <link rel="stylesheet" href="/local-review/base.css">
+  <link rel="stylesheet" href="/local-review/review.css">
+<link rel="stylesheet" href="/local-review/shell.css">
+<link rel="stylesheet" href="/platform/platform.css">
+</head>
+<body>
+<div class="app-shell review-shell">
+<aside class="sidebar shell-sidebar" aria-label="Workspace navigation"><a class="shell-brand" href="/" aria-label="Drug Discovery Platform home">DRUG DISCOVERY <span>PLATFORM</span><small>Local research workspace</small></a><div class="sidebar-title">Workspace</div><a class="nav " href="/"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/><path d="M8 9h8m-8 3h5"/></svg><span>Research assistant</span></a><a class="nav active" href="/review.html" aria-current="page"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg><span>Job review &amp; resources</span></a><div class="sidebar-title section-title">Algorithms</div><div class="algorithm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><div><span>MAC-AMP</span><small>Peptide design · preview</small></div></div><div class="algorithm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><div><span>RL-Diffusion</span><small>Molecule design · review</small></div></div><div class="sidebar-footer"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01m4-10h6m-6 10h6"/></svg><div>Compute environment<small>Local workspace · mock only</small></div></div></aside>
+<header class="shell-header"><div class="breadcrumb"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>Workspace</span><span class="crumb-divider">/</span><strong data-text="title">Local job review</strong></div><div class="review-controls"><button type="button" id="theme" class="review-button theme-control">Light / dark</button><button type="button" id="language" class="review-button">中文</button></div></header>
+  <main class="review-main" id="review">
+    <section class="review-heading"><div class="page-identity"><div class="page-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg></div><div><h1 data-text="title">Local job review</h1><p class="page-subtitle" data-text="subtitle">Persistent records from the local review API.</p></div></div><button type="button" id="refresh" class="review-button" data-text="refresh">Refresh</button></section>
+    <nav class="workspace-tabs" aria-label="Workspace views"><a href="/assistant.html">Assistant</a><a href="/review.html" aria-current="page">Job review &amp; resources</a></nav>
+    <p class="review-notice" data-text="notice">Mock review only. No scientific model is invoked; results are synthetic and execution readiness is false.</p>
+    <p id="connection" role="status" aria-live="polite"></p><p id="error" role="alert" hidden></p>
+    <div class="review-grid"><section class="review-panel"><h2 data-text="jobs">Job history</h2><p id="empty" data-text="empty" hidden>No jobs yet. Use the existing offline demo to create a queued mock record.</p><div class="review-scroll"><table id="job-table" hidden><thead><tr><th data-text="id">Job ID</th><th data-text="algorithm">Algorithm</th><th data-text="status">Status</th></tr></thead><tbody id="job-rows"></tbody></table></div></section>
+    <section class="review-panel"><h2 data-text="details">Job details</h2><p id="selection" data-text="select">Select a job to inspect its review record.</p><div id="job-details" hidden></div></section></div>
+    <section class="review-panel review-resources"><h2 data-text="resources">Registered resource metadata</h2><p id="resource-empty" data-text="noResources" hidden>No resource registrations.</p><div class="review-scroll"><table id="resource-table" hidden><thead><tr><th data-text="reference">Reference</th><th data-text="algorithm">Algorithm</th><th data-text="field">Input field</th></tr></thead><tbody id="resource-rows"></tbody></table></div></section>
+  </main>
+</div>
+  <script type="module" src="/platform/review-entry.js"></script>
+</body></html>

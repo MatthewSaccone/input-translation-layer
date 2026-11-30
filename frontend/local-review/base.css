@@ -1,0 +1,4 @@
+/* Standalone local interface; no external fonts or assets. */
+:root{color-scheme:dark;--bg:#151719;--panel:#202326;--panel2:#292d31;--text:#eff0f2;--muted:#aeb4ba;--border:#454a50;--cyan:#9ec9e3}
+:root[data-theme="light"]{color-scheme:light;--bg:#f5f6f7;--panel:#fff;--panel2:#eceff1;--text:#25292d;--muted:#555f68;--border:#c8cdd2;--cyan:#175e82}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;font-size:14px;line-height:1.5}h1,h2,h3,p{margin:0}h1{font-size:28px}h2{font-size:18px}h3{font-size:15px}a{color:var(--cyan);text-decoration:none}button{cursor:pointer;font:inherit}button:disabled{cursor:default;opacity:.6}button:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:3px} [hidden]{display:none!important}
