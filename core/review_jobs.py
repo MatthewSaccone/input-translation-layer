@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.review_storage import SQLiteReviewStore
 from uuid import uuid4
 
 from core.pipeline import PipelineResult
@@ -31,12 +34,16 @@ class ResourceRegistration:
 
 
 class ResourceReviewRegistry:
-    """In-memory catalog of declared resource identifiers for a review session."""
+    """Catalog of declared resource identifiers; optionally persisted locally."""
 
-    def __init__(self) -> None:
+    def __init__(self, store: SQLiteReviewStore | None = None) -> None:
+        self._store = store
         self._entries: dict[str, ResourceRegistration] = {}
 
     def register(self, entry: ResourceRegistration) -> None:
+        if self._store is not None:
+            self._store.register(entry)
+            return
         # Do not silently replace an existing registration with different metadata.
         existing = self._entries.get(entry.reference)
         if existing is not None and existing != entry:
@@ -47,7 +54,8 @@ class ResourceReviewRegistry:
         """Check reference identity and role without opening any resource files."""
         issues = []
         for input_field, reference in inputs.items():
-            entry = self._entries.get(reference)
+            entry = (self._store.get_resource(reference) if self._store is not None
+                     else self._entries.get(reference))
             if entry is None:
                 issues.append(f"Unregistered reference for {input_field}")
             elif (entry.algorithm_id, entry.input_field) != (algorithm_id, input_field):
@@ -79,16 +87,18 @@ class ReviewJobService:
         "review_preview_only",
     })
 
-    def __init__(self, registry: ResourceReviewRegistry | None = None) -> None:
-        self.registry = registry if registry is not None else ResourceReviewRegistry()
+    def __init__(self, registry: ResourceReviewRegistry | None = None, *,
+                 store: SQLiteReviewStore | None = None) -> None:
+        if store is not None and registry is not None:
+            raise ValueError("Use the store-backed registry created by the service")
+        self._store = store
+        self.registry = registry if registry is not None else ResourceReviewRegistry(store)
         self._jobs: dict[str, ReviewJob] = {}
 
     def submit(self, preview: PipelineResult) -> ReviewJob:
         """Review an existing pipeline result and queue a mock job if eligible."""
         report = validate_translation_request(preview.request)
         job = ReviewJob(job_id=uuid4().hex, status="submitted", events=["submitted"])
-        self._jobs[job.job_id] = job
-
         # Never allow invalid or adapter-rejected requests into the mock queue.
         if not report.valid or preview.status not in self._PREVIEW_STATUSES:
             job.status = "blocked"
@@ -96,7 +106,7 @@ class ReviewJobService:
                 "No accepted non-executing preview is available.",
             )
             job.events.append("blocked")
-            return deepcopy(job)
+            return self._save_new(job)
 
         job.algorithm_id = report.request["algorithm_id"]
         job.operation = report.request["operation"]
@@ -110,11 +120,18 @@ class ReviewJobService:
         else:
             job.status = "queued_mock"
         job.events.append(job.status)
+        return self._save_new(job)
+
+    def _save_new(self, job: ReviewJob) -> ReviewJob:
+        if self._store is not None:
+            self._store.insert_job(job)
+        else:
+            self._jobs[job.job_id] = job
         return deepcopy(job)
 
     def run_mock(self, job_id: str) -> ReviewJob:
         """Advance a queued job using synthetic status-only output."""
-        job = self._jobs[job_id]
+        job = self.get(job_id) if self._store is not None else self._jobs[job_id]
         if job.status != "queued_mock":
             raise ValueError("Only queued mock jobs can run")
         job.status = "running_mock"
@@ -124,11 +141,17 @@ class ReviewJobService:
                       "message": "Mock lifecycle completed; no model was invoked."}
         job.status = "completed_mock"
         job.events.append(job.status)
+        if self._store is not None:
+            self._store.complete_mock(job)
         return deepcopy(job)
 
     def get(self, job_id: str) -> ReviewJob:
         # Copies prevent callers from modifying the service's internal records.
+        if self._store is not None:
+            return self._store.get_job(job_id)
         return deepcopy(self._jobs[job_id])
 
     def list_jobs(self) -> list[ReviewJob]:
+        if self._store is not None:
+            return self._store.list_jobs()
         return [deepcopy(job) for job in self._jobs.values()]

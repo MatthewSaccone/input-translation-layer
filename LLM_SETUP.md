@@ -710,3 +710,36 @@ This additive patch builds on Section 18. It starts the application/job-manageme
 The demo should print `queued_mock` and `completed_mock`, with `scientific_output: false` and `execution_ready: false`. These statuses establish only that the simulated application lifecycle works. IDs and state are held in memory and are discarded when the process exits. There is no background worker, database, frontend, subprocess launch, scientific output, native argument generation, or compatibility certification. The remaining native resource/entrypoint verification and supervised scientific execution remain outside this patch. Do not use registered metadata as evidence of scientific readiness.
 
 **Verification:** 101 pytest tests passed (91 previous + 10 new); the offline demo and standalone RL-Diffusion review smoke tests passed. No real API calls or model runs were performed.
+
+## 20. Persistent local job-review storage — 2026-11-30
+
+**Scope:** Add optional SQLite persistence to the existing metadata-only mock job-review lifecycle. The default in-memory mode is unchanged. No cloud service, database server, third-party dependency, native model execution, or live API call is required by this addition.
+
+### Files changed
+
+- `core/review_storage.py` (new): file-backed `SQLiteReviewStore` using Python's standard-library `sqlite3`. Schema version 1 contains `resources`, `jobs`, `job_events`, and `results`. Connections are scoped to individual transactions and closed afterwards. Resource registrations are idempotent; conflicting registrations are rejected. A conditional state update prevents duplicate completion across independent service instances. Job completion, its ordered events and the fixed synthetic result are committed together or rolled back together. Persisted records never indicate scientific execution readiness.
+- `core/review_jobs.py`: optional `store=` argument to `ReviewJobService` and `ResourceReviewRegistry`. Existing service methods and in-memory defaults remain compatible. The service constructs its own store-backed registry when persistence is enabled.
+- `run_review_demo.py`: optional `--database` enables local persistence; `--list` reads history without submitting a job. Original invocation continues to use in-memory storage.
+- `tests/test_review_storage.py` (new): eleven offline tests for restart persistence, registration conflicts, blocked/queued/completed jobs, snapshot independence, missing IDs, concurrent completion, transaction rollback, synthetic-result restrictions, schema version checks and isolated database files.
+- `LLM_SETUP.md`: this entry records the implementation and verification.
+
+### Windows PowerShell verification
+
+Run from the repository root with the existing virtual environment. The `data/` directory is already ignored by Git; it is created automatically when required.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe run_review_demo.py --database .\data\review-jobs.sqlite3
+.\.venv\Scripts\python.exe run_review_demo.py --database .\data\review-jobs.sqlite3 --list
+```
+
+The last command is a separate process and should retrieve the completed job with the same ID, ordered events, `execution_ready: false` and `scientific_output: false`. Repeated demo invocations create distinct jobs and retain prior records. No dependency installation is needed for this patch.
+
+### Verified results and boundaries
+
+- Baseline: 101 tests passed from the supplied repository. Updated suite: 112 tests passed (101 previous + 11 new) in the Linux authoring environment; the PowerShell commands still require verification on the team's Windows installation.
+- Two separate Python process invocations confirmed that a completed mock job can be persisted and retrieved with the same ID.
+- The synchronous `running_mock` event is historical only, not a separately observable running worker state. The complete mock transition is atomic.
+- The database contains logical registration metadata, review status, warnings/issues, event history and fixed synthetic results, not raw request payloads, native artifacts or model outputs. Store it locally and avoid committing database files.
+- This is not a durable scientific job execution system. No native adapters, LLM interpreter, validation rules, cloud configuration, frontend or API were changed. The existing optional LLM provider configuration is outside this patch; full offline operation of that provider is not established here.
+- Next software milestone: expose the mock-review history and synthetic lifecycle through a localhost-only API, with further integration testing. Native compatibility and scientific execution remain separate supervised review items.
