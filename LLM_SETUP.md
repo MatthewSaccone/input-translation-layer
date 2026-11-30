@@ -743,3 +743,51 @@ The last command is a separate process and should retrieve the completed job wit
 - The database contains logical registration metadata, review status, warnings/issues, event history and fixed synthetic results, not raw request payloads, native artifacts or model outputs. Store it locally and avoid committing database files.
 - This is not a durable scientific job execution system. No native adapters, LLM interpreter, validation rules, cloud configuration, frontend or API were changed. The existing optional LLM provider configuration is outside this patch; full offline operation of that provider is not established here.
 - Next software milestone: expose the mock-review history and synthetic lifecycle through a localhost-only API, with further integration testing. Native compatibility and scientific execution remain separate supervised review items.
+
+## 21. Localhost review HTTP API — 2026-11-30
+
+**Baseline:** The Windows PowerShell output supplied by the project team confirms all 112 existing tests passed in 1.01 seconds. The SQLite database was created, the same completed mock job was retrieved from a separate process, and the database was ignored by Git. LF/CRLF notices were informational.
+
+**Scope:** Add a local FastAPI interface for existing metadata-only review jobs. No native model invocation, new scientific inputs, file access API, arbitrary preview submission, or LLM/provider calls. Keep the existing review service and SQLite schema unchanged.
+
+### Files changed
+
+- `core/review_api.py` (new): application factory using the existing SQLite store and review service. GET routes `/health`, `/resources`, `/jobs`, `/jobs/{job_id}`, `/jobs/{job_id}/events`, `/jobs/{job_id}/results`, `/openapi.json`; POST `/jobs/{job_id}/complete-mock` advances an already queued mock job only. Unknown jobs return 404; invalid state/duplicate completion returns 409. Results remain explicitly synthetic and non-scientific.
+- `run_review_api.py` (new): local server launcher, fixed to `127.0.0.1`, default port 8765 and database `data/review-jobs.sqlite3`. No host override or environment-file argument is supplied. Proxy header trust is disabled.
+- `run_review_demo.py`: optional `--queue-only` creates an existing synthetic fixture in the queued state for API testing. Requires `--database`; mutually exclusive with `--list`. Existing commands remain unchanged.
+- `requirements.txt`: FastAPI and Uvicorn for the server; HTTPX for API tests. Existing dependency declarations remain unchanged.
+- `tests/test_review_api.py` (new): 12 automated cases covering health/schema, resources/job listing, queued results, completion and persistence, duplicate and unknown jobs, Host/Origin checks, explicit mock mode, unsupported request intake, and concurrent completion.
+- `LLM_SETUP.md`: this entry.
+
+### Windows PowerShell verification
+
+Run from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe run_review_api.py --database .\data\review-jobs.sqlite3
+```
+
+Leave the server running and use a second PowerShell window in the same repository:
+
+```powershell
+$base = 'http://127.0.0.1:8765'
+Invoke-RestMethod "$base/health"
+Invoke-RestMethod "$base/jobs"
+$job = .\.venv\Scripts\python.exe run_review_demo.py --database .\data\review-jobs.sqlite3 --queue-only | Out-String | ConvertFrom-Json
+$id = $job.job_id
+Invoke-RestMethod "$base/jobs/$id"
+Invoke-RestMethod -Method Post -Uri "$base/jobs/$id/complete-mock" -Headers @{'X-Review-Mode'='mock'}
+Invoke-RestMethod "$base/jobs/$id/events"
+Invoke-RestMethod "$base/jobs/$id/results"
+```
+
+Stop the server with Ctrl+C, restart it against the same database, and retrieve the completed job using the same ID. Use `GET /openapi.json` for the local API contract. Swagger/ReDoc pages are disabled to avoid external CDN assets. Install dependencies once from an available package source; runtime does not need the internet.
+
+### Verification and boundaries
+
+- Baseline 112 tests passed; updated suite 124 tests passed in the Linux authoring environment. Actual loopback HTTP smoke test confirmed health, queued-job retrieval, mock completion, synthetic result retrieval and persistence after server shutdown. Windows verification of this patch remains pending.
+- The API accepts only the exact configured loopback Host and rejects foreign Origin headers. POST requires `X-Review-Mode: mock` and an empty body. These restrictions reduce unwanted browser access; they do not authenticate local processes. Do not expose the service through a reverse proxy, LAN binding, or tunnel. Future browser integration needs same-origin delivery or explicitly reviewed local origin handling.
+- The only write endpoint completes an existing mock job. New job creation still uses the local review service or synthetic demo; there is no arbitrary request submission endpoint. The synchronous mock transition is not a background worker. No actual scientific output is produced.
+- No `.env` file was extracted, opened, or included in the patch. Existing optional LLM provider behavior remains outside this change.

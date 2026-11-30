@@ -12,10 +12,12 @@ from core.review_storage import SQLiteReviewStore
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, help="Persist review records in a local SQLite file")
-    parser.add_argument("--list", action="store_true", help="List saved jobs without creating one")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true", help="List saved jobs without creating one")
+    mode.add_argument("--queue-only", action="store_true", help="Leave the synthetic demo job queued for API testing")
     args = parser.parse_args()
-    if args.list and args.database is None:
-        parser.error("--list requires --database")
+    if (args.list or args.queue_only) and args.database is None:
+        parser.error("--list and --queue-only require --database")
     if args.database is not None:
         service = ReviewJobService(store=SQLiteReviewStore(args.database))
     else:
@@ -33,7 +35,8 @@ def main() -> None:
     service.registry.register(ResourceRegistration("demo_metadata_only", "rl_diffusion", "model_ref"))
     job = service.submit(preview)
     print(json.dumps(asdict(job), indent=2))
-    print(json.dumps(asdict(service.run_mock(job.job_id)), indent=2))
+    if not args.queue_only:
+        print(json.dumps(asdict(service.run_mock(job.job_id)), indent=2))
 
 
 if __name__ == "__main__":
