@@ -150,36 +150,43 @@ class IntentProvider(Protocol):
 
 # The concrete provider that calls OpenAI; the rest of the interpreter can be tested without it.
 class OpenAIIntentProvider:
-    """Only this provider calls a third-party API."""
+    """Structured intent extraction through the approved OpenAI API."""
+
+    mode = "openai_api"
 
     # Allow tests/callers to choose a model; otherwise use an environment default.
     def __init__(self, model: str | None = None):
-        # Prefer the configured model; fall back to gpt-4o-mini when unset.
-        self.model = model or os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        # Prefer the configured model; use a structured-output-capable default.
+        self.model = model or os.getenv("OPENAI_MODEL") or "gpt-5.4-mini"
 
     # Send one researcher request (plus catalog) to the LLM and parse structured intent.
     def extract(self, prompt: str, specs: dict[str, Any] | None) -> ExtractedIntent:
         # Import the SDK only when making a real API request; mock tests need no client.
-        from openai import OpenAI
+        from openai import OpenAI, OpenAIError
 
         # Fail clearly if there is no API key; do not print or embed a secret.
         if not os.getenv("OPENAI_API_KEY"):
             raise RuntimeError("OPENAI_API_KEY is not set. Use --demo for an offline fixture.")
         # SDK reads API credentials from the environment.
-        client = OpenAI()
+        client = OpenAI(base_url="https://api.openai.com/v1", timeout=60.0, max_retries=0)
         # Structured-output API: request a parsed Pydantic response, not free-form prose.
-        result = client.responses.parse(
-            # Use the chosen API model for extraction.
-            model=self.model,
-            # Provide the stable rules for routing and extraction.
-            instructions=SYSTEM_INSTRUCTIONS,
-            # Combine current capabilities with the actual natural-language request.
-            input=build_user_input(prompt, specs),
-            # Tell the API exactly which data fields/types we expect.
-            text_format=ExtractedIntent,
-            # Request no response storage through the API's response-storage feature.
-            store=False,
-        )
+        try:
+            result = client.responses.parse(
+                # Use the chosen API model for extraction.
+                model=self.model,
+                # Provide the stable rules for routing and extraction.
+                instructions=SYSTEM_INSTRUCTIONS,
+                # Combine current capabilities with the actual natural-language request.
+                input=build_user_input(prompt, specs),
+                # Tell the API exactly which data fields/types we expect.
+                text_format=ExtractedIntent,
+                # Request no response storage through the API's response-storage feature.
+                store=False,
+            )
+        except (OpenAIError, ValueError) as exc:
+            raise RuntimeError("OpenAI interpretation failed. Check API access, model and billing.") from None
+        finally:
+            client.close()
         # Refusals, truncation, or malformed responses may leave nothing parsed.
         if result.output_parsed is None:
             raise ValueError("LLM returned no parseable structured response (may be refusal or truncation)")

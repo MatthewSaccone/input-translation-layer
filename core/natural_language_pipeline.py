@@ -29,12 +29,14 @@ def prepare_from_prompt(
     resource_root: str | Path | None = None,
     resource_registry: Mapping[str, str | Path] | None = None,
     verify_resources: bool = False,
+    previous_request: dict[str, Any] | None = None,
 ) -> NaturalLanguagePipelineResult:
     """Interpret once, validate, then dispatch to a non-executing adapter.
 
     This is a non-executing preview, not an assertion of scientific readiness.
     """
-    request = interpret_user_prompt(prompt, provider=provider, trusted_inputs=trusted_inputs)
+    request = interpret_user_prompt(prompt, provider=provider, trusted_inputs=trusted_inputs,
+                                    previous_request=previous_request)
     report = validate_translation_request(request)
     if not report.valid:
         return NaturalLanguagePipelineResult(

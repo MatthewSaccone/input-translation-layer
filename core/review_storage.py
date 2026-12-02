@@ -105,18 +105,22 @@ class SQLiteReviewStore:
                 'SELECT * FROM resources ORDER BY reference')]
 
     def insert_job(self, job: ReviewJob) -> None:
+        with self._connection(write=True) as connection:
+            self.insert_job_in_transaction(connection, job)
+
+    @staticmethod
+    def insert_job_in_transaction(connection: sqlite3.Connection, job: ReviewJob) -> None:
         if (job.execution_ready or job.result is not None or
                 job.status not in ('blocked', 'queued_mock') or
                 job.events != ['submitted', job.status]):
             raise ValueError('Only new non-executing review jobs may be stored')
-        with self._connection(write=True) as connection:
-            connection.execute('''INSERT INTO jobs
+        connection.execute('''INSERT INTO jobs
                 (job_id, status, algorithm_id, operation, issues, warnings)
                 VALUES (?, ?, ?, ?, ?, ?)''',
                 (job.job_id, job.status, job.algorithm_id, job.operation,
                  json.dumps(job.issues), json.dumps(job.warnings)))
-            connection.executemany('INSERT INTO job_events VALUES (?, ?, ?)',
-                                   [(job.job_id, i, status) for i, status in enumerate(job.events)])
+        connection.executemany('INSERT INTO job_events VALUES (?, ?, ?)',
+                               [(job.job_id, i, status) for i, status in enumerate(job.events)])
 
     def complete_mock(self, job: ReviewJob) -> None:
         if (job.execution_ready or job.status != 'completed_mock' or

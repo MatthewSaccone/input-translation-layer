@@ -15,7 +15,7 @@ before(async()=>{
 after(async()=>{await close(front);if(backend.listening)await close(backend);});
 const request=(path,options={})=>fetch(base+'/local-review-api'+path,options);
 test('allowed reads are forwarded to the fixed loopback backend',async()=>{
- for(const path of ['/health','/resources','/jobs',`/jobs/${id}`,`/jobs/${id}/events`,`/jobs/${id}/results`]){const res=await request(path);assert.equal(res.status,200);assert.equal(last.url,path);assert.equal(last.headers.host,`127.0.0.1:${backendPort}`);assert.equal(res.headers.get('cache-control'),'no-store');}
+ for(const path of ['/health','/resources','/resources/inventory','/algorithms/registry','/experiments/activity','/integrations/mac-amp/status','/integrations/rl-diffusion/status','/integrations/rl-diffusion/runs','/experiments/standalone','/experiments/results','/integrations/rl-diffusion/interface-review','/jobs',`/jobs/${id}`,`/jobs/${id}/events`,`/jobs/${id}/results`]){const res=await request(path);assert.equal(res.status,200);assert.equal(last.url,path);assert.equal(last.headers.host,`127.0.0.1:${backendPort}`);assert.equal(res.headers.get('cache-control'),'no-store');}
 });
 test('proxy rewrites only trusted origin and strips cookies and authorization',async()=>{
  const res=await request('/health',{headers:{origin,cookie:'session=secret',authorization:'Bearer secret'}});assert.equal(res.status,200);assert.equal(last.headers.origin,`http://127.0.0.1:${backendPort}`);assert.equal(last.headers.cookie,undefined);assert.equal(last.headers.authorization,undefined);
@@ -26,8 +26,12 @@ test('foreign origins, alternate host, and cross-site fetch are rejected',async(
  const status=await new Promise((resolve,reject)=>http.get(base+'/local-review-api/health',{headers:{host:'localhost:'+frontPort}},res=>{res.resume();resolve(res.statusCode);}).on('error',reject));assert.equal(status,400);
 });
 test('unlisted paths, query strings and unsupported methods are blocked',async()=>{
- for(const path of ['/openapi.json','/translate','/jobs?x=1','/jobs/not-an-id','/jobs/'+id+'/execute'])assert.equal((await request(path)).status,404);
+ for(const path of ['/openapi.json','/resources/inventory?dir=x','/resources/inventory/file','/translate','/algorithms/registry?x=1','/experiments/activity?x=1','/algorithms/registry/launch','/integrations/mac-amp/status?x=1','/integrations/mac-amp/launch','/integrations/rl-diffusion/status?dir=x','/integrations/rl-diffusion/launch','/integrations/rl-diffusion/runs?dir=x','/experiments/results?dir=x','/experiments/results/samples.json','/integrations/rl-diffusion/interface-review?dir=x','/integrations/rl-diffusion/runs/test/samples.json','/jobs?x=1','/jobs/not-an-id','/jobs/'+id+'/execute'])assert.equal((await request(path)).status,404);
+ for(const path of ['/resources/inventory','/algorithms/registry','/experiments/activity','/experiments/results','/integrations/rl-diffusion/interface-review'])assert.equal((await request(path,{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,404);
  assert.equal((await request('/jobs',{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,404);
+ assert.equal((await request('/integrations/mac-amp/status',{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,404);
+ assert.equal((await request('/integrations/rl-diffusion/status',{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,404);
+ assert.equal((await request('/integrations/rl-diffusion/runs',{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,404);
 });
 test('mock completion requires trusted origin and explicit header; preserves backend conflict',async()=>{
  const path='/jobs/'+id+'/complete-mock';
@@ -43,6 +47,26 @@ test('client uses relative endpoints, no credentials, and mock-only completion h
 test('client reports backend errors and invalid JSON',async()=>{
  const client=createReviewClient(async()=>new Response('{"detail":"unavailable"}',{status:503}));await assert.rejects(client.health(),/unavailable/);
  const invalid=createReviewClient(async()=>new Response('not JSON',{status:200}));await assert.rejects(invalid.health(),/Invalid review API response/);
+});
+test('snapshot is a fixed same-origin inventory-only write without body',async()=>{
+ const path='/experiments/standalone/snapshot';
+ assert.equal((await request(path,{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,403);
+ assert.equal((await request(path,{method:'POST',headers:{'X-Review-Mode':'inventory'}})).status,403);
+ assert.equal((await request(path,{method:'POST',headers:{origin,'X-Review-Mode':'inventory'},body:'data'})).status,400);
+ assert.equal((await request(path+'?dir=other',{method:'POST',headers:{origin,'X-Review-Mode':'inventory'}})).status,404);
+ assert.equal((await request(path,{method:'POST',headers:{origin,'X-Review-Mode':'inventory'}})).status,200);
+ assert.equal(last.headers['x-review-mode'],'inventory');assert.equal(last.headers['content-length'],'0');
+ assert.equal((await request('/conversations',{method:'POST',headers:{origin,'X-Review-Mode':'inventory'}})).status,403);
+});
+test('administrative review requires fixed same-origin JSON and explicit notes mode',async()=>{
+ const path='/experiments/review-notes', body=JSON.stringify({run_id:'20261202T202121_712999Z',revision:0,label:'follow_up',note:'Fixture'}), headers={origin,'Content-Type':'application/json','X-Review-Mode':'notes'};
+ assert.equal((await request(path,{method:'POST',headers,body})).status,200);
+ assert.equal(last.url,path);assert.equal(last.headers['x-review-mode'],'notes');assert.equal(last.headers.origin,`http://127.0.0.1:${backendPort}`);
+ assert.equal((await request(path,{method:'POST',headers:{...headers,'X-Review-Mode':'mock'},body})).status,403);
+ assert.equal((await request(path,{method:'POST',headers:{...headers,origin:'https://foreign.invalid'},body})).status,403);
+ assert.equal((await request(path,{method:'POST',headers,body:'x'.repeat(17000)})).status,400);
+ assert.equal((await request(path+'?x=1',{method:'POST',headers,body})).status,404);
+ assert.equal((await request(path)).status,404);
 });
 test('unavailable backend returns controlled 503',async()=>{
  await close(backend);const res=await request('/health');assert.equal(res.status,503);assert.match((await res.json()).detail,/unavailable/);

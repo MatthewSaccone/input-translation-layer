@@ -3,11 +3,11 @@ import http from 'node:http';
 export const FRONTEND_PORT = 5173;
 export const BACKEND_PORT = 8765;
 const prefix = '/local-review-api';
-const readPath = /^\/(?:health|resources|chat\/capabilities|jobs(?:\/[0-9a-f]{32}(?:\/(?:events|results))?)?)$/;
-const writePath = /^\/(?:jobs\/[0-9a-f]{32}\/complete-mock|chat\/previews\/[0-9a-f]{32}\/queue|chat\/preview)$/;
+const readPath = /^\/(?:health|resources(?:\/inventory)?|algorithms\/registry|integrations\/(?:mac-amp|rl-diffusion)\/status|integrations\/rl-diffusion\/(?:runs|interface-review)|experiments\/(?:standalone|results|activity)|conversations(?:\/[0-9a-f]{32})?|chat\/capabilities|jobs(?:\/[0-9a-f]{32}(?:\/(?:events|results))?)?)$/;
+const writePath = /^\/(?:experiments\/(?:standalone\/snapshot|review-notes)|jobs\/[0-9a-f]{32}\/complete-mock|chat\/previews\/[0-9a-f]{32}\/queue|chat\/preview|conversations(?:\/[0-9a-f]{32}\/(?:turns|approve))?)$/;
 
 // A narrowly scoped, loopback-only bridge. Never forward cookies, credentials,
-// arbitrary URLs, or the incoming Host/Origin verbatim. Only chat preview accepts bounded JSON.
+// arbitrary URLs, or the incoming Host/Origin verbatim. Only chat preview and conversation turn/approval routes accept bounded JSON.
 export function createReviewProxy({frontendPort = FRONTEND_PORT, backendPort = BACKEND_PORT} = {}) {
   const frontendHost = `127.0.0.1:${frontendPort}`;
   const backendHost = `127.0.0.1:${backendPort}`;
@@ -27,19 +27,20 @@ export function createReviewProxy({frontendPort = FRONTEND_PORT, backendPort = B
     const read = req.method === 'GET' && readPath.test(path);
     const write = req.method === 'POST' && writePath.test(path);
     if (!read && !write) return fail(404, 'Review endpoint not found');
-    const bodyAllowed = write && path === '/chat/preview';
+    const bodyAllowed = write && (['/chat/preview','/experiments/review-notes'].includes(path) || /^\/conversations\/[0-9a-f]{32}\/(?:turns|approve)$/.test(path));
     const length = req.headers['content-length'] ?? '0';
     if (req.headers['transfer-encoding'] !== undefined) return fail(400, 'Chunked body not supported');
     if (bodyAllowed) {
       if (!/^\d+$/.test(length) || Number(length)<1 || Number(length)>16384) return fail(400,'JSON body must be 1–16384 bytes');
       if (String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json') return fail(415,'JSON required');
     } else if (length !== '0') return fail(400,'Request body not supported');
-    if (write && (req.headers.origin !== origin || req.headers['x-review-mode'] !== 'mock')) return fail(403, 'Explicit same-origin mock mode required');
+    const mode = path === '/experiments/standalone/snapshot' ? 'inventory' : path === '/experiments/review-notes' ? 'notes' : 'mock';
+    if (write && (req.headers.origin !== origin || req.headers['x-review-mode'] !== mode)) return fail(403, `Explicit same-origin ${mode} mode required`);
     const headers = {host:backendHost,accept:'application/json'};
     if (req.headers.origin) headers.origin = `http://${backendHost}`;
-    if (write) {headers['x-review-mode']='mock'; headers['content-length']=length;}
+    if (write) {headers['x-review-mode']=mode; headers['content-length']=length;}
     if (bodyAllowed) headers['content-type']='application/json';
-    const upstream = http.request({hostname:'127.0.0.1', port:backendPort, path, method:req.method, headers, timeout:bodyAllowed?110000:5000}, reply => {
+    const upstream = http.request({hostname:'127.0.0.1', port:backendPort, path, method:req.method, headers, timeout:bodyAllowed?110000:['/algorithms/registry','/resources/inventory'].includes(path)?15000:5000}, reply => {
       if (!String(reply.headers['content-type'] || '').startsWith('application/json')) {
         reply.resume(); return fail(502, 'Unexpected review API response');
       }

@@ -97,6 +97,10 @@ class ReviewJobService:
 
     def submit(self, preview: PipelineResult) -> ReviewJob:
         """Review an existing pipeline result and queue a mock job if eligible."""
+        return self._save_new(self.prepare_job(preview))
+
+    def prepare_job(self, preview: PipelineResult) -> ReviewJob:
+        """Build a validated mock record without persisting it."""
         report = validate_translation_request(preview.request)
         job = ReviewJob(job_id=uuid4().hex, status="submitted", events=["submitted"])
         # Never allow invalid or adapter-rejected requests into the mock queue.
@@ -106,7 +110,7 @@ class ReviewJobService:
                 "No accepted non-executing preview is available.",
             )
             job.events.append("blocked")
-            return self._save_new(job)
+            return job
 
         job.algorithm_id = report.request["algorithm_id"]
         job.operation = report.request["operation"]
@@ -120,7 +124,7 @@ class ReviewJobService:
         else:
             job.status = "queued_mock"
         job.events.append(job.status)
-        return self._save_new(job)
+        return job
 
     def _save_new(self, job: ReviewJob) -> ReviewJob:
         if self._store is not None:

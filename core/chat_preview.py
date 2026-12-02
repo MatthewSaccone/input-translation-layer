@@ -1,4 +1,4 @@
-"""Local-only chat preview providers; no model execution or file access."""
+"""Offline and optional local chat preview providers; no model execution or file access."""
 from __future__ import annotations
 
 import httpx
@@ -28,7 +28,7 @@ class FixtureIntentProvider:
         elif prompt.strip() == EXAMPLES[2]:
             fields.update(ambiguities=["Specify which candidate type and operation you want."])
         else:
-            raise ValueError("Offline fixture mode accepts only the listed examples. Start with a local LLM to interpret other prompts.")
+            raise ValueError("Offline fixture mode accepts only the listed examples. Start with an enabled LLM provider to interpret other prompts.")
         return ExtractedIntent(**fields)
 
 
