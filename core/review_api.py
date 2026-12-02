@@ -191,6 +191,24 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
         record = get_job(job_id)
         return {"job_id": job_id, "result": record.result, "execution_ready": False}
 
+    @app.get("/jobs/{job_id}/timeline")
+    def timeline(job_id: str):
+        get_job(job_id)
+        try:
+            return store.job_timeline(job_id)
+        except KeyError:
+            raise HTTPException(404, "Review job not found") from None
+
+    @app.post("/jobs/{job_id}/cancel-mock")
+    def cancel_mock(job_id: str):
+        get_job(job_id)
+        try:
+            return asdict(service.cancel_mock(job_id))
+        except KeyError:
+            raise HTTPException(404, "Review job not found") from None
+        except ValueError:
+            raise HTTPException(409, "Only queued mock jobs can be cancelled") from None
+
     @app.post("/jobs/{job_id}/complete-mock")
     def complete_mock(job_id: str):
         get_job(job_id)

@@ -68,6 +68,22 @@ test('administrative review requires fixed same-origin JSON and explicit notes m
  assert.equal((await request(path+'?x=1',{method:'POST',headers,body})).status,404);
  assert.equal((await request(path)).status,404);
 });
+test('mock cancellation and timeline use fixed routes and explicit write mode',async()=>{
+ const path=`/jobs/${id}/cancel-mock`;
+ assert.equal((await request(path,{method:'POST',headers:{origin}})).status,403);
+ assert.equal((await request(path,{method:'POST',headers:{origin,'X-Review-Mode':'mock'},body:'x'})).status,400);
+ assert.equal((await request(path,{method:'POST',headers:{origin,'X-Review-Mode':'mock'}})).status,200);
+ assert.equal(last.url,path);
+ assert.equal((await request(`/jobs/${id}/timeline`)).status,200);
+ const calls=[];const api=createReviewClient(async(url,options)=>{calls.push([url,options]);return {ok:true,json:async()=>({ok:true})};});
+ await api.cancel(id);await api.timeline(id);
+ assert.equal(calls[0][0],'/local-review-api'+path);
+ assert.equal(calls[0][1].headers['X-Review-Mode'],'mock');
+ assert.equal(calls[0][1].body,undefined);
+ assert.equal(calls[1][0],`/local-review-api/jobs/${id}/timeline`);
+});
+
 test('unavailable backend returns controlled 503',async()=>{
  await close(backend);const res=await request('/health');assert.equal(res.status,503);assert.match((await res.json()).detail,/unavailable/);
 });
+

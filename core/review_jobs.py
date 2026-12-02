@@ -149,6 +149,17 @@ class ReviewJobService:
             self._store.complete_mock(job)
         return deepcopy(job)
 
+    def cancel_mock(self, job_id: str) -> ReviewJob:
+        """Cancel only a queued simulation; no worker or native process exists."""
+        if self._store is not None:
+            return self._store.cancel_mock(job_id)
+        job = self._jobs[job_id]
+        if job.status != 'queued_mock':
+            raise ValueError('Only queued mock jobs can be cancelled')
+        job.status = 'cancelled_mock'
+        job.events.append(job.status)
+        return deepcopy(job)
+
     def get(self, job_id: str) -> ReviewJob:
         # Copies prevent callers from modifying the service's internal records.
         if self._store is not None:

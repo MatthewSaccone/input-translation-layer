@@ -23,6 +23,8 @@ export function createReviewClient(fetcher = globalThis.fetch) {
     macAmpStatus:()=>request('/integrations/mac-amp/status'),
     health:()=>request('/health'), jobs:()=>request('/jobs'), resources:()=>request('/resources'),
     job:id=>request(`/jobs/${checkedId(id)}`),
+    timeline:id=>request(`/jobs/${checkedId(id)}/timeline`),
+    cancel:id=>request(`/jobs/${checkedId(id)}/cancel-mock`,{method:'POST',headers:{'X-Review-Mode':'mock'}}),
     events:id=>request(`/jobs/${checkedId(id)}/events`),
     results:id=>request(`/jobs/${checkedId(id)}/results`),
     conversations:()=>request('/conversations'),

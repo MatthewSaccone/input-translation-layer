@@ -3,8 +3,8 @@ import http from 'node:http';
 export const FRONTEND_PORT = 5173;
 export const BACKEND_PORT = 8765;
 const prefix = '/local-review-api';
-const readPath = /^\/(?:health|resources(?:\/inventory)?|algorithms\/registry|integrations\/(?:mac-amp|rl-diffusion)\/status|integrations\/rl-diffusion\/(?:runs|interface-review)|experiments\/(?:standalone|results|activity)|conversations(?:\/[0-9a-f]{32})?|chat\/capabilities|jobs(?:\/[0-9a-f]{32}(?:\/(?:events|results))?)?)$/;
-const writePath = /^\/(?:experiments\/(?:standalone\/snapshot|review-notes)|jobs\/[0-9a-f]{32}\/complete-mock|chat\/previews\/[0-9a-f]{32}\/queue|chat\/preview|conversations(?:\/[0-9a-f]{32}\/(?:turns|approve))?)$/;
+const readPath = /^\/(?:health|resources(?:\/inventory)?|algorithms\/registry|integrations\/(?:mac-amp|rl-diffusion)\/status|integrations\/rl-diffusion\/(?:runs|interface-review)|experiments\/(?:standalone|results|activity)|conversations(?:\/[0-9a-f]{32})?|chat\/capabilities|jobs(?:\/[0-9a-f]{32}(?:\/(?:events|results|timeline))?)?)$/;
+const writePath = /^\/(?:experiments\/(?:standalone\/snapshot|review-notes)|jobs\/[0-9a-f]{32}\/(?:complete-mock|cancel-mock)|chat\/previews\/[0-9a-f]{32}\/queue|chat\/preview|conversations(?:\/[0-9a-f]{32}\/(?:turns|approve))?)$/;
 
 // A narrowly scoped, loopback-only bridge. Never forward cookies, credentials,
 // arbitrary URLs, or the incoming Host/Origin verbatim. Only chat preview and conversation turn/approval routes accept bounded JSON.

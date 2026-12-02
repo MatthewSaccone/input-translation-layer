@@ -118,7 +118,7 @@ def test_store_rejects_non_mock_results(database):
 def test_schema_version_rejects_unsupported_database(database):
     open_service(database)
     with sqlite3.connect(database) as connection:
-        assert connection.execute('PRAGMA user_version').fetchone()[0] == 1
+        assert connection.execute('PRAGMA user_version').fetchone()[0] == 2
         connection.execute('PRAGMA user_version = 99')
     with pytest.raises(ValueError, match='Unsupported'):
         open_service(database)

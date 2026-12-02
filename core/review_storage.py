@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS resources (
 );
 CREATE TABLE IF NOT EXISTS jobs (
     job_id TEXT PRIMARY KEY NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('blocked', 'queued_mock', 'completed_mock')),
+    status TEXT NOT NULL CHECK(status IN ('blocked', 'queued_mock', 'completed_mock', 'cancelled_mock')),
     algorithm_id TEXT,
     operation TEXT,
     issues TEXT NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS job_events (
     job_id TEXT NOT NULL REFERENCES jobs(job_id) ON DELETE CASCADE,
     sequence INTEGER NOT NULL CHECK(sequence >= 0),
-    status TEXT NOT NULL CHECK(status IN ('submitted','blocked','queued_mock','running_mock','completed_mock')),
+    status TEXT NOT NULL CHECK(status IN ('submitted','blocked','queued_mock','running_mock','completed_mock','cancelled_mock')),
     PRIMARY KEY(job_id, sequence)
 );
 CREATE TABLE IF NOT EXISTS results (
@@ -57,22 +57,43 @@ class SQLiteReviewStore:
             raise ValueError("A local database file is required")
         self.path = Path(database_path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connection(write=True) as connection:
+        with self._connection(write=True, foreign_keys=False) as connection:
             version = connection.execute('PRAGMA user_version').fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise ValueError(f"Unsupported review database version: {version}")
             # Avoid executescript's implicit commit: initialize atomically.
             for statement in _SCHEMA.split(';'):
                 if statement.strip():
                     connection.execute(statement)
-            connection.execute('PRAGMA user_version = 1')
+            if version == 1:
+                self._migrate_mock_cancellation(connection)
+            if connection.execute('PRAGMA foreign_key_check').fetchone() is not None:
+                raise ValueError('Review database contains invalid foreign key references')
+            connection.execute('PRAGMA user_version = 2')
+
+    @staticmethod
+    def _migrate_mock_cancellation(connection: sqlite3.Connection) -> None:
+        # Rebuild only the two known tables with expanded CHECK constraints.
+        # Foreign keys are disabled before BEGIN, then checked before commit.
+        # Other tables (including conversation approvals and results) stay intact.
+        for table in ('jobs', 'job_events'):
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE tbl_name=? AND type IN ('trigger','index') AND sql IS NOT NULL", (table,)).fetchone():
+                raise ValueError('Custom job indexes or triggers require manual migration review')
+            ddl = next(part for part in _SCHEMA.split(';')
+                       if part.strip().startswith(f'CREATE TABLE IF NOT EXISTS {table} ('))
+            connection.execute(ddl.replace(f'IF NOT EXISTS {table} (', f'{table}_v2 (', 1))
+            connection.execute(f'INSERT INTO {table}_v2 SELECT * FROM {table} ORDER BY rowid')
+        connection.execute('DROP TABLE job_events')
+        connection.execute('DROP TABLE jobs')
+        connection.execute('ALTER TABLE jobs_v2 RENAME TO jobs')
+        connection.execute('ALTER TABLE job_events_v2 RENAME TO job_events')
 
     @contextmanager
-    def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    def _connection(self, *, write: bool = False, foreign_keys: bool = True) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=10)
         try:
             connection.row_factory = sqlite3.Row
-            connection.execute('PRAGMA foreign_keys = ON')
+            connection.execute('PRAGMA foreign_keys = ON' if foreign_keys else 'PRAGMA foreign_keys = OFF')
             connection.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
             yield connection
             connection.commit()
@@ -137,6 +158,37 @@ class SQLiteReviewStore:
                                    [(job.job_id, i, job.events[i]) for i in (2, 3)])
             connection.execute('INSERT INTO results VALUES (?, ?, 0, ?)',
                                (job.job_id, _MOCK_RESULT['kind'], _MOCK_RESULT['message']))
+
+    def cancel_mock(self, job_id: str) -> ReviewJob:
+        """Atomically cancel a queued simulation without creating a result."""
+        with self._connection(write=True) as connection:
+            row = connection.execute('SELECT * FROM jobs WHERE job_id = ?', (job_id,)).fetchone()
+            if row is None:
+                raise KeyError(job_id)
+            if row['status'] != 'queued_mock':
+                raise ValueError('Only queued mock jobs can be cancelled')
+            connection.execute("UPDATE jobs SET status='cancelled_mock', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE job_id=?", (job_id,))
+            connection.execute('INSERT INTO job_events VALUES (?, 2, ?)', (job_id, 'cancelled_mock'))
+            return self._read_job(connection, connection.execute('SELECT * FROM jobs WHERE job_id=?', (job_id,)).fetchone())
+
+    def job_timeline(self, job_id: str) -> dict:
+        """One consistent metadata snapshot, not a scientific progress estimate."""
+        with self._connection() as connection:
+            row = connection.execute('SELECT * FROM jobs WHERE job_id=?', (job_id,)).fetchone()
+            if row is None:
+                raise KeyError(job_id)
+            job = self._read_job(connection, row)
+            origin = None
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turns'").fetchone():
+                origin = connection.execute('SELECT conversation_id, revision FROM conversation_turns WHERE job_id=?', (job_id,)).fetchone()
+            events = []
+            for i, status in enumerate(job.events):
+                timestamp = row['created_at'] if i < 2 else row['updated_at'] if i == len(job.events)-1 else None
+                events.append({'sequence': i, 'status': status, 'recorded_at': timestamp})
+            return {'job_id': job_id, 'status': job.status, 'created_at': row['created_at'],
+                    'updated_at': row['updated_at'], 'events': events,
+                    'origin': dict(origin) if origin is not None else None,
+                    'execution_ready': False, 'scientific_output': False}
 
     @staticmethod
     def _read_job(connection: sqlite3.Connection, row: sqlite3.Row) -> ReviewJob:
