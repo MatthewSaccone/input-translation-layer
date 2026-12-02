@@ -2,8 +2,8 @@
 
 This checks request shape and supported parameters, NOT resource existence or
 scientific execution readiness. MAC-AMP's adapter resolves optional registered
-resources and approved defaults; RL-Diffusion retains its current requirements
-until its adapter is completed. No scientific algorithms are run here.
+resources and approved defaults; RL-Diffusion review is limited to the supplied inference-demo scope.
+Historical training requests remain recognizable but are not accepted. No scientific algorithms are run here.
 """
 from __future__ import annotations
 
@@ -13,9 +13,16 @@ from typing import Any, Mapping
 
 SUPPORTED_OPERATIONS = {
     "mac_amp": {"peptide_generation"},
-    "rl_diffusion": {"sample", "train"},
+    "rl_diffusion": {"sample"},
 }
 
+RL_TRAINING_UNSUPPORTED = (
+    "Training is not supported by the supplied RL-Diffusion inference demo. "
+    "Choose a different supported request or consult the research team."
+)
+
+# Legacy training fields below remain documented for historical request shape.
+# Their presence is not permission to submit training requests.
 # MAC-AMP has adapter defaults, so these are optional in the *request*.
 # Their existence/compatibility must be checked by the adapter before running.
 REQUIRED_INPUTS = {
@@ -135,7 +142,9 @@ def validate_translation_request(request: Mapping[str, Any]) -> ValidationReport
     # First check types to avoid TypeError on unhashable JSON values.
     if not isinstance(algorithm, str) or algorithm not in SUPPORTED_OPERATIONS:
         _add(errors, "algorithm_id is missing or unsupported")
-    if not isinstance(operation, str) or operation not in (SUPPORTED_OPERATIONS.get(algorithm, set()) if isinstance(algorithm, str) else set()):
+    if algorithm == "rl_diffusion" and operation == "train":
+        _add(errors, RL_TRAINING_UNSUPPORTED)
+    elif not isinstance(operation, str) or operation not in (SUPPORTED_OPERATIONS.get(algorithm, set()) if isinstance(algorithm, str) else set()):
         _add(errors, "operation is missing or unsupported for algorithm_id")
     if not isinstance(parameters, Mapping):
         _add(errors, "parameters must be an object")

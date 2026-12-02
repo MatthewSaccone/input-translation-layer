@@ -39,13 +39,20 @@ def test_objectives_are_preserved_and_block_native_handoff():
     assert not result["execution_ready"]
 
 
-def test_training_reference_is_not_mistaken_for_native_dataset():
+def test_training_is_rejected_even_with_registered_style_reference():
     original = request("train", {"conditioning": ["qed"]}, {"training_dataset_ref": "fixture_data"})
-    result = RLDiffAdapter().prepare_preview(original)
-    assert result["resource_refs"] == original["inputs"]
-    assert result["parameters"]["conditioning"] == ["qed"]
-    assert "dataset" not in result
-    assert not result["execution_ready"]
+    snapshot = deepcopy(original)
+    with pytest.raises(AdapterError, match="Training is not supported"):
+        RLDiffAdapter().prepare_preview(original)
+    assert original == snapshot
+
+
+def test_direct_adapter_entry_cannot_bypass_training_restriction():
+    with pytest.raises(AdapterError, match="Training is not supported"):
+        RLDiffAdapter().generate_rl_diff_input({
+            "operation": "train", "parameters": {},
+            "inputs": {"training_dataset_ref": "fixture_data"},
+        })
 
 
 def test_invalid_value_rejected_by_shared_validator():

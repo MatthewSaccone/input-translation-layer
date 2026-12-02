@@ -83,6 +83,17 @@ test('mock cancellation and timeline use fixed routes and explicit write mode',a
  assert.equal(calls[1][0],`/local-review-api/jobs/${id}/timeline`);
 });
 
+test('demo workflow routes require explicit same-origin demo JSON and reject arbitrary routes',async()=>{
+ const path='/demo-workflows', headers={origin,'Content-Type':'application/json','X-Review-Mode':'demo'},body=JSON.stringify({template:'success'});
+ assert.equal((await request(path)).status,200);
+ assert.equal((await request(path,{method:'POST',headers,body})).status,200);assert.equal(last.headers['x-review-mode'],'demo');
+ assert.equal((await request(path,{method:'POST',headers:{...headers,'X-Review-Mode':'mock'},body})).status,403);
+ assert.equal((await request(path,{method:'POST',headers:{...headers,origin:'https://foreign.invalid'},body})).status,403);
+ assert.equal((await request(path,{method:'POST',headers,body:'x'.repeat(17000)})).status,400);
+ assert.equal((await request(`${path}/${id}/action`,{method:'POST',headers,body:JSON.stringify({revision:0,action:'start'})})).status,200);
+ assert.equal((await request(`${path}/${id}/execute`,{method:'POST',headers,body})).status,404);
+});
+
 test('unavailable backend returns controlled 503',async()=>{
  await close(backend);const res=await request('/health');assert.equal(res.status,503);assert.match((await res.json()).detail,/unavailable/);
 });

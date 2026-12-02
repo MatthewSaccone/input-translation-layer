@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0",
+  "packages": [
+    {"algorithm_id": "mac_amp", "name": "MAC-AMP", "reference_release": "Ready2Use (version not recorded)"},
+    {"algorithm_id": "rl_diffusion", "name": "RL-Diffusion", "reference_release": "Undergraduate inference demo (version not recorded)"}
+  ]
+}

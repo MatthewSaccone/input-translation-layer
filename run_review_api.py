@@ -6,6 +6,8 @@ from pathlib import Path
 import uvicorn
 
 from core.review_api import create_app
+from core.location_preferences import load_preferences
+from core.integration_manager import load_declarations, resolve_directory, package_catalog
 from core.mac_amp_connection import MacAmpConnection
 from core.rl_diffusion_bundle import RlDiffusionBundle
 from core.chat_preview import OllamaIntentProvider
@@ -28,6 +30,23 @@ def main() -> None:
         parser.error("--port must be between 1 and 65535")
     if args.openai_model and not args.openai:
         parser.error("--openai-model requires --openai")
+    root = Path(__file__).resolve().parent
+    try:
+        declarations = load_declarations(root)
+        load_preferences(root, {d.algorithm_id for d in declarations})
+        selected = {}
+        for aid, override in (('mac_amp', args.mac_amp_dir), ('rl_diffusion', args.rl_diffusion_dir)):
+            path, mode = resolve_directory(root, aid, override)
+            if override is not None:
+                try:
+                    default, default_mode = resolve_directory(root, aid)
+                    if path == default.resolve():
+                        mode = default_mode
+                except (ValueError, OSError, RuntimeError):
+                    pass
+            selected[aid] = (path, mode)
+    except (ValueError, OSError, RuntimeError) as exc:
+        parser.error(str(exc))
     if args.openai:
         # Load credentials on the user’s machine only, never expose them to the UI.
         from dotenv import load_dotenv
@@ -43,7 +62,7 @@ def main() -> None:
         mac_amp = MacAmpConnection(args.mac_amp_port, os.getenv("MAC_AMP_ACCESS_TOKEN", ""))
     except ValueError as exc:
         parser.error(str(exc))
-    uvicorn.run(create_app(args.database, port=args.port, chat_provider=provider, mac_amp_connection=mac_amp, rl_diffusion_bundle=RlDiffusionBundle(args.rl_diffusion_dir), mac_amp_directory=args.mac_amp_dir), host="127.0.0.1",
+    uvicorn.run(create_app(args.database, port=args.port, chat_provider=provider, mac_amp_connection=mac_amp, rl_diffusion_bundle=RlDiffusionBundle(selected['rl_diffusion'][0]), mac_amp_directory=selected['mac_amp'][0], package_catalog_provider=lambda: package_catalog(root, declarations, selected)), host="127.0.0.1",
                 port=args.port, proxy_headers=False, server_header=False)
 
 

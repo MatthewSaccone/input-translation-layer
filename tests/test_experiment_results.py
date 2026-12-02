@@ -104,7 +104,11 @@ def test_interface_review_reflects_existing_contract(tmp_path):
         assert set(review['review_parameters']) == ALLOWED_PARAMETERS[('rl_diffusion','sample')]
         assert set(review['required_review_inputs']) == REQUIRED_INPUTS[('rl_diffusion','sample')]
         assert review['reference_scope'] == 'standalone_inference_demo'
-        assert 'train' in review['review_operations']
+        assert review['review_operations'] == ['sample']
+        assert review['unsupported_operations'][0]['operation'] == 'train'
+        assert review['resource_compatibility'] == 'not_assessed'
+        assert review['scientific_validation'] == 'not_assessed'
+        assert len(review['expected_artifact_names']) == 5
         assert review['native_execution_compatible'] is False
         assert review['execution_enabled'] is False
-        assert any(f['status']=='mismatch' for f in review['findings'])
+        assert any(f['status']=='restricted' for f in review['findings'])

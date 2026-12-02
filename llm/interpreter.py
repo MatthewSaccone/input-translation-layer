@@ -32,8 +32,8 @@ Metric = Literal["qed", "sas", "affinity"]
 # Supported mathematical comparisons for a requested numerical objective.
 Operator = Literal[">", ">=", "<", "<=", "=", "range"]
 
-# These are a security boundary, not a claim about a native algorithm command.
-# Fail-closed algorithm/operation whitelist: never authorize an unknown capability.
+# Recognizable intent pairs, not permission to submit a job. The shared validator
+# rejects RL-Diffusion training; keep recognition to explain that limitation.
 ALLOWED_OPERATIONS = {
     "mac_amp": {"peptide_generation"},
     "rl_diffusion": {"sample", "train"},

@@ -69,7 +69,9 @@ def test_operation_scope_is_not_mapping_or_readiness(tmp_path):
         records = {r['algorithm_id']:r for r in c.get('/algorithms/registry').json()['algorithms']}
         r=records['rl_diffusion']['native_scope']
         assert not r['native_mapping_available']
-        assert {o['review_operation']:o['compatibility'] for o in r['operations']} == {'sample':'conceptual_overlap_mapping_unverified','train':'not_provided_by_demo'}
+        assert {o['review_operation']:o['compatibility'] for o in r['operations']} == {'sample':'conceptual_overlap_mapping_unverified'}
+        assert r['unsupported_operations'] == ['train']
+        assert [op['operation'] for op in records['rl_diffusion']['review_contracts']] == ['sample']
         assert not records['mac_amp']['native_scope']['native_mapping_available']
         assert not any(a['execution_enabled'] for a in records.values())
 

@@ -9,7 +9,12 @@ export function createReviewClient(fetcher = globalThis.fetch) {
     if (data === null) throw new Error('Invalid review API response');
     return data;
   }
+  const demoWrite = (path,body) => request(path,{method:'POST',headers:{'Content-Type':'application/json','X-Review-Mode':'demo'},body:JSON.stringify(body)});
   return {
+    demoWorkflows:()=>request('/demo-workflows'),
+    demoWorkflow:id=>request(`/demo-workflows/${checkedId(id)}`),
+    createDemoWorkflow:template=>demoWrite('/demo-workflows',{template}),
+    demoWorkflowAction:(id,revision,action)=>demoWrite(`/demo-workflows/${checkedId(id)}/action`,{revision,action}),
     localResourceInventory:()=>request('/resources/inventory'),
     algorithmRegistry:()=>request('/algorithms/registry'),
     experimentActivity:()=>request('/experiments/activity'),

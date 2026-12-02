@@ -1,3 +1,4 @@
+import {icon} from '../platform/shell.js';
 import {createReviewClient} from './client.js';
 const api = createReviewClient();
 const $ = id => document.getElementById(id);
@@ -15,9 +16,9 @@ const element=(tag,text)=>{const el=document.createElement(tag);if(text!==undefi
 const cell=(row,text)=>row.append(element('td',text??'—'));
 function applyTheme(){document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;save('local-review-theme',theme);}
 function render(){
- document.documentElement.lang=language==='zh'?'zh-CN':'en';document.title=`Drug Discovery Platform · ${t('title')}`;
+ document.documentElement.lang=language==='zh'?'zh-CN':'en';document.title=`HU LAB · ${t('title')}`;
  document.querySelectorAll('[data-text]').forEach(el=>el.textContent=t(el.dataset.text));
- $('theme').textContent=t('theme');$('language').textContent=t('lang');$('connection').textContent=t(connection);$('error').hidden=!error;$('error').textContent=error?`${t('failed')}: ${error}`:'';$('refresh').disabled=busy;
+ $('theme').innerHTML=icon('sun');$('theme').setAttribute('aria-label',t('theme'));$('language').textContent=t('lang');$('connection').textContent=t(connection);$('connection').dataset.state=connection;$('error').hidden=!error;$('error').textContent=error?`${t('failed')}: ${error}`:'';$('refresh').disabled=busy;
  $('job-rows').replaceChildren();$('resource-rows').replaceChildren();
  $('job-table').hidden=!jobs.length;$('empty').hidden=!online||jobs.length>0;
  for(const job of jobs){const row=element('tr');const td=element('td');const button=element('button',job.job_id);button.type='button';button.className='review-job-link';button.setAttribute('aria-pressed',String(job.job_id===selected));button.disabled=busy;button.addEventListener('click',()=>inspect(job.job_id));td.append(button);row.append(td);cell(row,job.algorithm_id);cell(row,job.status);$('job-rows').append(row);}

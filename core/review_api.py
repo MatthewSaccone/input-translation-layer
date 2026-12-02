@@ -26,11 +26,13 @@ from core.rl_diffusion_bundle import RlDiffusionBundle
 from core.standalone_runs import inventory
 from core.experiment_records import ExperimentRecords
 from core.experiment_results import results_view
+from core.historical_observations import previous_observations
 from core.experiment_reviews import ExperimentReviews, ReviewConflict
 from core.interface_review import rl_diffusion_interface_review
 from core.algorithm_registry import registry_view
 from core.unified_activity import activity_view
 from core.local_resources import resources_view
+from core.demo_workflows import DemoWorkflows, DemoConflict
 from core.review_jobs import ReviewJobService
 from core.review_storage import SQLiteReviewStore
 
@@ -59,10 +61,22 @@ class ExperimentReviewUpdate(BaseModel):
     note: str = Field(max_length=1000)
 
 
-def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=None, mac_amp_connection: MacAmpConnection | None = None, rl_diffusion_bundle: RlDiffusionBundle | None = None, mac_amp_directory: Path | None = None) -> FastAPI:
+class DemoCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    template: Literal["success", "recoverable_failure"]
+
+
+class DemoAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(ge=0, le=20)
+    action: Literal["start", "advance", "retry", "cancel"]
+
+
+def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=None, mac_amp_connection: MacAmpConnection | None = None, rl_diffusion_bundle: RlDiffusionBundle | None = None, mac_amp_directory: Path | None = None, package_catalog_provider=None) -> FastAPI:
     if not 1 <= port <= 65535:
         raise ValueError("Invalid port")
     store = SQLiteReviewStore(database_path)
+    demos = DemoWorkflows(store)
     service = ReviewJobService(store=store)
     conversations = ConversationStore(store)
     experiments = ExperimentRecords(store, rl_diffusion_bundle.directory if rl_diffusion_bundle else None)
@@ -85,13 +99,13 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
         if origin is not None and origin != allowed_origin:
             return JSONResponse({"detail": "Foreign origin rejected"}, status_code=403)
         if request.method == "POST":
-            expected_mode = {"/experiments/standalone/snapshot": "inventory", "/experiments/review-notes": "notes"}.get(request.url.path, "mock")
+            expected_mode = "demo" if request.url.path == "/demo-workflows" or re.fullmatch(r"/demo-workflows/[0-9a-f]{32}/action", request.url.path) else {"/experiments/standalone/snapshot": "inventory", "/experiments/review-notes": "notes"}.get(request.url.path, "mock")
             if request.headers.get("x-review-mode") != expected_mode:
                 return JSONResponse({"detail": f"Explicit {expected_mode} mode required"}, status_code=403)
             length = request.headers.get("content-length", "0")
             if request.headers.get("transfer-encoding") is not None:
                 return JSONResponse({"detail": "Chunked bodies are not supported"}, status_code=400)
-            if request.url.path in ("/chat/preview", "/experiments/review-notes") or re.fullmatch(r"/conversations/[0-9a-f]{32}/(?:turns|approve)", request.url.path):
+            if expected_mode == "demo" or request.url.path in ("/chat/preview", "/experiments/review-notes") or re.fullmatch(r"/conversations/[0-9a-f]{32}/(?:turns|approve)", request.url.path):
                 if not length.isdecimal() or not 0 < int(length) <= 16384:
                     return JSONResponse({"detail": "A JSON body of at most 16 KiB is required"}, status_code=400)
                 if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -109,6 +123,36 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
             return service.get(job_id)
         except KeyError:
             raise HTTPException(status_code=404, detail="Review job not found") from None
+
+    @app.get("/demo-workflows")
+    def demo_list():
+        return demos.list()
+
+    @app.post("/demo-workflows")
+    def demo_create(body: DemoCreate):
+        return demos.create(body.template)
+
+    def check_demo_id(workflow_id):
+        if not re.fullmatch(r"[0-9a-f]{32}", workflow_id):
+            raise HTTPException(404, "Demonstration not found")
+
+    @app.get("/demo-workflows/{workflow_id}")
+    def demo_get(workflow_id: str):
+        check_demo_id(workflow_id)
+        try:
+            return demos.get(workflow_id)
+        except KeyError:
+            raise HTTPException(404, "Demonstration not found") from None
+
+    @app.post("/demo-workflows/{workflow_id}/action")
+    def demo_action(workflow_id: str, body: DemoAction):
+        check_demo_id(workflow_id)
+        try:
+            return demos.transition(workflow_id, body.revision, body.action)
+        except KeyError:
+            raise HTTPException(404, "Demonstration not found") from None
+        except DemoConflict as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.get("/health")
     def health():
@@ -134,7 +178,10 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
 
     @app.get("/algorithms/registry")
     def algorithms_registry():
-        return registry_view(store, mac_amp_connection, rl_diffusion_bundle)
+        result = registry_view(store, mac_amp_connection, rl_diffusion_bundle)
+        if package_catalog_provider is not None:
+            result['registered_packages'] = package_catalog_provider()
+        return result
 
     @app.get("/experiments/activity")
     def experiments_activity():
@@ -142,7 +189,9 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
 
     @app.get("/experiments/results")
     def experiment_results():
-        return experiment_reviews.attach(results_view(experiments))
+        result = experiment_reviews.attach(results_view(experiments))
+        result['previous_locations'] = previous_observations(experiments)
+        return result
 
     @app.post("/experiments/review-notes")
     def save_experiment_review(update: ExperimentReviewUpdate):

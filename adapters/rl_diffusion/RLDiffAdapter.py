@@ -1,6 +1,7 @@
 """Non-executing review adapter for the shared RL-Diffusion input contract.
 
-The native model and training-data mappings have not been verified. This adapter
+The native model mapping has not been verified. Training is unsupported by
+the supplied standalone inference demo and rejected by the shared validator. This adapter
 therefore preserves the request for review instead of building executable inputs
 from unverified references. No model is loaded, trained or sampled here.
 """
@@ -65,10 +66,6 @@ class RLDiffAdapter:
             # Preserve them exactly in the preview rather than silently dropping them.
             if "requested_objectives" in parameters:
                 blockers.append("Requested objectives have no verified native sampling mapping.")
-        else:
-            # A logical training-data reference is not the native dataset identifier.
-            # Preserve conditioning as a list; do not guess a dataset or CLI format.
-            blockers.append("Training data reference requires verified native dataset mapping.")
 
         return {
             "status": "review_preview_only",

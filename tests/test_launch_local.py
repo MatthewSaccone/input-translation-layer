@@ -15,8 +15,8 @@ def test_commands_are_fixed_and_use_existing_database(tmp_path):
     assert backend[:2]==['python.exe',str(root/'run_review_api.py')]
     assert backend[backend.index('--database')+1]==str(root/'data/review-jobs.sqlite3')
     assert backend[backend.index('--openai-model')+1]=='gpt-4o-mini'
-    assert backend[backend.index('--rl-diffusion-dir')+1]==str(root.parent/'a_undergraduate')
-    assert backend[backend.index('--mac-amp-dir')+1]==str(root.parent/'macamp-ready2use-main')
+    assert backend[backend.index('--rl-diffusion-dir')+1]==str(root/'algorithms/rl_diffusion')
+    assert backend[backend.index('--mac-amp-dir')+1]==str(root/'algorithms/mac_amp')
     assert frontend==['node.exe',str(root/'frontend/node_modules/vite/bin/vite.js'),'--config','vite.config.mjs']
     assert '--openai' not in launcher.commands(root,'python','node',offline=True)[0]
 

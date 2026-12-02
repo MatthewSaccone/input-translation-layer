@@ -13,6 +13,9 @@ import subprocess
 import sys
 import time
 
+from core.location_preferences import load_preferences
+from core.integration_manager import resolve_directory, load_declarations
+
 ROOT = Path(__file__).resolve().parent
 BACKEND_PORT = 8765
 FRONTEND_PORT = 5173
@@ -41,8 +44,8 @@ def port_available(port):
 
 def commands(root, python, node, offline=False, mac_directory=None, rl_directory=None):
     root = Path(root).resolve()
-    mac = Path(mac_directory).resolve() if mac_directory is not None else root.parent / 'macamp-ready2use-main'
-    rl = Path(rl_directory).resolve() if rl_directory is not None else root.parent / 'a_undergraduate'
+    mac, _ = resolve_directory(root, 'mac_amp', mac_directory)
+    rl, _ = resolve_directory(root, 'rl_diffusion', rl_directory)
     backend = [str(python), str(root / 'run_review_api.py'), '--database', str(root / 'data/review-jobs.sqlite3'),
                '--mac-amp-port', str(MAC_PORT), '--mac-amp-dir', str(mac), '--rl-diffusion-dir', str(rl)]
     if not offline:
@@ -153,11 +156,16 @@ def main():
     parser.add_argument('--mac-amp-dir', type=Path)
     parser.add_argument('--rl-diffusion-dir', type=Path)
     args = parser.parse_args()
-    mac = args.mac_amp_dir or ROOT.parent / 'macamp-ready2use-main'
-    rl = args.rl_diffusion_dir or ROOT.parent / 'a_undergraduate'
+    try:
+        declarations = load_declarations(ROOT)
+        load_preferences(ROOT, {d.algorithm_id for d in declarations})
+        mac, mac_mode = resolve_directory(ROOT, 'mac_amp', args.mac_amp_dir)
+        rl, rl_mode = resolve_directory(ROOT, 'rl_diffusion', args.rl_diffusion_dir)
+    except (ValueError, OSError, RuntimeError) as exc:
+        parser.error(str(exc))
     print('Interpretation: ' + ('offline examples' if args.offline else 'OpenAI gpt-4o-mini'))
-    print('MAC-AMP package directory: ' + ('present' if mac.is_dir() else 'unavailable'))
-    print('RL-Diffusion package directory: ' + ('present' if rl.is_dir() else 'unavailable'))
+    print('MAC-AMP package directory: ' + ('present' if mac.is_dir() else 'unavailable') + f' ({mac_mode})')
+    print('RL-Diffusion package directory: ' + ('present' if rl.is_dir() else 'unavailable') + f' ({rl_mode})')
     print('Scientific execution remains disabled. Research services are not started.')
     node, errors = preflight(ROOT, args.offline)
     for error in errors:
@@ -167,7 +175,7 @@ def main():
     if args.check:
         print('Application prerequisites present and ports available. API credentials and native runtimes not verified.')
         return 0
-    backend, frontend = commands(ROOT, sys.executable, node, args.offline, mac, rl)
+    backend, frontend = commands(ROOT, sys.executable, node, args.offline, args.mac_amp_dir, args.rl_diffusion_dir)
     return run(ROOT, backend, frontend)
 
 

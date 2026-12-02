@@ -23,9 +23,9 @@ DEFAULT_ALGORITHM_SPECS = {
             }
         },
     },
-    # RL-Diffusion supports sampling and training as separate operations.
+    # Recognize legacy training intent only so it can be explicitly rejected.
     "rl_diffusion": {
-        "description": "Generate and train models for 3D SMALL-MOLECULE structures.",
+        "description": "Review requests for 3D small-molecule inference; supplied demo has no training workflow. No native execution is enabled.",
         "operations": {
             # Sampling generates candidate small molecules with an existing model.
             "sample": {
@@ -36,8 +36,10 @@ DEFAULT_ALGORITHM_SPECS = {
                 # Scientific preferences are not automatically guaranteed constraints.
                 "limitations": "Goals describe user preferences and may not be enforceable in native sampling.",
             },
-            # Training differs from sampling and expects training data.
+            # Recognition-only legacy operation, not a supported capability.
             "train": {
+                "review_supported": False,
+                "limitations": "Recognition only: training is unsupported by the supplied demo. Never redirect training into sampling.",
                 # Properties used when conditioning a trained model.
                 "parameters": ["conditioning"],
                 # Application-supplied reference to compatible molecular training data.
@@ -53,7 +55,9 @@ The researcher DOES NOT need to mention an algorithm by name. Use the provided
 capability catalog only as reference data, and select only supported capabilities:
 - mac_amp / peptide_generation: antimicrobial peptide candidate requests.
 - rl_diffusion / sample: generate 3D small molecules.
-- rl_diffusion / train: train a molecular generative model from data.
+- rl_diffusion / train: recognize a training request only for explicit rejection.
+  The supplied inference demo has no training workflow. Do not present training
+  as supported or silently replace it with sampling.
 
 Routing examples (the researcher need not mention the algorithm):
 - 'Make 30 molecules with high drug-likeness' -> algorithm_id=rl_diffusion,
