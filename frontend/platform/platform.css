@@ -23,3 +23,34 @@ body{font-family:"Segoe UI",system-ui,sans-serif;font-size:13px}a:focus-visible,
 .review-shell #language{border-radius:24px;padding:6px 10px;font-size:11px}
 @media(max-width:1050px){.platform-main{padding:18px 15px 12px}}
 @media(max-width:800px){.platform-main{padding:14px 10px}.platform-extra-nav{align-self:center;margin:0 5px}.platform-extra-links{display:flex;flex-wrap:wrap;gap:3px}.platform-extra-links .nav{padding:5px 7px}.review-shell .top-actions{flex-wrap:wrap;flex-shrink:1}}
+
+/* Section 58: restore the inset frame of the original HU LAB design. */
+.app-shell.platform-shell {
+  padding: 7px;
+  gap: 8px;
+  grid-template-rows: 50px minmax(0, 1fr);
+  background: var(--shell);
+}
+.platform-shell .shell-sidebar {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 8px 8px;
+  background: var(--panel);
+}
+.platform-shell .shell-header {
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 0 14px;
+}
+.platform-shell .platform-main {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+@media (max-width: 800px) {
+  .app-shell.platform-shell {
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    padding: 6px;
+    gap: 6px;
+  }
+  .platform-shell .shell-header { padding: 7px 9px; }
+}

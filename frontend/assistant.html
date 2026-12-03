@@ -39,7 +39,9 @@
         </details>
       </div>
     </div>
-    <div class="reference-conversation-panel">
+    <div class="agent-builder-workspace">
+    <section class="reference-conversation-panel" aria-labelledby="conversation-heading">
+      <div class="agent-panel-heading"><h2 id="conversation-heading">Conversation</h2><span class="muted">Review mode</span></div>
   <div class="conversation" id="conversation" role="log" aria-live="polite" aria-relevant="additions text">
     <section class="welcome" id="welcome">
       <div class="assistant-mark" id="agent-welcome-mark" aria-hidden="true"></div>
@@ -64,13 +66,22 @@
         <span id="mode" class="muted">Checking mode…</span>
         <div class="turn-controls"><label for="turn-action">Request mode</label><select id="turn-action"><option value="new">New request</option><option value="replace">Replace previous request</option><option value="followup">Clarify or revise previous request</option><option value="retry">Retry with selected resources</option></select></div>
         <div class="resource-panel"><details id="resource-picker"><summary>Resource metadata <span id="resource-count">0 selected</span></summary><div id="resources" class="resource-options"><p class="muted">No registered resources loaded.</p></div></details></div>
-        <details><summary>Technical output</summary><div><span id="output-status" role="status">Waiting for input</span></div><div class="output-tabs"><button type="button" data-output="preview" aria-pressed="true">Preview</button><button type="button" data-output="request" aria-pressed="false">Request JSON</button><button type="button" data-output="adapter" aria-pressed="false">Adapter</button></div><div id="output-content" class="output-content"></div></details>
         <details><summary>Previous mock jobs</summary><div id="jobs" class="jobs"></div></details>
       </div>
     </details>
     <p class="simple-privacy">Review and demonstration only. In OpenAI mode, request text is sent to OpenAI; existing results stay local.</p>
   </div>
-  </div>
+    </section>
+    <aside class="output-pane agent-inspector" aria-labelledby="inspector-heading">
+      <div class="agent-panel-heading"><h2 id="inspector-heading">Output preview</h2><span id="output-status" class="output-status" role="status">Waiting for input</span></div>
+      <div class="output-tabs" role="group" aria-label="Output view">
+        <button type="button" data-output="preview" aria-pressed="true" aria-controls="output-content">Preview</button>
+        <button type="button" data-output="request" aria-pressed="false" aria-controls="output-content">Request JSON</button>
+        <button type="button" data-output="adapter" aria-pressed="false" aria-controls="output-content">Adapter</button>
+      </div>
+      <div id="output-content" class="output-content" tabindex="0" role="region" aria-label="Selected output view"></div>
+    </aside>
+    </div>
 </main>
 </div>
 <script type="module" src="/chat/reference-entry.js"></script>

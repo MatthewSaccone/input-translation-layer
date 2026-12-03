@@ -19,10 +19,18 @@ test('clarification presents distinct server-reported issues only',()=>{
  assert.deepEqual(reviewIssues({preview:{issues:['Missing input','Missing input',null]},resource_issues:['Resource unavailable','']}),['Missing input','Resource unavailable']);
  assert.deepEqual(reviewIssues(null),[]);
 });
-test('single conversation view retains diagnostics collapsed and no automatic approval or completion',()=>{
+test('split conversation view restores the inspector and retains explicit mock approval',()=>{
  const html=fs.readFileSync(new URL('../assistant.html',import.meta.url),'utf8');
  const page=fs.readFileSync(new URL('../chat/page.js',import.meta.url),'utf8');
- assert.doesNotMatch(html,/class="output-pane"|class="assistant-workbench"/);
+ assert.match(html,/<div class="agent-builder-workspace">[\s\S]*<section class="reference-conversation-panel"[\s\S]*<\/section>\s*<aside class="output-pane agent-inspector"/);
+ const panel=html.slice(html.indexOf('<aside class="output-pane agent-inspector"'),html.indexOf('</aside>',html.indexOf('<aside class="output-pane agent-inspector"')));
+ for(const id of ['output-content','output-status']){assert.equal(html.split(`id="${id}"`).length-1,1);assert.ok(panel.includes(`id="${id}"`));}
+ for(const tab of ['preview','request','adapter'])assert.ok(panel.includes(`data-output="${tab}"`));
+ assert.doesNotMatch(panel,/<details|<form|id="composer"/);
+ assert.match(html,/<section class="reference-conversation-panel"[\s\S]*<form id="composer"[\s\S]*<\/section>\s*<aside class="output-pane agent-inspector"/);
+ const css=fs.readFileSync(new URL('../chat/simple-agent.css',import.meta.url),'utf8');
+ assert.match(css,/\.agent-builder-workspace\s*\{[\s\S]*?grid-template-columns: minmax\(0, 1\.18fr\) minmax\(0, 1fr\)/);
+ assert.match(css,/@media \(max-width: 950px\)\s*\{[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/);
  assert.match(html,/<aside class="sidebar shell-sidebar"/);
  assert.match(html,/class="app-shell platform-shell reference-agent-shell"/);
  assert.match(html,/class="shell-header"/);

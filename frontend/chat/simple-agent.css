@@ -55,3 +55,141 @@
 .chat-management-panel p{font-size:11px;line-height:1.4;margin:0;overflow-wrap:anywhere}
 @media(max-width:640px){.simple-header-actions{flex-wrap:wrap}.chat-management-panel{right:0}}
 @media(max-width:540px){.chat-management-panel{position:static;width:min(300px,78vw);margin-top:6px;max-height:35vh}}
+
+/* Section 58: one conversation workspace, with the reference palette and frame.
+   Presentation only: retain all existing DOM IDs, controls and review behaviour. */
+.reference-agent-shell .simple-chat {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 22px 24px 16px;
+  background: var(--bg);
+}
+.reference-agent-shell .agent-page-heading {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.reference-agent-shell .reference-conversation-panel {
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+}
+.reference-agent-shell .simple-chat .conversation {
+  padding: 18px max(20px, calc((100% - 820px)/2));
+}
+.reference-agent-shell .simple-chat .welcome {
+  margin: clamp(12px, 12vh, 108px) auto 24px;
+  max-width: 580px;
+}
+.reference-agent-shell .simple-chat .welcome h1 {
+  font-size: clamp(23px, 2vw, 29px);
+  line-height: 1.3;
+}
+.reference-agent-shell .simple-chat .welcome p { max-width: 520px; }
+.reference-agent-shell .simple-chat .assistant-mark {
+  width: 50px;
+  height: 50px;
+  margin-bottom: 18px;
+}
+.reference-agent-shell .simple-chat .composer-area {
+  background: var(--bg);
+  border-top: 0;
+  padding: 10px max(16px, calc((100% - 820px)/2)) 6px;
+}
+.reference-agent-shell .simple-chat #composer {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 10px 13px;
+}
+.reference-agent-shell .simple-chat #composer:focus-within { border-color: var(--cyan); }
+.reference-agent-shell .simple-chat .send {
+  border-radius: 8px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.reference-agent-shell .simple-chat .simple-tools { padding-top: 6px; }
+.reference-agent-shell .simple-chat .simple-privacy { margin-top: 4px; }
+@media (max-width: 1050px) {
+  .reference-agent-shell .simple-chat { padding: 16px 15px 12px; }
+}
+@media (max-height: 760px) and (min-width: 801px) {
+  .reference-agent-shell .simple-chat .welcome { margin-top: clamp(12px, 7vh, 60px); }
+}
+@media (max-width: 800px) {
+  .reference-agent-shell .simple-chat { padding: 14px 10px 12px; }
+  .reference-agent-shell .simple-chat .conversation { padding: 14px; }
+  .reference-agent-shell .simple-chat .composer-area { padding: 10px 12px 6px; }
+  .reference-agent-shell .simple-chat .welcome { margin: 25px auto; }
+}
+
+/* Restore the always-visible review inspector alongside the conversation.
+   Uses the existing page.js output state, with no new API calls. */
+.reference-agent-shell .agent-builder-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.reference-agent-shell .reference-conversation-panel,
+.reference-agent-shell .agent-inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.reference-agent-shell .agent-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+  min-height: 49px;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--border);
+}
+.reference-agent-shell .agent-panel-heading h2 { font-size: 14px; font-weight: 650; }
+.reference-agent-shell .agent-panel-heading .muted,
+.reference-agent-shell .agent-panel-heading .output-status { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.reference-agent-shell .simple-chat .conversation { padding: 16px 18px; background: var(--panel); }
+.reference-agent-shell .simple-chat .welcome { margin: clamp(16px, 6vh, 55px) auto 20px; }
+.reference-agent-shell .simple-chat .welcome h1 { font-size: clamp(20px, 1.6vw, 24px); }
+.reference-agent-shell .simple-chat .welcome p { font-size: 13px; }
+.reference-agent-shell .simple-chat .composer-area { padding: 10px 14px 12px; background: var(--panel); border-top: 1px solid var(--border); }
+.reference-agent-shell .simple-chat #composer { background: var(--bg); }
+.reference-agent-shell .simple-chat .input-row { gap: 8px; }
+.reference-agent-shell .simple-chat textarea { min-width: 0; font-size: 13px; }
+.reference-agent-shell .simple-chat .send { flex: none; padding: 9px 12px; }
+.reference-agent-shell .agent-inspector .output-tabs { flex-wrap: wrap; gap: 8px 18px; margin: 0 15px; }
+.reference-agent-shell .agent-inspector .output-content { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px; }
+.reference-agent-shell .agent-inspector .output-content:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.reference-agent-shell .agent-inspector .output-empty { padding: 24px 5px; max-width: 280px; }
+.reference-agent-shell .agent-inspector .output-code { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.reference-agent-shell .agent-inspector .output-fields dd { min-width: 0; overflow-wrap: anywhere; }
+.reference-agent-shell .agent-inspector .readable-result { flex: none; }
+@media (min-width: 801px) and (max-width: 1050px) {
+  .reference-agent-shell .agent-builder-workspace { gap: 9px; }
+  .reference-agent-shell .simple-chat .conversation { padding: 12px; }
+  .reference-agent-shell .simple-chat .composer-area { padding: 9px; }
+  .reference-agent-shell .agent-inspector .output-tabs { gap: 8px; margin: 0 10px; }
+  .reference-agent-shell .agent-inspector .output-content { padding: 12px; }
+}
+@media (max-width: 950px) {
+  .reference-agent-shell .agent-builder-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(460px, 1fr) minmax(280px, auto); }
+  .reference-agent-shell .simple-chat { overflow: auto; }
+  .reference-agent-shell .agent-inspector { min-height: 280px; }
+  .reference-agent-shell .agent-inspector .output-content { max-height: 60vh; }
+}
+@media (max-width: 800px) {
+  .reference-agent-shell .simple-chat { overflow: visible; }
+  .reference-agent-shell .reference-conversation-panel { min-height: 60vh; overflow: visible; }
+  .reference-agent-shell .agent-builder-workspace { grid-template-rows: auto auto; }
+}
