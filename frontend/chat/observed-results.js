@@ -30,7 +30,9 @@ export function observedResults(payload) {
     const current = projectInventory(r.current_inventory, 'current_scan');
     const saved = projectInventory(r.saved_inventory, 'saved_observation');
     if ((!current && !saved) || Boolean(current) !== (r.availability === 'observed_in_current_scan')) throw Error('Inconsistent experiment availability');
-    return {run_id:r.run_id, availability:availability[r.availability], current, saved};
+    const token = r.saved_reference_token;
+    if (token != null && (!saved || typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token))) throw Error('Invalid saved observation reference');
+    return {run_id:r.run_id, availability:availability[r.availability], current, saved, ...(token ? {savedReferenceToken:token} : {})};
   });
   if (new Set(records.map(r=>r.run_id)).size !== records.length) throw Error('Duplicate experiment records');
   records.sort((a,b)=>b.run_id.localeCompare(a.run_id));

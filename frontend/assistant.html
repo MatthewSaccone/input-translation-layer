@@ -24,6 +24,19 @@
         <button id="new-chat" class="secondary pill" type="button">＋ New chat</button>
         <label class="sr-only" for="conversation-select">Previous chats</label>
         <select id="conversation-select" aria-label="Previous chats" disabled><option value="">New conversation</option></select>
+        <details id="chat-management" class="chat-management">
+          <summary>Manage chats</summary>
+          <div class="chat-management-panel">
+            <label for="chat-search">Search recent chats</label>
+            <input id="chat-search" type="search" maxlength="100" placeholder="Search by title" disabled>
+            <label class="chat-archive-toggle"><input id="show-archived" type="checkbox" disabled> Include archived chats</label>
+            <label for="chat-title">Rename current chat</label>
+            <input id="chat-title" type="text" maxlength="80" placeholder="Leave blank for original title" disabled>
+            <div class="chat-management-actions"><button id="save-chat-title" type="button" disabled>Save name</button><button id="archive-chat" type="button" disabled>Archive chat</button></div>
+            <p id="chat-management-status" class="muted" role="status"></p>
+            <p class="muted">Names and archives are saved in this browser only. Archiving does not delete history or jobs.</p>
+          </div>
+        </details>
       </div>
     </div>
     <div class="reference-conversation-panel">

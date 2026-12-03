@@ -4,6 +4,7 @@ A directory observation is not a job status. Saved observations are retained
 separately from the current scan; neither implies scientific validity.
 """
 from core.standalone_runs import inventory
+from core.conversation_observations import observation_token
 
 FORMATS = {
     'molecules.sdf': ('SDF', 'structure_file'),
@@ -59,6 +60,7 @@ def results_view(records):
             'saved_inventory': observation(previous, 'saved_observation'),
             'first_observed_at': previous['first_observed_at'] if previous else None,
             'last_observed_at': previous['last_observed_at'] if previous else None,
+            'saved_reference_token': observation_token(records.scope, run_id, previous['last_observed_at']) if previous else None,
         })
     return {'schema_version': '1.0', 'source': 'standalone_metadata',
             'live_status': live['status'], 'saved_status': saved['status'],

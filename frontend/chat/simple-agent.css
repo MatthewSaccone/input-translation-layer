@@ -43,3 +43,15 @@
 @media(max-width:1050px){.reference-agent-shell .simple-chat{padding:18px 15px 12px}.agent-page-heading{margin-bottom:14px}.agent-page-heading .platform-identity h1{font-size:21px}}
 @media(max-width:800px){.simple-agent{height:auto;min-height:100dvh;overflow:auto}.reference-agent-shell{height:auto;min-height:100dvh}.reference-agent-shell .simple-chat{overflow:visible;min-height:65vh;padding:14px 10px}.reference-conversation-panel{min-height:60vh;overflow:visible}.reference-agent-shell .simple-chat .conversation{overflow:visible;min-height:30vh;padding:14px}.reference-agent-shell .simple-chat .composer-area{padding:10px 12px}.reference-agent-shell .simple-chat .welcome{margin:25px auto}.agent-page-heading{flex-wrap:wrap}.agent-page-heading .simple-header-actions{margin:0;width:auto;flex:1}}
 @media(max-width:540px){.agent-page-heading .simple-header-actions{flex-basis:100%;justify-content:flex-start}.agent-page-heading .simple-header-actions select{max-width:220px}.reference-agent-shell .simple-chat .welcome h1{font-size:21px}}
+/* Collapsed chat history controls, using the existing workspace theme. */
+.chat-management{position:relative;flex:none;font-size:12px;color:var(--text)}
+.chat-management>summary{cursor:pointer;list-style:none;border:1px solid var(--border);border-radius:7px;background:var(--panel);padding:7px 10px;white-space:nowrap}
+.chat-management>summary::-webkit-details-marker{display:none}
+.chat-management>summary::after{content:' ▾'}
+.chat-management-panel{position:absolute;right:0;top:calc(100% + 6px);width:min(300px,85vw);padding:14px;display:grid;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 6px 22px #0003;z-index:20;max-height:60vh;overflow:auto}
+.chat-management:not([open]) .chat-management-panel{display:none}
+.chat-management-panel input:not([type=checkbox]){width:100%;min-width:0;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
+.chat-archive-toggle,.chat-management-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chat-management-panel p{font-size:11px;line-height:1.4;margin:0;overflow-wrap:anywhere}
+@media(max-width:640px){.simple-header-actions{flex-wrap:wrap}.chat-management-panel{right:0}}
+@media(max-width:540px){.chat-management-panel{position:static;width:min(300px,78vw);margin-top:6px;max-height:35vh}}

@@ -8,33 +8,34 @@ from pathlib import Path
 import re
 from threading import Lock
 from time import monotonic
+from typing import Any, Literal
 from uuid import uuid4
-
-from pydantic import BaseModel, ConfigDict, Field
-from core.chat_preview import EXAMPLES, FixtureIntentProvider
-from core.conversation_storage import ConversationStore, ConversationConflict
-from core.pipeline import PipelineResult
-from typing import Literal
-from core.natural_language_pipeline import prepare_from_prompt
-from core.validator import validate_translation_request
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from core.mac_amp_connection import MacAmpConnection
-from core.rl_diffusion_bundle import RlDiffusionBundle
-from core.standalone_runs import inventory
+from core.algorithm_registry import registry_view
+from core.chat_preview import EXAMPLES, FixtureIntentProvider
+from core.conversation_observations import ConversationObservations, ObservationConflict
+from core.conversation_storage import ConversationConflict, ConversationStore
+from core.demo_workflows import DemoConflict, DemoWorkflows
 from core.experiment_records import ExperimentRecords
 from core.experiment_results import results_view
-from core.historical_observations import previous_observations
 from core.experiment_reviews import ExperimentReviews, ReviewConflict
+from core.historical_observations import previous_observations
 from core.interface_review import rl_diffusion_interface_review
-from core.algorithm_registry import registry_view
-from core.unified_activity import activity_view
 from core.local_resources import resources_view
-from core.demo_workflows import DemoWorkflows, DemoConflict
+from core.mac_amp_connection import MacAmpConnection
+from core.native_api import build_native_router
+from core.natural_language_pipeline import prepare_from_prompt
+from core.pipeline import PipelineResult
 from core.review_jobs import ReviewJobService
 from core.review_storage import SQLiteReviewStore
+from core.rl_diffusion_bundle import RlDiffusionBundle
+from core.standalone_runs import inventory
+from core.unified_activity import activity_view
+from core.validator import validate_translation_request
 
 
 class ChatPrompt(BaseModel):
@@ -51,6 +52,12 @@ class ConversationTurn(ChatPrompt):
 class ConversationApproval(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: int = Field(ge=1)
+
+
+class ObservationReference(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    run_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}_[0-9]{6}Z$")
+    token: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class ExperimentReviewUpdate(BaseModel):
@@ -72,7 +79,20 @@ class DemoAction(BaseModel):
     action: Literal["start", "advance", "retry", "cancel"]
 
 
-def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=None, mac_amp_connection: MacAmpConnection | None = None, rl_diffusion_bundle: RlDiffusionBundle | None = None, mac_amp_directory: Path | None = None, package_catalog_provider=None) -> FastAPI:
+def create_app(
+    database_path: str | Path,
+    *,
+    port: int = 8765,
+    chat_provider=None,
+    mac_amp_connection: MacAmpConnection | None = None,
+    rl_diffusion_bundle: RlDiffusionBundle | None = None,
+    mac_amp_directory: Path | None = None,
+    package_catalog_provider=None,
+    native_bridge: Any = None,
+    native_enabled: bool = True,
+    native_runs_dir: Path | None = None,
+    mac_amp_port: int = 8766,
+) -> FastAPI:
     if not 1 <= port <= 65535:
         raise ValueError("Invalid port")
     store = SQLiteReviewStore(database_path)
@@ -81,8 +101,20 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
     conversations = ConversationStore(store)
     experiments = ExperimentRecords(store, rl_diffusion_bundle.directory if rl_diffusion_bundle else None)
     experiment_reviews = ExperimentReviews(experiments)
-    app = FastAPI(title="Local Review API", version="1.0.0", docs_url=None,
-                  redoc_url=None, openapi_url="/openapi.json")
+    observation_refs = ConversationObservations(experiments)
+
+    app = FastAPI(
+        title="Local Review API",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url="/openapi.json",
+    )
+    app.state.native_bridge = native_bridge
+    app.state.native_enabled = bool(native_enabled)
+    app.state.native_runs_dir = native_runs_dir
+    app.state.mac_amp_port = mac_amp_port
+
     provider = chat_provider if chat_provider is not None else FixtureIntentProvider()
     previews = {}
     preview_lock = Lock()
@@ -91,21 +123,35 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
 
     @app.middleware("http")
     async def local_requests_only(request: Request, call_next):
-        # Reject foreign Host/Origin (including browser DNS-rebinding attempts).
-        # No CORS middleware: use the same origin or a trusted local client.
         if request.headers.get("host") != allowed_host:
             return JSONResponse({"detail": "Loopback Host required"}, status_code=400)
         origin = request.headers.get("origin")
         if origin is not None and origin != allowed_origin:
             return JSONResponse({"detail": "Foreign origin rejected"}, status_code=403)
         if request.method == "POST":
-            expected_mode = "demo" if request.url.path == "/demo-workflows" or re.fullmatch(r"/demo-workflows/[0-9a-f]{32}/action", request.url.path) else {"/experiments/standalone/snapshot": "inventory", "/experiments/review-notes": "notes"}.get(request.url.path, "mock")
+            if request.url.path.startswith("/native/"):
+                expected_mode = "native"
+            elif request.url.path == "/demo-workflows" or re.fullmatch(
+                r"/demo-workflows/[0-9a-f]{32}/action", request.url.path
+            ):
+                expected_mode = "demo"
+            else:
+                expected_mode = {
+                    "/experiments/standalone/snapshot": "inventory",
+                    "/experiments/review-notes": "notes",
+                }.get(request.url.path, "mock")
+            if re.fullmatch(r"/conversations/[0-9a-f]{32}/observation-references", request.url.path):
+                expected_mode = "reference"
             if request.headers.get("x-review-mode") != expected_mode:
                 return JSONResponse({"detail": f"Explicit {expected_mode} mode required"}, status_code=403)
             length = request.headers.get("content-length", "0")
             if request.headers.get("transfer-encoding") is not None:
                 return JSONResponse({"detail": "Chunked bodies are not supported"}, status_code=400)
-            if expected_mode == "demo" or request.url.path in ("/chat/preview", "/experiments/review-notes") or re.fullmatch(r"/conversations/[0-9a-f]{32}/(?:turns|approve)", request.url.path):
+            if (
+                expected_mode in ("demo", "reference", "native")
+                or request.url.path in ("/chat/preview", "/experiments/review-notes")
+                or re.fullmatch(r"/conversations/[0-9a-f]{32}/(?:turns|approve)", request.url.path)
+            ):
                 if not length.isdecimal() or not 0 < int(length) <= 16384:
                     return JSONResponse({"detail": "A JSON body of at most 16 KiB is required"}, status_code=400)
                 if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -347,6 +393,26 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
     def get_conversation(cid: str):
         return conversation(cid)
 
+    @app.get("/conversations/{cid}/observation-references")
+    def list_observation_references(cid: str):
+        if not re.fullmatch(r"[0-9a-f]{32}", cid):
+            raise HTTPException(404, "Conversation not found")
+        try:
+            return observation_refs.list(cid)
+        except KeyError:
+            raise HTTPException(404, "Conversation not found") from None
+
+    @app.post("/conversations/{cid}/observation-references")
+    def attach_observation_reference(cid: str, body: ObservationReference):
+        if not re.fullmatch(r"[0-9a-f]{32}", cid):
+            raise HTTPException(404, "Conversation not found")
+        try:
+            return observation_refs.attach(cid, body.run_id, body.token)
+        except KeyError:
+            raise HTTPException(404, "Conversation or saved observation not found") from None
+        except ObservationConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+
     @app.post("/conversations/{cid}/turns")
     def add_turn(cid: str, body: ConversationTurn):
         current = conversation(cid)
@@ -397,4 +463,7 @@ def create_app(database_path: str | Path, *, port: int = 8765, chat_provider=Non
             raise HTTPException(409, "Preview expired or already submitted; review again")
         return asdict(service.submit(saved[1]))
 
+    app.state.native_bridge = native_bridge
+    app.state.native_enabled = bool(native_enabled and native_bridge is not None)
+    app.include_router(build_native_router())
     return app
