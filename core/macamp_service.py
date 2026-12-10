@@ -1,9 +1,18 @@
-"""Authenticated loopback client and in-memory credentials for MAC-AMP."""
+"""Connection to a running MAC-AMP service (mac_amp_app/server.py), loopback only.
+
+Two pieces:
+
+* ``MacAmpCredentials`` holds the launch link (which carries the access token) and the OpenAI key
+  that MAC-AMP needs for a real run. Both live in memory only: they are never written to disk, to
+  the run database, to provenance, to a reply or to an error message.
+* ``MacAmpClient`` sends authenticated JSON requests to that service. It never uses a system proxy
+  and never follows a redirect, so the token and the key cannot leave this computer.
+"""
 from __future__ import annotations
 
+import http.client
 import json
 import os
-import re
 import threading
 import urllib.error
 import urllib.parse
@@ -11,195 +20,158 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Mapping
 
+ENV_LINK = "HULAB_MACAMP_LINK"
+ENV_KEY = "MAC_AMP_OPENAI_KEY"
+ENV_DIR = "HULAB_MACAMP_DIR"
+ENV_ENABLE = "HULAB_MACAMP"
+ENV_HOME = "HULAB_MACAMP_HOME"
+ENV_AUTOSTART = "HULAB_MACAMP_AUTOSTART"
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
 
-class MacAmpServiceError(RuntimeError):
-    """Raised when MAC-AMP cannot be reached or rejects a request."""
 
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise MacAmpServiceError(f"MAC-AMP attempted an HTTP {code} redirect; refusing to follow redirects.")
+class MacAmpServiceError(Exception):
+    """The MAC-AMP service could not be reached or refused a request."""
 
 
 def macamp_enabled(env: Mapping[str, str] | None = None) -> bool:
-    merged = dict(os.environ)
-    if env:
-        merged.update(env)
-    raw = str(merged.get("HULAB_MACAMP") or "").strip().lower()
-    if not raw:
-        return True
-    return raw in {"1", "true", "yes", "on"}
+    return str((env if env is not None else os.environ).get(ENV_ENABLE, "")).strip() == "1"
 
-def parse_macamp_link(raw_link: str) -> tuple[str, str]:
-    """Validate a MAC-AMP startup URL and return (base_url, bearer_token)."""
-    text = str(raw_link or "").strip()
-    if not text:
-        raise ValueError("MAC-AMP link is required.")
-    parsed = urllib.parse.urlsplit(text)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or not parsed.port:
-        raise ValueError("MAC-AMP link must be a local http://127.0.0.1:<port>/#access_token=... URL.")
-    if parsed.username or parsed.password or parsed.query:
-        raise ValueError("MAC-AMP link must not include URL credentials or query parameters.")
-    frag = urllib.parse.parse_qs(parsed.fragment, keep_blank_values=False)
-    tokens = frag.get("access_token") or []
-    token = tokens[0].strip() if tokens else ""
-    if not token or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
-        raise ValueError("MAC-AMP link is missing a valid #access_token=... fragment.")
-    base_url = f"http://{parsed.hostname}:{parsed.port}"
-    return base_url, token
+
+LAUNCHER_RELATIVE = Path("deployment") / "windows" / "launcher.ps1"
+
+
+def resolve_home(root: Path, env: Mapping[str, str] | None = None) -> Path | None:
+    """Folder holding MAC-AMP's release bundle: HULAB_MACAMP_HOME, else <repo>/vendor/mac-amp."""
+    env = env if env is not None else os.environ
+    chosen = (env.get(ENV_HOME) or "").strip()
+    home = Path(chosen) if chosen else Path(root) / "vendor" / "mac-amp"
+    return home if (home / LAUNCHER_RELATIVE).is_file() else None
+
+
+def parse_launch_link(link: str) -> tuple[str, str]:
+    """Return (base_url, access_token) from the link MAC-AMP prints, or raise ValueError."""
+    parts = urllib.parse.urlsplit((link or "").strip())
+    token = urllib.parse.parse_qs(parts.fragment).get("access_token", [""])[0]
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if (parts.scheme != "http" or parts.hostname not in LOOPBACK_HOSTS or port is None
+            or parts.username or parts.password or not token):
+        raise ValueError(
+            "Paste the complete local link MAC-AMP prints (http://127.0.0.1:<port>/...#access_token=...).")
+    return f"http://{parts.hostname}:{port}{parts.path.rstrip('/')}", token
 
 
 class MacAmpCredentials:
-    """Holds MAC-AMP connection link/token and OpenAI key in process memory only."""
+    """In-memory holder for the MAC-AMP link and OpenAI key. Thread-safe; never serialised."""
 
-    def __init__(
-        self,
-        *,
-        link: str | None = None,
-        api_key: str | None = None,
-        package_dir: Path | None = None,
-    ) -> None:
+    def __init__(self, link: str = "", api_key: str = "", package_dir: Path | str | None = None) -> None:
         self._lock = threading.Lock()
-        self._base_url: str | None = None
-        self._token: str | None = None
-        self._api_key: str | None = None
-        self.package_dir: Path | None = package_dir
-        if link is not None and str(link).strip():
+        self._base = ""
+        self._token = ""
+        self._key = ""
+        self.package_dir = Path(package_dir) if package_dir else None
+        if link:
             self.set(link=link)
-        if api_key is not None and str(api_key).strip():
+        if api_key:
             self.set(api_key=api_key)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "MacAmpCredentials":
-        merged = dict(os.environ)
-        if env:
-            merged.update(env)
-        raw_dir = str(merged.get("HULAB_MACAMP_DIR") or "").strip()
-        pkg = Path(raw_dir) if raw_dir else None
-        return cls(
-            link=merged.get("MAC_AMP_LINK"),
-            api_key=merged.get("MAC_AMP_OPENAI_KEY"),
-            package_dir=pkg,
-        )
+        env = env if env is not None else os.environ
+        creds = cls(package_dir=(env.get(ENV_DIR) or "").strip() or None)
+        link = (env.get(ENV_LINK) or "").strip()
+        if link:
+            try:
+                creds.set(link=link)
+            except ValueError:
+                pass  # status() reports the link as not set; the user can paste it again
+        creds.set(api_key=(env.get(ENV_KEY) or "").strip())
+        return creds
 
     def set(self, *, link: str | None = None, api_key: str | None = None) -> None:
-        new_base: str | None = None
-        new_token: str | None = None
-        new_key: str | None = None
-        if link is not None:
-            if not link.strip():
-                raise ValueError("MAC-AMP link cannot be empty.")
-            new_base, new_token = parse_macamp_link(link)
-        if api_key is not None:
-            cleaned = api_key.strip()
-            if not cleaned or any(ord(c) < 32 or ord(c) == 127 for c in cleaned):
-                raise ValueError("Invalid OpenAI API key.")
-            new_key = cleaned
+        """``None`` keeps the current value; an empty string clears it; a bad link raises ValueError."""
+        parsed = parse_launch_link(link) if link else None
         with self._lock:
-            if new_base is not None:
-                self._base_url = new_base
-                self._token = new_token
-            if new_key is not None:
-                self._api_key = new_key
+            if link is not None:
+                self._base, self._token = parsed if parsed else ("", "")
+            if api_key is not None:
+                value = api_key.strip()
+                if value and (len(value) > 400 or any(c.isspace() for c in value)):
+                    raise ValueError("That does not look like an API key.")
+                self._key = value
 
     def clear(self) -> None:
         with self._lock:
-            self._base_url = None
-            self._token = None
-            self._api_key = None
+            self._base = self._token = self._key = ""
 
-    def snapshot(self) -> tuple[str | None, str | None, str | None]:
+    def connection(self) -> tuple[str, str] | None:
         with self._lock:
-            return self._base_url, self._token, self._api_key
+            return (self._base, self._token) if self._base and self._token else None
 
-    def api_key(self) -> str | None:
+    def api_key(self) -> str:
         with self._lock:
-            return self._api_key
+            return self._key
 
     def status(self) -> dict[str, bool]:
         with self._lock:
-            return {
-                "link_set": bool(self._base_url and self._token),
-                "key_set": bool(self._api_key),
-            }
+            return {"link_set": bool(self._base and self._token), "key_set": bool(self._key)}
 
     def scrub(self, text: str) -> str:
-        out = str(text or "")
+        """Remove the token and key from any text that might be shown or stored."""
         with self._lock:
-            secrets = [s for s in (self._token, self._api_key) if s]
+            secrets = [s for s in (self._token, self._key) if s]
         for secret in secrets:
-            out = out.replace(secret, "[REDACTED]")
-        out = re.sub(r"sk-[A-Za-z0-9_-]{12,}", "[REDACTED]", out)
-        out = re.sub(r"access_token=[^&\s]+", "access_token=[REDACTED]", out)
-        return out
+            text = text.replace(secret, "[hidden]")
+        return text
 
-    def __repr__(self) -> str:
-        st = self.status()
-        return f"MacAmpCredentials(link_set={st['link_set']}, key_set={st['key_set']})"
+    def __repr__(self) -> str:  # never show secrets
+        return f"MacAmpCredentials({self.status()})"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
 
 class MacAmpClient:
-    """Loopback HTTP client enforcing MAC-AMP Bearer auth and X-MAC-AMP POST headers."""
-
     def __init__(self, credentials: MacAmpCredentials) -> None:
-        self.credentials = credentials
-        self._opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}),
-            _NoRedirect(),
-        )
+        self._credentials = credentials
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
-    def call(
-        self,
-        method: str,
-        path: str,
-        body: Mapping[str, Any] | None = None,
-        timeout: float = 30.0,
-    ) -> dict[str, Any]:
-        base_url, token, _ = self.credentials.snapshot()
-        if not base_url or not token:
-            raise MacAmpServiceError("The MAC-AMP link is not set. Start MAC-AMP and enter the link it prints.")
-        if not path.startswith("/"):
-            path = "/" + path
-        url = f"{base_url}{path}"
-        upper = method.upper()
-        headers: dict[str, str] = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-        }
-        data: bytes | None = None
-        if upper == "POST":
-            headers["X-MAC-AMP"] = "1"
+    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None,
+             timeout: float = 30.0) -> dict[str, Any]:
+        conn = self._credentials.connection()
+        if conn is None:
+            raise MacAmpServiceError("The MAC-AMP link has not been set.")
+        base, token = conn
+        headers = {"Authorization": f"Bearer {token}", "X-MAC-AMP": "1"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
-            data = json.dumps(dict(body or {})).encode("utf-8")
-        elif body is not None:
-            headers["Content-Type"] = "application/json"
-            data = json.dumps(dict(body)).encode("utf-8")
-
-        req = urllib.request.Request(url=url, data=data, headers=headers, method=upper)
+        request = urllib.request.Request(base + path, data=data, headers=headers, method=method)
         try:
-            with self._opener.open(req, timeout=timeout) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
-        except MacAmpServiceError:
-            raise
+            with self._opener.open(request, timeout=timeout) as resp:
+                raw = resp.read(32 * 1024 * 1024).decode("utf-8")
         except urllib.error.HTTPError as exc:
-            detail = self.credentials.scrub(exc.read().decode("utf-8", errors="replace"))[:300]
-            if exc.code in {401, 403}:
-                raise MacAmpServiceError(
-                    "MAC-AMP rejected the access token (HTTP 401/403). Re-copy the current startup link from MAC-AMP."
-                ) from None
-            raise MacAmpServiceError(f"MAC-AMP HTTP {exc.code} on {path}: {detail}") from None
-        except urllib.error.URLError as exc:
-            reason = self.credentials.scrub(str(exc.reason))
-            raise MacAmpServiceError(f"Could not reach MAC-AMP at {base_url}: {reason}") from None
-        except TimeoutError as exc:
-            raise MacAmpServiceError(f"MAC-AMP request to {path} timed out: {exc}") from None
-
-        if not raw.strip():
-            return {}
+            detail = ""
+            try:
+                parsed = json.loads(exc.read(4096).decode("utf-8", errors="replace"))
+                detail = str(parsed.get("detail") or parsed.get("error") or "")
+            except Exception:
+                pass
+            raise MacAmpServiceError(self._credentials.scrub(
+                f"MAC-AMP returned HTTP {exc.code} for {path}" + (f": {detail[:300]}" if detail else ""))) from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            raise MacAmpServiceError(self._credentials.scrub(
+                f"Could not reach the MAC-AMP service ({type(reason).__name__}). Is it still running?")) from None
         try:
-            parsed = json.loads(raw)
-        except ValueError as exc:
-            raise MacAmpServiceError(f"MAC-AMP returned invalid JSON from {path}: {exc}") from None
+            parsed = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            raise MacAmpServiceError(f"MAC-AMP sent an unreadable reply for {path}.") from None
         if not isinstance(parsed, dict):
-            raise MacAmpServiceError(f"MAC-AMP returned unexpected payload type from {path}.")
+            raise MacAmpServiceError(f"MAC-AMP sent an unexpected reply for {path}.")
         return parsed

@@ -124,6 +124,7 @@ def map_rl_diffusion(
     count = params.get("n_samples")
     if count is None:
         count = min(8, int(policy.max_molecules))
+        notes.append(f"Defaulted: no molecule count was given, so {count} will be generated.")
     elif not _is_int(count) or count < 1:
         blockers.append("The number of molecules must be a positive whole number.")
     elif count > policy.max_molecules:
@@ -266,7 +267,8 @@ def map_mac_amp(request: Mapping[str, Any]) -> NativeMapping:
                 f"MAC-AMP setting '{k}' cannot be changed from chat; runs use MAC-AMP's fixed policy. Remove it from the request.")
     if count is None and "sample" not in params:
         count = 4
-    elif not _is_int(count) or not (1 <= count <= 1024):
+        notes.append("Defaulted: no peptide count was given, so 4 will be generated.")
+    elif count is not None and (not _is_int(count) or not (1 <= count <= 1024)):
         blockers.append("Peptide 'count' must be a whole number from 1 to 1024.")
 
     max_length = _pick(("max_length", "max_seq_len"))
@@ -276,7 +278,7 @@ def map_mac_amp(request: Mapping[str, Any]) -> NativeMapping:
     if not _is_int(max_length) or not (2 <= max_length <= 40):
         blockers.append("'max_length' must be a whole number from 2 to 40.")
     elif not length_given:
-        notes.append("Defaulting max_length to 40.")
+        notes.append("Defaulted: no maximum length was given, so 40 is used.")
 
     raw_target = request.get("target") or params.get("target") or params.get("target_organism")
     if not isinstance(raw_target, str) or not raw_target.strip():
