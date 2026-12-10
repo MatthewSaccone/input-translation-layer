@@ -42,3 +42,6 @@ node_modules/
 *.db-shm
 *.log
 .DS_Store
+# MAC-AMP copy and its saved OpenAI key (never commit)
+vendor/
+config/openai-api-key.txt

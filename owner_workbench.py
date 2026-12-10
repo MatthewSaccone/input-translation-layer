@@ -197,8 +197,6 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
         return response
     def current(req): return lookup_session(state,req.cookies.get(COOKIE))
     def unauthorized(): return JSONResponse({'error':'Sign in required'},401)
-    from owner_provider_keys import register_personal_key_routes
-    register_personal_key_routes(app, state, current, unauthorized, body_json)
     @app.get('/api/hulab/owner-status')
     def owner_status(req:Request):
         if not current(req):return unauthorized()
@@ -287,6 +285,23 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
             runtime.macamp_credentials().set(**data)
         except (ValueError,UnicodeError,RecursionError) as e:
             return JSONResponse({'error':str(e) if isinstance(e,ValueError) and str(e) else 'Invalid MAC-AMP connection'},400)
+        return await run_in_threadpool(runtime.macamp_connection)
+    @app.post('/api/hulab/macamp-connection/start')
+    async def macamp_start(req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None or not runtime.macamp_enabled:return JSONResponse({'error':'MAC-AMP is not enabled on this server.'},404)
+        try:runtime.macamp_start()
+        except ValueError as e:return JSONResponse({'error':str(e)},400)
+        return await run_in_threadpool(runtime.macamp_connection)
+    @app.post('/api/hulab/macamp-connection/stop')
+    async def macamp_stop(req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None or not runtime.macamp_enabled:return JSONResponse({'error':'MAC-AMP is not enabled on this server.'},404)
+        try:await run_in_threadpool(runtime.macamp_stop)
+        except ValueError as e:return JSONResponse({'error':str(e)},400)
+        except Exception as e:
+            if type(e).__name__=='Busy':return JSONResponse({'error':str(e)},409)
+            raise
         return await run_in_threadpool(runtime.macamp_connection)
     @app.delete('/api/hulab/macamp-connection')
     async def macamp_disconnect(req:Request):
@@ -397,7 +412,8 @@ def build_runtime(root,state):
     """Attach the native research runtime: configured packages, local run store, OpenAI interpreter."""
     from dotenv import load_dotenv
     from core.integration_manager import resolve_directory
-    from core.macamp_service import MacAmpCredentials, macamp_enabled
+    from core.macamp_launcher import MacAmpLauncher
+    from core.macamp_service import ENV_AUTOSTART, MacAmpCredentials, macamp_enabled, resolve_home
     from core.native_execution import NativeExecutionBridge, NativeSettings
     from llm.interpreter import OpenAIIntentProvider
     from owner_research import ResearchRuntime
@@ -407,13 +423,20 @@ def build_runtime(root,state):
     runs=root/'data'/'native-runs';runs.mkdir(parents=True,exist_ok=True)
     rl,_=resolve_directory(root,'rl_diffusion');mac,_=resolve_directory(root,'mac_amp')
     macamp=macamp_enabled()
+    creds=MacAmpCredentials.from_env() if macamp else None
+    launcher=None
+    if macamp:
+        home=resolve_home(root)
+        if home is not None and creds.package_dir is None:creds.package_dir=home  # verifies the real weights
+        launcher=MacAmpLauncher(home,creds)
+        if os.environ.get(ENV_AUTOSTART,'').strip()=='1' and launcher.available:launcher.start()
     try:hours=max(2.0,float(os.environ.get('HULAB_MACAMP_TIMEOUT_HOURS') or 6))
     except ValueError:hours=6.0
     bridge=NativeExecutionBridge(NativeSettings(runs_dir=runs,db_path=root/'data'/'native-runs.sqlite3',
         rl_package_dir=rl,mac_package_dir=mac,mac_port=8766,lock_path=runs/'.gpu.lock',
-        mac_timeout_seconds=hours*3600,mac_config=MacAmpCredentials.from_env() if macamp else None))
+        mac_timeout_seconds=hours*3600,mac_config=creds))
     return ResearchRuntime(bridge,OpenAIIntentProvider(os.environ.get('OPENAI_MODEL') or 'gpt-4o-mini'),lambda:connect(state),
-        enable_numeric_objectives=os.environ.get('HULAB_NUMERIC_OBJECTIVES','1')!='0',macamp_enabled=macamp)
+        enable_numeric_objectives=os.environ.get('HULAB_NUMERIC_OBJECTIVES','1')!='0',macamp_enabled=macamp,macamp_launcher=launcher)
 
 
 def main():

@@ -100,6 +100,13 @@ def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str) -> str:
     return "\n".join(out)
 
 
+def _defaults_lines(lang: str, prov: Mapping[str, Any]) -> list[str]:
+    notes = [n for n in (prov.get("notes") or []) if isinstance(n, str) and n.startswith("Defaulted:")]
+    if not notes:
+        return []
+    return ["", _t(lang, "**Defaults applied** (not stated in your request)", "**已应用默认值**（请求中未说明）")] + [f"- {n}" for n in notes]
+
+
 def result_reply(lang: str, record: Mapping[str, Any]) -> str:
     if record.get("algorithm_id") == "mac_amp":
         return mac_result_reply(lang, record)
@@ -128,6 +135,7 @@ def result_reply(lang: str, record: Mapping[str, Any]) -> str:
             f"- {_t(lang, 'Valid / generated', '有效 / 生成')}: {result.get('num_valid')} / {result.get('num_generated')} ({_fmt(result.get('rdkit_validity_percent'), 1)}%)",
             f"- {_t(lang, 'Validity means', '有效性含义')}: {result.get('validity_definition')}",
             f"- {_t(lang, 'Output folder', '输出目录')}: {result.get('output_dir')}",
+            *_defaults_lines(lang, prov),
             "", _t(lang, "**Reading these results**", "**如何解读结果**"),
             "- " + _t(lang, "qed / sas / affinity are the conditioning targets the model was given, not measured properties of these molecules.",
                      "qed / sas / affinity 是给模型的条件目标，不是这些分子的实测性质。"),
@@ -213,6 +221,7 @@ def mac_result_reply(lang: str, record: Mapping[str, Any]) -> str:
             + (f" ({policy.get('score_contract')})" if policy.get("score_contract") else ""),
             f"- {_t(lang, 'OpenAI tokens (in / out)', 'OpenAI 令牌（输入 / 输出）')}: {usage.get('input_tokens', '—')} / {usage.get('output_tokens', '—')}",
             f"- {_t(lang, 'Raw result file', '原始结果文件')}: {result.get('artifact_path')}",
+            *_defaults_lines(lang, prov),
             "", _t(lang, "**Reading these results**", "**如何解读结果**"),
             "- " + _t(lang, "These are model-predicted scores, not measurements. No peptide has been synthesised or tested. "
                      "Lower safety risk is better; the other scores are higher-is-better.",
@@ -225,14 +234,16 @@ class ResearchRuntime:
     """Connects authenticated chat turns to the native execution bridge."""
 
     def __init__(self, bridge: NativeExecutionBridge, provider: Any, connect: Callable[[], Any],
-                 *, enable_numeric_objectives: bool = True, macamp_enabled: bool = False) -> None:
+                 *, enable_numeric_objectives: bool = True, macamp_enabled: bool = False,
+                 macamp_launcher: Any = None) -> None:
         self.bridge = bridge
+        self.macamp_enabled = macamp_enabled
+        self.macamp_launcher = macamp_launcher
         self.provider = provider
         self._connect = connect
         # Exact numeric qed/sas/affinity targets are what generate.py conditions on. The mapper
         # still blocks thresholds and ranges. See LLM_SETUP.md for the approval note.
         self.enable_numeric_objectives = enable_numeric_objectives
-        self.macamp_enabled = macamp_enabled
         self._lock = threading.Lock()
         self._active: str | None = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-run")
@@ -270,8 +281,23 @@ class ResearchRuntime:
             info = adapter.preflight()
         except Exception as exc:
             info = {"ready": False, "reason": f"{type(exc).__name__}"}
+        launcher = self.macamp_launcher.state() if self.macamp_launcher is not None else {"available": False, "state": "stopped", "detail": ""}
         return {"enabled": True, **creds.status(), "ready": bool(info.get("ready")),
-                "reason": None if info.get("ready") else creds.scrub(str(info.get("reason") or ""))}
+                "reason": None if info.get("ready") else creds.scrub(str(info.get("reason") or "")),
+                "launcher": launcher}
+
+    def macamp_start(self) -> None:
+        if self.macamp_launcher is None or not self.macamp_launcher.available:
+            raise ValueError("MAC-AMP is not installed in this project. Run setup_macamp_vendor.ps1 first.")
+        self.macamp_launcher.start()
+
+    def macamp_stop(self) -> str:
+        if self.macamp_launcher is None:
+            raise ValueError("MAC-AMP is not managed by this app.")
+        if any(r.get("algorithm_id") == "mac_amp" and r.get("state") not in TERMINAL_RUN_STATES
+               for r in self.bridge.store.list_runs()):
+            raise Busy("A MAC-AMP run is in progress; stopping the service now would destroy it.")
+        return self.macamp_launcher.stop()
 
     # -- startup recovery ----------------------------------------------------------------------
     def reconcile(self) -> None:

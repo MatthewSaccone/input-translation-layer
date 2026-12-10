@@ -11,6 +11,7 @@ import {platformOpenAINotConfigured} from './platformOpenAI';
 import './model-settings.css';
 import {LocalReviewSummary} from './LocalReviewSummary';
 import {OwnerResourceInventory} from './OwnerResourceInventory.jsx';
+import {MacAmpConnection} from './MacAmpConnection.js';
 import {PersonalProviderKeys} from './PersonalProviderKeys.jsx';
 
 export function ApiKeyField({provider,label,onSaved}) {
@@ -73,6 +74,7 @@ export function ModelSettings({embedded = false}) {
     <PlatformOpenAIAvailability/>
     <ApiKeyField provider="anthropic" label="Claude API key"/>
     {reviewOnly&&(import.meta.env.VITE_HULAB_OWNER==='true'?<OwnerResourceInventory/>:<LocalReviewSummary/>)}
+    {reviewOnly&&import.meta.env.VITE_HULAB_OWNER==='true'&&<MacAmpConnection/>}
   </section>;
 }
 
