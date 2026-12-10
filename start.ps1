@@ -1,31 +1,21 @@
-# Launch the local review application with native scientific execution enabled by default.
+# Primary local account app; preview remains an explicit fallback.
 [CmdletBinding()]
-param(
-    [switch]$Check,
-    [switch]$Offline,
-    [switch]$NoNative,
-    [string]$NativeRunsDir,
-    [string]$MacAmpDir,
-    [string]$RlDiffusionDir
-)
+param([switch]$Check,[switch]$Preview,[switch]$FrontendOnly,[switch]$CreateOwner)
 $ErrorActionPreference = 'Stop'
+if ($CreateOwner -and ($Preview -or $FrontendOnly -or $Check)) { throw '-CreateOwner must be used separately.' }
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-    Write-Error 'Application .venv not found. Set up the application environment first.'
-    exit 1
-}
-$launchArgs = @((Join-Path $PSScriptRoot 'launch_local.py'))
-if ($Check) { $launchArgs += '--check' }
-if ($Offline) { $launchArgs += '--offline' }
-if ($NoNative) { $launchArgs += '--no-native' }
-if ($NativeRunsDir) { $launchArgs += @('--native-runs-dir', $NativeRunsDir) }
-if ($MacAmpDir) { $launchArgs += @('--mac-amp-dir', $MacAmpDir) }
-if ($RlDiffusionDir) { $launchArgs += @('--rl-diffusion-dir', $RlDiffusionDir) }
-Push-Location -LiteralPath $PSScriptRoot
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Application .venv not found.' }
+Push-Location $PSScriptRoot
 try {
+    if ($Preview -or $FrontendOnly) {
+        $launchArgs = @('launch_workbench.py')
+        if ($FrontendOnly) { $launchArgs += '--frontend-only' }
+    } else {
+        $launchArgs = @('owner_workbench.py')
+        if ($CreateOwner) { $launchArgs += '--create-owner' }
+    }
+    if ($Check) { $launchArgs += '--check' }
     & $python @launchArgs
     $code = $LASTEXITCODE
-} finally {
-    Pop-Location
-}
+} finally { Pop-Location }
 exit $code

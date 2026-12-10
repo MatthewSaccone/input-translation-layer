@@ -1,0 +1,12 @@
+export const applications=[
+ {id:'molecule-render',cover:'molecule-render-v2.png',name:'Small-molecule renderer',icon:'Atom',category:'Visualization',description:'Inspect SMILES and 2D structures, or view imported 3D coordinates.',tags:['SMILES','2D / 3D'],route:'tool/molecule-render'},
+ {id:'protein-render',cover:'protein-render-v2.png',name:'Protein renderer',icon:'Dna2',category:'Visualization',description:'Explore protein ribbons, chains and original atomic coordinates.',tags:['PDB','mmCIF'],route:'tool/protein-render'},
+ {id:'validation',cover:'validation-v2.png',name:'RDKit validation',icon:'ShieldLock',category:'Analysis',description:'Check molecular syntax, valence, aromaticity, fragments and stereocenter warnings.',tags:['RDKit','SMILES'],route:'tool/validation'},
+ {id:'similarity',cover:'similarity-v2.png',name:'Tanimoto similarity',icon:'LayersIntersect',category:'Analysis',description:'Compare two molecules with Morgan fingerprints and side-by-side 2D views.',tags:['Morgan','Tanimoto'],route:'tool/similarity'},
+ {id:'complex-render',cover:'complex-render-v2.png',name:'Complex renderer',icon:'Cube',category:'Visualization',description:'View proteins and bound ligands together in a single 3D scene.',tags:['Protein–ligand','PDB'],route:'tool/complex-render'},
+ {id:'builtin',cover:'builtin-v2.png',name:'Built-in structure library',icon:'Database',category:'Data tools',description:'Find and open bundled molecules, proteins and molecular complexes.',tags:['PubChem','ChEMBL','RCSB PDB'],route:'tool/builtin'},
+ {id:'properties',cover:'properties-v2.png',name:'Molecular properties',icon:'ChartBar',category:'Analysis',description:'Calculate molecular weight, LogP, TPSA, hydrogen-bond donors and acceptors.',tags:['Descriptors','RDKit'],route:'tool/properties'},
+ {id:'conversion',cover:'conversion-v2.png',name:'Structure format converter',icon:'FileCode',category:'Data tools',description:'Convert molecular representations and export SMILES, MOL or SDF.',tags:['SMILES','MOL / SDF'],route:'tool/conversion'},
+ {id:'substructure',cover:'substructure-v2.png',name:'Substructure search',icon:'Search',category:'Analysis',description:'Find a fragment or SMARTS pattern in a molecule collection.',tags:['SMARTS','Matching'],route:'tool/substructure'},
+ {id:'deduplication',cover:'deduplication-v2.png',name:'Molecule deduplication',icon:'DatabaseOff',category:'Data tools',description:'Find duplicate structures and choose how to handle salts and stereochemistry.',tags:['Canonical SMILES','Batch'],route:'tool/deduplication'},
+];

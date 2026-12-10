@@ -1,0 +1,97 @@
+.platform-dialog {
+  --dialog-gutter: clamp(16px, 4vw, 24px);
+  --dialog-line: color-mix(in srgb, var(--text) 12%, transparent);
+  --dialog-subtle: color-mix(in srgb, var(--text) 5%, var(--surface));
+  --dialog-hover: color-mix(in srgb, var(--text) 9%, var(--surface));
+  --dialog-width: 540px;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(var(--dialog-width), calc(100% - 32px));
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 1px solid var(--dialog-line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 22%);
+}
+.platform-dialog[data-size=small] { --dialog-width: 420px; }
+.platform-dialog[data-size=large] { --dialog-width: 760px; }
+.platform-dialog[data-size=wide] { --dialog-width: 1060px; }
+.platform-dialog[data-size=figure] { --dialog-width: 1200px; }
+.platform-dialog::backdrop { background: rgb(15 23 42 / 38%); backdrop-filter: blur(3px); }
+html[data-theme=dark] .platform-dialog::backdrop { background: rgb(0 0 0 / 62%); }
+
+.platform-dialog-frame { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.platform-dialog-header {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px var(--dialog-gutter);
+  border-bottom: 1px solid var(--dialog-line);
+}
+.platform-dialog-heading { flex: 1; min-width: 0; align-self: center; }
+.platform-dialog-heading h2 { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 650; overflow-wrap: anywhere; }
+.platform-dialog-heading h2:focus { outline: none; }
+.platform-dialog-heading p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.platform-dialog-icon, .platform-dialog-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: var(--dialog-subtle);
+  color: var(--muted);
+}
+.platform-dialog-icon { width: 40px; height: 40px; border-radius: 12px; }
+.platform-dialog-close { width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer; }
+.platform-dialog-close:hover:not(:disabled) { background: var(--dialog-hover); color: var(--text); }
+.platform-dialog-close:disabled { opacity: .5; cursor: default; }
+.platform-dialog-close:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.platform-dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px var(--dialog-gutter); font-size: 14px; }
+.platform-dialog-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px var(--dialog-gutter);
+  border-top: 1px solid var(--dialog-line);
+}
+.platform-dialog-actions > small { margin-inline-end: auto; color: var(--muted); }
+.platform-dialog .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.platform-dialog :is(.platform-dialog-actions,.platform-dialog-body) .button {
+  min-height: 36px;
+  padding: 7px 13px;
+  gap: 7px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.platform-dialog :is(.platform-dialog-actions,.platform-dialog-body) .button:not(.primary) {
+  border: 1px solid var(--dialog-line);
+  background: var(--surface);
+}
+.platform-dialog :is(.platform-dialog-actions,.platform-dialog-body) .button:not(.primary,:disabled):hover {
+  background: var(--dialog-subtle);
+}
+.platform-dialog .platform-dialog-actions .platform-dialog-danger { color: #b42318; }
+html[data-theme=dark] .platform-dialog .platform-dialog-actions .platform-dialog-danger { color: #ff9f98; }
+.platform-dialog :is(.repo-form input, .repo-form select, .ds-field input, .ds-field select, .ab-field input) {
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--dialog-line);
+  border-radius: 10px;
+  background: var(--dialog-subtle);
+  color: var(--text);
+  font: inherit;
+}
+.platform-dialog :is(.repo-form input, .repo-form select, .ds-field input, .ds-field select, .ab-field input):focus {
+  outline: 2px solid var(--cyan);
+  outline-offset: 1px;
+}

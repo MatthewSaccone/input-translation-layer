@@ -1,0 +1,17 @@
+.admin-users{padding:28px 32px;max-width:1100px}
+.admin-users-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.admin-users-head h1{margin:0 0 6px}.admin-users-head p{margin:0;color:var(--muted,#8aa4b5);max-width:640px}
+.admin-users-counts{display:flex;gap:8px;flex-wrap:wrap}
+.role-badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid var(--border,#223a48);white-space:nowrap}
+.role-admin{color:var(--cyan,#47d8ef);border-color:currentColor}.role-tester{color:#e0a64a;border-color:currentColor}.role-user{color:var(--muted,#8aa4b5)}
+.admin-users-tools{display:flex;gap:10px;margin:20px 0 12px}
+.admin-users-tools input{flex:1;max-width:360px;padding:8px 10px;border:1px solid var(--border,#223a48);border-radius:6px;background:transparent;color:inherit}
+.admin-users-table-wrap{overflow-x:auto}
+.admin-users-table{width:100%;border-collapse:collapse;font-size:14px}
+.admin-users-table th{text-align:left;font-weight:500;color:var(--muted,#8aa4b5);padding:8px 10px;border-bottom:1px solid var(--border,#223a48)}
+.admin-users-table td{padding:10px;border-bottom:1px solid var(--border,#223a48);vertical-align:middle}
+.admin-users-table td small{display:block;color:var(--muted,#8aa4b5);overflow-wrap:anywhere}
+.admin-users-table select{padding:6px 8px;border:1px solid var(--border,#223a48);border-radius:6px;background:var(--panel,transparent);color:inherit}
+.admin-users-table select option{color:#111}
+@media(max-width:760px){.admin-users{padding:18px 16px}}
+.settings-content .admin-users{padding:0;max-width:none}

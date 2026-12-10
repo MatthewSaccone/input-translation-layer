@@ -1,0 +1,30 @@
+{
+  "name": "workbench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/local-review-preview.mjs",
+    "dev:desktop": "node scripts/local-review-preview.mjs",
+    "build": "vite build",
+    "test": "node --test tests/local-preview.test.mjs tests/chat-archive.test.mjs tests/local-encoding.test.mjs tests/theme.test.mjs tests/platform-icons.test.mjs tests/research-draft-questions.test.mjs tests/owner-resource-status.test.mjs tests/owner-model-preferences.test.mjs tests/owner-run-inventory.test.mjs && node --test --test-name-pattern=\"static translated|dynamic result|all application|workflow canvas\" tests/i18n.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@rdkit/rdkit": "^2026.9.1",
+    "@tabler/icons-react": "^3.49.0",
+    "@vitejs/plugin-react": "5.0.4",
+    "@xyflow/react": "^12.12.0",
+    "3dmol": "^2.5.5",
+    "openai": "^7.51.0",
+    "papaparse": "^5.7.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "recharts": "^3.10.1",
+    "vite": "6.4.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

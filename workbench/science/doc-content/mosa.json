@@ -1,0 +1,151 @@
+{
+  "id": "mosa",
+  "tagline": {
+    "en": "MOSA (Molecular Subspace Assembly) unifies property-conditioned molecule generation and source-conditioned molecular editing. This website provides request previews and file downloads for offline use.",
+    "zh": "MOSA（Molecular Subspace Assembly）统一性质条件下的分子生成与基于源分子的分子编辑。本站提供请求预览与文件下载，供离线使用。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Source SMILES or <EMPTY>, plus conditions",
+      "zh": "源分子 SMILES 或 <EMPTY>，加条件"
+    },
+    "outputs": {
+      "en": "One molecule: plan and smiles",
+      "zh": "一个分子：plan 与 smiles"
+    }
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Molecule generation starts from property goals, while molecular editing also needs to preserve information about a source molecule. MOSA serves both tasks with one frozen transformer and separate trainable update paths.",
+          "zh": "分子生成从性质目标出发，分子编辑还需要保留源分子的信息。MOSA 使用同一个冻结的 Transformer，配合不同的可训练更新路径来处理两类任务。"
+        },
+        {
+          "en": "The method figure is Figure 2 of the local MOSA manuscript. It is an original architecture figure, not a generated illustration or a publication-status claim.",
+          "zh": "方法图来自本地 MOSA 手稿的图 2，是原始架构图，不是生成的示意封面，也不代表已发表。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "At each adapted projection, MOSA partitions low-rank factors into a shared block, a generation-private block and an editing-private block, each with rank eight. Generation activates the shared and generation blocks; editing activates the shared and editing blocks. Each request therefore uses 16 of the 24 stored rank directions.",
+          "zh": "在每个适配的投影层，MOSA 将低秩因子分为共享、生成专属、编辑专属三个块，每块秩为 8。生成激活共享块和生成块；编辑激活共享块和编辑块。因此每个请求使用存储的 24 个秩方向中的 16 个。"
+        },
+        {
+          "en": "A property controller scales the shared block. For editing, a controller encodes the source Morgan fingerprint together with the property summary and produces scale and shift coefficients for the editing block. These coefficients are computed once per request and reused during decoding.",
+          "zh": "性质控制器对共享块进行缩放。编辑时，另一个控制器联合编码源分子的 Morgan 指纹与性质摘要，为编辑块生成缩放和偏移系数。这些系数每个请求计算一次，并在解码时复用。"
+        },
+        {
+          "en": "Training jointly optimises the low-rank factors and controllers using completion-token cross entropy, with a separation penalty that discourages alignment between shared and private down-projection rows. The transformer backbone remains frozen.",
+          "zh": "训练使用补全文本 token 的交叉熵联合优化低秩因子与控制器，并以分离惩罚减少共享与专属下投影行之间的对齐。Transformer 主干保持冻结。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input and request format",
+        "zh": "输入与请求格式"
+      },
+      "paragraphs": [
+        {
+          "en": "In de novo mode, source is the literal <EMPTY>. Editing uses a source SMILES. Conditions are property-goal pairs; the demo offers MW, LogP, QED, TPSA, HBD, HBA and RB, with numeric around goals or increase, decrease and preserve directions.",
+          "zh": "从头生成时 source 为字面量 <EMPTY>；编辑时为源分子 SMILES。conditions 是性质与目标的配对列表。Demo 提供 MW、LogP、QED、TPSA、HBD、HBA、RB，可填写 around 数值目标，或 increase、decrease、preserve 方向。"
+        },
+        {
+          "en": "The Request JSON tab shows the exported model request, including the system prompt and serialized source and conditions. It is a request example for the author’s local code, not an HTTP call to a remote runtime.",
+          "zh": "请求 JSON 标签页显示可导出的模型请求，包括系统提示词以及序列化的 source 和 conditions。它是供作者本地代码使用的请求示例。"
+        }
+      ],
+      "code": {
+        "lang": "json",
+        "text": "{\n  \"source\": \"<EMPTY>\",\n  \"conditions\": [\n    {\n      \"property\": \"MW\",\n      \"goal\": {\n        \"around\": 200\n      }\n    },\n    {\n      \"property\": \"LogP\",\n      \"goal\": {\n        \"around\": 2\n      }\n    }\n  ]\n}"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output and preview",
+        "zh": "输出与预览"
+      },
+      "paragraphs": [
+        {
+          "en": "The research response contract is a JSON object with plan (BUILD or MODIFY) and smiles. A real offline run must be validated and scored using the author’s code and the required property models.",
+          "zh": "研究模型的响应契约是包含 plan（BUILD 或 MODIFY）与 smiles 的 JSON 对象。真实离线运行的结果需要使用作者代码及所需性质模型进行验证和评分。"
+        },
+        {
+          "en": "Run UI demo produces a fixed illustrative molecule, CCOc1ccccc1. It does not generate or optimise molecules. Exported demo results carry execution: ui-simulation and the page labels them Illustrative output / Not a model inference result.",
+          "zh": "运行界面 Demo 会返回固定示意分子 CCOc1ccccc1，不会生成或优化分子。导出的 Demo 结果标有 execution: ui-simulation，页面明确标注“示意输出／非模型推理结果”。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "Use it offline",
+        "zh": "离线使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "Open the MOSA model page, fill in the Demo form and export the request JSON. Use Files & integration to download available files. Download listings show actual manifest files only when the download source is configured.",
+          "zh": "打开 MOSA 模型页，填写 Demo 表单并导出请求 JSON。在“文件与集成”中下载已提供的文件。只有配置了下载源，列表才显示真实文件清单。"
+        },
+        {
+          "en": "To run MOSA on your own machine, obtain the author’s source code, base model weights and compatible adapter weights, then follow the local release README to prepare its Python environment and hardware. The browser does not install or execute the research model.",
+          "zh": "在自己的机器上运行 MOSA，需要取得作者源码、基础模型权重及兼容的适配器权重，然后按照本地 release README 准备 Python 环境与硬件。浏览器不会安装或执行研究模型。"
+        },
+        {
+          "en": "For browser workflows, paste candidates from your offline run into the candidate step. RDKit then performs local parsing, deduplication, filtering and ranking. Candidate provenance stays manual; the website does not call a generation service.",
+          "zh": "使用浏览器工作流时，将离线运行得到的候选分子粘贴到候选导入步骤。RDKit 随后在本地完成解析、去重、过滤与排序。候选来源记录为手动输入，网站不调用生成服务。"
+        }
+      ]
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "使用限制"
+      },
+      "paragraphs": [],
+      "bullets": [
+        {
+          "en": "All model demos, including MOSA, are interface simulations. Their example outputs are not research predictions.",
+          "zh": "所有模型 Demo（包括 MOSA）都是界面模拟，示例输出不是研究预测。"
+        },
+        {
+          "en": "Having source code does not establish that weights, dependencies or hardware are available on the user’s machine.",
+          "zh": "拥有源码不代表用户机器已经具备权重、依赖和所需硬件。"
+        },
+        {
+          "en": "Direction goals require comparison against the source molecule. Validate request support and scoring with the author’s offline implementation.",
+          "zh": "方向性目标需要与源分子比较；请在作者的离线实现中验证请求支持范围及评分。"
+        },
+        {
+          "en": "Generated molecules need independent chemical and biological validation; the website preview cannot establish activity or safety.",
+          "zh": "生成分子需要独立的化学与生物学验证；网站预览不能证明活性或安全性。"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    "MOSA/paper/iclr2027/method.tex",
+    "MOSA/paper/iclr2027/main.pdf (Figure 2)",
+    "MOSA/release/README.md",
+    "MOSA/release/examples/requests.jsonl",
+    "science/js/modelCatalog.js",
+    "src/ModelHub.jsx",
+    "science/js/workflowEngine.js"
+  ]
+}

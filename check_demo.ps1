@@ -1,14 +1,19 @@
-# Check an already running local HU LAB application without starting or stopping it.
+# Check account mode by default, or the explicitly selected preview.
 [CmdletBinding()]
-param([switch]$Offline, [switch]$Background)
+param([switch]$Preview,[switch]$Background,[switch]$FrontendOnly)
 $ErrorActionPreference = 'Stop'
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-    Write-Error 'Application .venv not found. Set up the application environment first.'
-    exit 1
-}
-$checkArgs = @((Join-Path $PSScriptRoot 'check_demo.py'))
-if ($Offline) { $checkArgs += '--offline' }
-if ($Background) { $checkArgs += '--background' }
-& $python @checkArgs
-exit $LASTEXITCODE
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Application .venv not found.' }
+Push-Location $PSScriptRoot
+try {
+    if ($Preview -or $FrontendOnly) {
+        $checkArgs = @('check_workbench.py')
+        if ($FrontendOnly) { $checkArgs += '--frontend-only' }
+    } else {
+        $checkArgs = @('check_account_workbench.py')
+    }
+    if ($Background) { $checkArgs += '--background' }
+    & $python @checkArgs
+    $code = $LASTEXITCODE
+} finally { Pop-Location }
+exit $code

@@ -1,0 +1,84 @@
+{
+  "esol": {
+    "name": "ESOL",
+    "rows": 1128,
+    "bytes": 96699,
+    "sha256": "8c06a76f0c6487d29ab0f903e6a7a7139f189ab3c1178f159c8be8964602f189",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/delaney-processed.csv",
+    "subset": false
+  },
+  "freesolv": {
+    "name": "FreeSolv",
+    "rows": 642,
+    "bytes": 31417,
+    "sha256": "a4fbf3b28fe2e604d6bd7ea0e20b4494ff732400a80f58d1b393677cfbc1b06c",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/SAMPL.csv",
+    "subset": false
+  },
+  "lipophilicity": {
+    "name": "Lipophilicity",
+    "rows": 4200,
+    "bytes": 278405,
+    "sha256": "3d2a409dc8bdf620876bb7257faf4996df29a19dd0244d0b4a6a8064c306cded",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/Lipophilicity.csv",
+    "subset": false
+  },
+  "bbbp": {
+    "name": "BBBP",
+    "rows": 2050,
+    "bytes": 146692,
+    "sha256": "6aecd84110e8c0549bc4e2e486c52267d4e775178fca8999f5465029e31e75bb",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/BBBP.csv",
+    "subset": false
+  },
+  "clintox": {
+    "name": "ClinTox",
+    "rows": 1484,
+    "bytes": 95512,
+    "sha256": "9999816e760dd838358b5d88e81cea2fc062be4458ffa412ceecdba4f88a67b6",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/clintox.csv.gz",
+    "subset": false
+  },
+  "sider": {
+    "name": "SIDER",
+    "rows": 1427,
+    "bytes": 183743,
+    "sha256": "71efc6ac4ca82d6545bc512509863281be0f17234afd7adaf71a71899988302e",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/sider.csv.gz",
+    "subset": false
+  },
+  "bace": {
+    "name": "BACE",
+    "rows": 1513,
+    "bytes": 139383,
+    "sha256": "d30c6e38a89de01d3530175f05727ebb519011127a4a2309718392232c63aa6e",
+    "structure": "mol",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/bace.csv",
+    "subset": false,
+    "columns": "Identifiers, assay endpoints and split"
+  },
+  "tox21": {
+    "name": "Tox21",
+    "rows": 7831,
+    "bytes": 525119,
+    "sha256": "7d7e7facd853a63e79ddce4e9c3fcb7a0d83a1c300b603031c0f2c64fbe77761",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/tox21.csv.gz",
+    "subset": false
+  },
+  "zinc15": {
+    "name": "ZINC15",
+    "rows": 5000,
+    "bytes": 441610,
+    "sha256": "eee32926f6813db018fb4ec282130c8beaf8af5fea40c868d9b9b18026366cbd",
+    "structure": "smiles",
+    "source": "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/zinc15_250K_2D.tar.gz",
+    "subset": true
+  }
+}

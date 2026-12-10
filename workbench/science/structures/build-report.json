@@ -1,0 +1,37 @@
+{
+  "counts": {
+    "molecule": 1017,
+    "protein": 23,
+    "complex": 20
+  },
+  "excluded": [
+    {
+      "id": "CHEMBL11359",
+      "reason": "No named molecular structure"
+    },
+    {
+      "id": "CHEMBL604",
+      "reason": "No named molecular structure"
+    },
+    {
+      "id": "CHEMBL55643",
+      "reason": "No named molecular structure"
+    },
+    {
+      "id": "CHEMBL1120",
+      "reason": "No named molecular structure"
+    },
+    {
+      "id": "CHEMBL136478",
+      "reason": "No named molecular structure"
+    },
+    {
+      "id": "CHEMBL414804",
+      "reason": "No named molecular structure"
+    },
+    {
+      "id": "CHEMBL1351",
+      "reason": "No named molecular structure"
+    }
+  ]
+}

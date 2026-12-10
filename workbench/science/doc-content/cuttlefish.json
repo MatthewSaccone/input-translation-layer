@@ -1,0 +1,742 @@
+{
+  "id": "cuttlefish",
+  "tagline": {
+    "en": "An all-atom adapter that lets one LLM reason over molecules, proteins, DNA and RNA from their 3D coordinates, spending more structural tokens on bigger entities; for researchers who want structure-grounded answers with fewer geometric hallucinations.",
+    "zh": "一个全原子适配器，让同一个 LLM 基于 3D 坐标推理小分子、蛋白、DNA 和 RNA，并按实体规模动态分配结构 token；面向希望获得有结构依据、更少几何幻觉的回答的研究者。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "All-atom structure plus an instruction",
+      "zh": "全原子结构加一条指令"
+    },
+    "outputs": {
+      "en": "Grounded text answer or SMILES",
+      "zh": "文本回答或 SMILES"
+    }
+  },
+  "paper": {
+    "title": "Scaling-Aware Adapter for Structure-Grounded LLM Reasoning",
+    "authors": "Zihao Jing, Qiuhao Zeng, Ruiyi Fang, Yan Yi Li, Yan Sun, Boyu Wang, Pingzhao Hu",
+    "venue": "Proceedings of the 43rd International Conference on Machine Learning (ICML 2026), Seoul, South Korea, PMLR 306; arXiv:2602.02780v3, 22 May 2026",
+    "url": "https://arxiv.org/abs/2602.02780",
+    "bibtex": "@article{jing2026cuttlefish,\n  title     = {Cuttlefish: Scaling-Aware Adapter for Structure-Grounded LLM Reasoning},\n  author    = {Jing, Zihao and Zeng, Qiuhao and Fang, Ruiyi and Li, Yan Yi and Sun, Yan and Wang, Boyu and Hu, Pingzhao},\n  booktitle = {Proceedings of the 43rd International Conference on Machine Learning (ICML)},\n  year      = {2026},\n  url       = {https://arxiv.org/abs/2602.02780}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Structure-aware LLMs exist for single modalities - Mol-Llama for molecules, ProtLLM for proteins, ChatNT for nucleic acids - but there is no unified interface for heterogeneous all-atom entities, and ChatNT, which does combine DNA, RNA and protein, is restricted to sequence inputs with no geometric evidence. Two bottlenecks recur. The first is budget scaling: all-atom graphs span a very wide size range, and a fixed-length Q-Former connector loses accuracy on larger entities because geometry is over-compressed, while simply raising the budget over-allocates capacity to small entities and dilutes attention. Figure 1 shows Mol-Llama degrading across all six captioning metrics in the larger molecule length bins.",
+          "zh": "面向单一模态的结构感知 LLM 已经存在——小分子有 Mol-Llama，蛋白有 ProtLLM，核酸有 ChatNT——但缺少统一处理异质全原子实体的接口；而确实把 DNA、RNA 与蛋白放在一起的 ChatNT 只接受序列输入，没有几何证据。两个瓶颈反复出现。第一是预算随规模缩放的问题：全原子图的规模跨度极大，固定长度的 Q-Former 连接器在较大实体上因几何被过度压缩而掉点；而单纯提高预算又会把容量过度分配给小实体、稀释注意力。Figure 1 显示 Mol-Llama 在较大分子的长度分箱上六项描述生成指标全面下滑。"
+        },
+        {
+          "en": "The second bottleneck is structural hallucination. Sequence-only inputs - SMILES, protein or DNA residue sequences - encode no geometry and no long-range spatial relations, so a model can produce geometric rationales that the conditioning context does not support. Table 1 quantifies this on 200 molecules and 200 proteins from the authors' own GEO-AT set: the sequence-only variant of Mol-Llama has a hallucination rate of 0.28 with 0.91 hallucinations per molecule, against 0.12 and 0.59 for the structure-aware version; for proteins, ProtChatGPT goes from 0.34 to 0.10 and Prot2Chat from 0.29 to 0.06. The paper's answer is a universal atom-level adapter whose query length scales with structure and whose tokens carry explicit geometry.",
+          "zh": "第二个瓶颈是结构幻觉。仅有序列的输入——SMILES、蛋白或 DNA 残基序列——既不编码几何信息也不编码长程空间关系，模型因此可能给出条件上下文并不支持的几何论述。Table 1 在作者自建 GEO-AT 的 200 个分子与 200 个蛋白上做了量化：Mol-Llama 的纯序列变体幻觉率为 0.28、每分子 0.91 次幻觉，而结构感知版本为 0.12 与 0.59；蛋白方面 ProtChatGPT 从 0.34 降到 0.10，Prot2Chat 从 0.29 降到 0.06。论文的答案是一个通用的原子级适配器：query 长度随结构规模缩放，token 携带显式几何信息。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above (paper Figure 2) traces the data flow. Atomic coordinates and features go into an SE(3)-equivariant EGNN, giving atom-level modality embeddings. An instruction-conditioned scoring gate picks anchor atoms; a soft patch-growing operator assigns every atom to anchors by spatial proximity plus gate logits, and in-patch weighted pooling turns each patch into one structural query token. Those queries then retrieve geometric detail by cross-attention to the full node embeddings and are projected into the LLM embedding space, where they are inserted at the modality placeholder positions in the instruction.",
+          "zh": "上方方法图（论文 Figure 2）给出了数据流。原子坐标与特征先送入 SE(3) 等变的 EGNN，得到原子级模态嵌入。由指令条件化的打分门选出锚点原子；软片段生长算子按空间邻近度加门控 logit 把每个原子分配到各锚点，再做片段内加权池化，把每个片段变成一个结构 query token。这些 query 随后通过与全部节点嵌入的交叉注意力取回几何细节，投影到 LLM 的嵌入空间，并插入到指令中模态占位符所在的位置。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Mass-based anchor selection (Algorithm 1, Equation 1): per-node anchor logits l = G_anc(z, X, b) are computed from the instruction embeddings z, the node embeddings X and the batch assignment b, so a logit means \"how much does this atom matter for answering this prompt\". Nodes are ranked by prob = Softmax(l) - softmax only normalizes, to enable the mass threshold - and the smallest k whose cumulative probability mass reaches rho is taken, capped at K_max. The token budget therefore grows with entity scale instead of being fixed.",
+          "zh": "基于质量的锚点选择（Algorithm 1、公式 1）：由指令嵌入 z、节点嵌入 X 与批分配 b 计算每个节点的锚点 logit l = G_anc(z, X, b)，其含义是“该原子对回答当前提示有多重要”。按 prob = Softmax(l) 排序（softmax 仅用于归一化，以便套用质量阈值），取累积概率质量达到 rho 的最小 k，并以 K_max 为上限。token 预算因此随实体规模增长，而非固定。"
+        },
+        {
+          "en": "Soft patch growth (Equation 2): the membership of atom i in anchor a is W_i,a = exp(-||P_i - P_a||^2 + l_a) normalized over the selected anchors, so an anchor with high instruction relevance (large l_a) can grow a wider receptive field while squared spatial distance keeps geometric locality.",
+          "zh": "软片段生长（公式 2）：原子 i 属于锚点 a 的权重为 W_i,a = exp(-||P_i - P_a||^2 + l_a)，在所选锚点上归一化；指令相关性高（l_a 较大）的锚点可以“长”出更大的感受野，而平方空间距离则维持几何局部性。"
+        },
+        {
+          "en": "Geometry Grounding Adapter (Algorithm 2): patch tokens are normalized and projected into queries Q; node embeddings give K and V. Each of L_f fusion blocks applies self-attention over the patch tokens, cross-attention to the full node embeddings, and an FFN - so the fusion blocks recover full geometric detail at and around the selected positions rather than making a second selection. The result is projected to D_LLM, the modality placeholder positions are located in the instruction sequence, the K tokens are inserted there, and attention and label masks are updated. Appendix A.2 argues that geometry grounding reduces irreducible Bayes risk.",
+          "zh": "Geometry Grounding Adapter（Algorithm 2）：片段 token 归一化后投影为 query Q，节点嵌入提供 K 与 V。共 L_f 个融合块，每块执行片段 token 之间的自注意力、对全部节点嵌入的交叉注意力和一个 FFN——融合块的作用是在所选位置及其邻域恢复完整几何细节，而不是做第二次筛选。结果投影到 D_LLM 维度，在指令序列中定位模态占位符，把 K 个 token 插入该处，并同步更新注意力掩码与标签掩码。附录 A.2 论证几何接地可以降低不可约的 Bayes 风险。"
+        },
+        {
+          "en": "Configuration (Table 14): EGNN hidden size 256, depth 8, dropout 0.1, equivariant coordinate updates enabled, LayerNorm enabled, 32 RBF bases with a 10.0 cutoff; 8 fusion blocks, 32 attention heads, fusion width 4096 with MLP intermediate size 16384, dropout 0.1; max anchors per graph 2048, no cap on nodes per anchor (soft pooling), mass-based anchor fraction 0.1, assignment distance scale 1.0, assignment temperature 0.1, gate MLP hidden size 256.",
+          "zh": "配置（Table 14）：EGNN 隐藏维度 256、深度 8、dropout 0.1，启用等变坐标更新与 LayerNorm，32 个 RBF 基、截断距离 10.0；8 个融合块、32 个注意力头、融合宽度 4096、MLP 中间维度 16384、dropout 0.1；每图最多 2048 个锚点，每锚点节点数无上限（软池化），基于质量的锚点比例 0.1，分配距离尺度 1.0，分配温度 0.1，门控 MLP 隐藏维度 256。"
+        },
+        {
+          "en": "Stage 1, encoder pretraining (Figure 3): masked reconstruction on all-atom spatial graphs with three heads - element identity for masked atoms, pairwise distances, and the injected noise on normalized direction vectors - combined as L_enc = L_type + lambda_d L_dist + lambda_u L_dir (Equations 4-6), with L1 loss on distances and squared L2 on the direction noise. The authors also considered masking multi-residue graph regions to capture long-range relations.",
+          "zh": "第一阶段，编码器预训练（Figure 3）：在全原子空间图上做掩码重建，三个预测头分别预测被掩原子的元素类别、成对距离，以及加在归一化方向向量上的噪声，损失为 L_enc = L_type + lambda_d L_dist + lambda_u L_dir（公式 4–6），距离用 L1 损失、方向噪声用平方 L2 损失。作者也考虑过掩掉多残基规模的图区域，以捕捉长程关系。"
+        },
+        {
+          "en": "Stage 2, modality alignment tuning: the EGNN encoder and the LLM are frozen and only the connector (Scaling-Aware Patching and the Geometry Grounding Adapter) is optimized on GEO-AT, which isolates the geometry-to-text interface and leaves the pretrained linguistic priors untouched. Settings (Table 15): Llama-3.1-8B-Instruct, AdamW, lr 1e-4, 4 epochs, per-device batch size 1 with gradient accumulation 16, 100 warmup steps, gradient clipping 1.0, weight decay 0.01, bf16 and gradient checkpointing, evaluation split ratio 0.1.",
+          "zh": "第二阶段，模态对齐微调：冻结 EGNN 编码器与 LLM，只在 GEO-AT 上优化连接器（Scaling-Aware Patching 与 Geometry Grounding Adapter），从而只调整几何到文本的接口，不触动预训练的语言先验。设置（Table 15）：Llama-3.1-8B-Instruct、AdamW、学习率 1e-4、4 个 epoch、单设备 batch size 1 配梯度累积 16、100 步 warmup、梯度裁剪 1.0、weight decay 0.01、bf16 与梯度检查点，评估划分比例 0.1。"
+        },
+        {
+          "en": "Stage 3, LLM adaptation tuning: the LLM is unfrozen and training continues end to end at the smaller learning rate 1e-5, so the backbone can accommodate the new modality injection distribution without destabilizing the alignment already learned. Unlike Q-Former pipelines, no heavy contrastive pretraining is needed to fit a fixed set of learnable queries, because the structural queries are instantiated by the patching mechanism and already carry geometric meaning.",
+          "zh": "第三阶段，LLM 适配微调：解冻 LLM，以更小的学习率 1e-5 继续端到端训练，使主干适应新的模态注入分布，同时不破坏已学到的对齐。与 Q-Former 式流程不同，这里不需要大量对比学习预训练来拟合一组固定的可学习 query，因为结构 query 由切分机制实例化，本身已带几何含义。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The repository uses one unified parquet schema (a .jsonl file is also accepted at inference) for encoder pretraining, instruction tuning and benchmarking; the only SFT-only addition is the messages column.",
+          "zh": "仓库对编码器预训练、指令微调和基准评测使用同一套 parquet schema（推理时也接受 .jsonl）；仅 SFT 多出一个 messages 列。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Field",
+            "zh": "字段"
+          },
+          {
+            "en": "Required",
+            "zh": "是否必需"
+          },
+          {
+            "en": "Description",
+            "zh": "说明"
+          }
+        ],
+        "rows": [
+          [
+            "modality",
+            {
+              "en": "required",
+              "zh": "必需"
+            },
+            {
+              "en": "\"molecule\", \"protein\", \"dna\" or \"rna\"",
+              "zh": "\"molecule\"、\"protein\"、\"dna\" 或 \"rna\""
+            }
+          ],
+          [
+            "node_feat",
+            {
+              "en": "required",
+              "zh": "必需"
+            },
+            {
+              "en": "Node/atom features, N x d",
+              "zh": "节点/原子特征，N x d"
+            }
+          ],
+          [
+            "pos",
+            {
+              "en": "required",
+              "zh": "必需"
+            },
+            {
+              "en": "3D coordinates in Angstrom, N x 3",
+              "zh": "3D 坐标，单位埃，N x 3"
+            }
+          ],
+          [
+            "edge_index",
+            {
+              "en": "required",
+              "zh": "必需"
+            },
+            {
+              "en": "Spatial graph edges in COO format, 2 x E_s",
+              "zh": "空间图边，COO 格式，2 x E_s"
+            }
+          ],
+          [
+            "edge_feat_dist",
+            {
+              "en": "optional",
+              "zh": "可选"
+            },
+            {
+              "en": "Distances for spatial edges, E_s x 1",
+              "zh": "空间边的距离，E_s x 1"
+            }
+          ],
+          [
+            "chem_edge_index",
+            {
+              "en": "optional",
+              "zh": "可选"
+            },
+            {
+              "en": "Chemical-bond edges for molecules, 2 x E_c",
+              "zh": "分子的化学键边，2 x E_c"
+            }
+          ],
+          [
+            "chem_edge_feat_cat",
+            {
+              "en": "optional",
+              "zh": "可选"
+            },
+            {
+              "en": "Chemical-bond categorical features, E_c x 3",
+              "zh": "化学键的类别特征，E_c x 3"
+            }
+          ],
+          [
+            "messages",
+            {
+              "en": "SFT only",
+              "zh": "仅 SFT"
+            },
+            {
+              "en": "Chat-style list of {role, content}; <STRUCTURE> marks where structure embeddings are injected. The runner also accepts <mol>, <STRUCT> and <DNA>.",
+              "zh": "聊天格式的 {role, content} 列表；<STRUCTURE> 标记结构嵌入的注入位置。运行脚本也接受 <mol>、<STRUCT> 和 <DNA>。"
+            }
+          ]
+        ]
+      },
+      "code": {
+        "lang": "json",
+        "text": "# SFT / inference row of the unified parquet schema (README)\n{\n  \"modality\": \"molecule\",\n  \"node_feat\": [[...], ...],          # N x d\n  \"pos\": [[0.000, 1.402, -0.311], ...],   # N x 3, Angstrom\n  \"edge_index\": [[0, 1, ...], [1, 0, ...]],\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"...\"},\n    {\"role\": \"user\", \"content\": \"Question about <STRUCTURE> ...\"},\n    {\"role\": \"assistant\", \"content\": \"...\"}\n  ]\n}"
+      },
+      "bullets": [
+        {
+          "en": "Molecules (Appendix C.2): a SMILES string is parsed by RDKit, atom types are element symbols in RDKit internal ordering, explicit hydrogens are added for embedding robustness, one or more conformers are embedded with RDKit distance geometry (ETKDG), refined with the MMFF force field, and the best - typically lowest-energy converged - conformer is selected, with hydrogens removed afterwards.",
+          "zh": "小分子（附录 C.2）：用 RDKit 解析 SMILES，原子类型取 RDKit 内部顺序下的元素符号；为提高嵌入稳健性先加显式氢，用 RDKit 距离几何（ETKDG）生成一个或多个构象，用 MMFF 力场优化，选出最优（通常是收敛后能量最低）构象，随后去氢。"
+        },
+        {
+          "en": "Proteins: coordinates are taken directly from mmCIF atom positions in Angstrom, with optional mean-centering. Atom typing uses the element field plus an atom-name vocabulary (N, CA, C, O, sidechain heavy atoms, unknown mapped to \"misc\"), augmented by three-letter parent residue identity, chain index, residue index and binary flags such as is_backbone and is_CA.",
+          "zh": "蛋白：坐标直接取自 mmCIF 的原子位置（单位埃），可选做均值中心化。原子类型由 element 字段加原子名词表（N、CA、C、O、侧链重原子，未知归入 \"misc\"）构成，并补充三字母母残基身份、链索引、残基索引，以及 is_backbone、is_CA 等二值标记。"
+        },
+        {
+          "en": "Nucleic acids: the sequence is mapped deterministically to an idealized 3D structure with X3DNA fiber, written as PDB and parsed line by line for atom name, residue name, chain id, residue id, element and coordinates. Atom typing uses a nucleic-acid schema with sugar-phosphate and base atom names (P, OP1, OP2, O5' and so on), nucleotide vocabulary A/C/G/T for DNA and A/C/G/U for RNA, chain and residue indices, and backbone and phosphate-group indicators. RNA defaults to single-strand generation. Coordinates are mean-centered.",
+          "zh": "核酸：序列通过 X3DNA fiber 确定性地映射到理想化 3D 结构，写成 PDB 后逐行解析原子名、残基名、链 id、残基 id、元素与坐标。原子类型采用核酸专用方案，含糖-磷酸骨架与碱基原子名（P、OP1、OP2、O5' 等）、核苷酸词表（DNA 为 A/C/G/T，RNA 为 A/C/G/U）、链与残基索引，以及骨架与磷酸基团标记。RNA 默认生成单链。坐标做均值中心化。"
+        },
+        {
+          "en": "Repository conventions: parquet files are expected under data/encoder/, data/sft/ and data/benchmark/; the encoder config accepts several parquet files under data.train_data_path, can enforce same-modality batches with use_modality_sampler: true, and supports runtime filtering with max_atoms, max_edges and skip_on_error. Optional data builders live in src/data_factory/molecule/, /protein/ and /nacid/ if you do not already have parquet.",
+          "zh": "仓库约定：parquet 文件分别放在 data/encoder/、data/sft/ 和 data/benchmark/ 下；编码器配置的 data.train_data_path 可接受多个 parquet 文件，可用 use_modality_sampler: true 强制同模态组批，并支持 max_atoms、max_edges、skip_on_error 的运行时过滤。若手上还没有 parquet，可使用 src/data_factory/molecule/、/protein/、/nacid/ 下的可选数据构建工具。"
+        }
+      ]
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The output is text generated by the LLM, conditioned on the inserted modality tokens, so the form follows the task: a description or an open-ended answer for text tasks, a SMILES string for molecular design, forward reaction and retrosynthesis, and a short closed-form answer for true-or-false and multiple-choice questions. Inference writes a JSONL file - the config field is called output_dir but the README notes it is actually the output JSONL file path - and generation is controlled by max_new_tokens, temperature and top_p.",
+          "zh": "输出是 LLM 在插入的模态 token 条件下生成的文本，形式随任务而变：文本任务输出描述或开放式回答；分子设计、正向反应与逆合成输出 SMILES；判断题与选择题输出简短的固定格式答案。推理结果写成 JSONL 文件——配置字段名为 output_dir，但 README 说明它实际是输出 JSONL 的文件路径——生成由 max_new_tokens、temperature 与 top_p 控制。"
+        },
+        {
+          "en": "How to read the metrics (Appendix D.3, full definitions not read): text-output tasks such as description and open-ended QA use METEOR and BERTScore; generation tasks such as molecular design and reaction prediction use validity, the fraction of outputs RDKit can parse, together with RDKit fingerprint similarity (FTS); closed-form QA uses accuracy. Entity recognition and interaction extraction report F1, DNA tasks report Matthews correlation coefficient (MCC), and some protein and RNA tasks report ROUGE. All of these are higher-is-better. For hallucination, the paper reports hallucination rate HR and hallucinations per molecule HPM (lower is better) against answer rate AR (higher is better), so that a model cannot score well simply by refusing to answer.",
+          "zh": "指标解读（附录 D.3，完整定义未读取）：描述与开放式问答等文本任务用 METEOR 与 BERTScore；分子设计与反应预测等生成任务用 validity（RDKit 可解析的输出比例）与 RDKit 指纹相似度（FTS）；固定形式问答用准确率。实体识别与交互抽取报告 F1，DNA 任务报告 Matthews 相关系数（MCC），部分蛋白与 RNA 任务报告 ROUGE。以上均为越高越好。幻觉评估同时报告幻觉率 HR 与每分子幻觉数 HPM（越低越好）以及回答率 AR（越高越好），以防模型靠拒答取得好成绩。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "The authors introduce GEO-AT, which they describe as the first all-atom instruction dataset covering molecules, proteins and nucleic acids with atom-level coordinates and language annotations; it is used for both training stages and for their own benchmark. Evaluation also covers three external benchmarks. The encoder stage follows MuMo in keeping sample counts at the hundred-thousand scale, which the loss curves in Figure 4(a-b) indicate is enough for representation convergence.",
+          "zh": "作者提出 GEO-AT，称其为首个覆盖小分子、蛋白与核酸、带原子级坐标与语言标注的全原子指令数据集；它同时用于两个训练阶段和作者自己的基准。评测另外使用三个外部基准。编码器阶段沿用 MuMo 的做法，把样本量控制在十万量级，Figure 4(a-b) 的损失曲线表明这已足以让表示收敛。"
+        },
+        {
+          "en": "Data contamination was addressed by removing all benchmark test-set entities from training by entity ID and applying a 13-gram overlap filter; to separate structural contribution from the LLM's own pretrained knowledge, the same backbone was trained on the identical corpus without the structural components, and the gap is reported in Table 2.",
+          "zh": "为处理数据污染，作者按实体 ID 从训练集中移除所有基准测试集实体，并施加 13-gram 重叠过滤；为把结构贡献与 LLM 自身预训练知识区分开，作者在同一语料上训练了去掉结构组件的同一主干，差距见 Table 2。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          },
+          {
+            "en": "Size",
+            "zh": "规模"
+          },
+          {
+            "en": "Notes",
+            "zh": "说明"
+          }
+        ],
+        "rows": [
+          [
+            "GEO-AT",
+            {
+              "en": "Encoder pretraining",
+              "zh": "编码器预训练"
+            },
+            {
+              "en": "Molecules 1M (PubChem); proteins 300K (UniProt); DNA 300K (DNA-Chat); RNA 200K (RNA-QA)",
+              "zh": "分子 1M（PubChem）；蛋白 300K（UniProt）；DNA 300K（DNA-Chat）；RNA 200K（RNA-QA）"
+            },
+            {
+              "en": "Molecules filtered by sequence length to cover structural complexity; proteins sampled across human, mouse, rat, A. thaliana and S. cerevisiae, including sequences with several conformers; nucleic acids span 30 functional categories across human and mouse genomes (Appendix C.3, Table 16).",
+              "zh": "分子按序列长度过滤以覆盖结构复杂度；蛋白从人、小鼠、大鼠、拟南芥与酵母中采样，并包含具有多构象的序列；核酸覆盖人与小鼠基因组中的 30 个功能类别（附录 C.3、Table 16）。"
+            }
+          ],
+          [
+            "GEO-AT",
+            {
+              "en": "End-to-end tuning and evaluation",
+              "zh": "端到端微调与评测"
+            },
+            {
+              "en": "Molecules 10K; proteins 10K; DNA 5K; RNA 5K",
+              "zh": "分子 10K；蛋白 10K；DNA 5K；RNA 5K"
+            },
+            {
+              "en": "Molecules: 10K chemical-to-text captioning pairs from Mol-Llama-Instruct. Proteins: 10K high-confidence UniProt entries (annotation score 5/5) with verified PDB structures, multi-conformer sequences excluded. Nucleic acids: 10K ChatNT instruction-following samples (5K DNA, 5K RNA). Missing structures are generated by the Appendix C.2 pipeline. Each modality holds out 200 test samples; all baselines on this benchmark are tuned on the same data.",
+              "zh": "分子：来自 Mol-Llama-Instruct 的 10K 化学到文本描述对。蛋白：10K 条高置信 UniProt 条目（注释评分 5/5）配已验证 PDB 结构，排除多构象序列。核酸：10K 条 ChatNT 指令跟随样本（DNA 5K、RNA 5K）。缺少结构的样本按附录 C.2 的流程生成几何。每个模态留出 200 条测试样本；该基准上的所有基线都在同一数据上微调。"
+            }
+          ],
+          [
+            "Mol-Instructions",
+            {
+              "en": "Benchmark",
+              "zh": "基准测试"
+            },
+            {
+              "en": "about 700K samples; all 17 tasks evaluated",
+              "zh": "约 70 万样本；评测全部 17 个任务"
+            },
+            {
+              "en": "Molecules and proteins in a unified instruction format, verified with human-in-the-loop quality control. Protein inputs are sequences; structures are retrieved by mapping UniProt IDs to PDB IDs, and AlphaFold2 is used where no PDB structure exists.",
+              "zh": "分子与蛋白统一为指令格式，经人在环质量控制核验。蛋白输入为序列；结构通过 UniProt ID 映射到 PDB ID 获取，缺少 PDB 结构时用 AlphaFold2 生成。"
+            }
+          ],
+          [
+            "DNA-Chat",
+            {
+              "en": "Benchmark",
+              "zh": "基准测试"
+            },
+            {
+              "en": "7.8M samples; 18 DNA tasks evaluated",
+              "zh": "780 万样本；评测 18 个 DNA 任务"
+            },
+            {
+              "en": "The Nucleotide Transformer benchmark reformulated into multi-template question answering.",
+              "zh": "把 Nucleotide Transformer 基准改写为多模板问答。"
+            }
+          ],
+          [
+            "RNA-QA",
+            {
+              "en": "Benchmark",
+              "zh": "基准测试"
+            },
+            {
+              "en": "400K+ QA pairs; two data types evaluated (AIS and D&C)",
+              "zh": "40 万以上问答对；评测两种数据类型（AIS 与 D&C）"
+            },
+            {
+              "en": "Literature-grounded QA generated from RNAcentral by a topic-modeling summarization pipeline with LLM-based decomposition; about 420,000 literature-linked RNAs filtered to 407,616, sequences at most 1024 nucleotides, 5 to 14 QA pairs per RNA.",
+              "zh": "基于文献的问答，由 RNAcentral 经主题建模摘要流程与 LLM 分解生成；约 420,000 条有文献关联的 RNA 精炼为 407,616 条，序列最长 1024 个核苷酸，每条 RNA 配 5 到 14 个问答对。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "The default backbone is Llama-3.1-8B-Instruct. Comparisons are against general LLMs (Qwen-2.5-7B, Llama-3.1-8B, Mistral-3-8B, GLM-4-9B, Qwen3-8B, DeepSeek-R1-Distill-Qwen-7B and reasoning variants, some with a modality-enhanced tokenizer) and against modality-specific models (Mol-Llama, Mol-Instructions, MolT5, Galactica, ProtLLM, ProteinGPT, ProtChatGPT, ChatNT, RNA-FM, RNA-GPT).",
+          "zh": "默认主干为 Llama-3.1-8B-Instruct。对比对象包括通用 LLM（Qwen-2.5-7B、Llama-3.1-8B、Mistral-3-8B、GLM-4-9B、Qwen3-8B、DeepSeek-R1-Distill-Qwen-7B 及其推理版本，部分配模态增强分词器），以及各模态专用模型（Mol-Llama、Mol-Instructions、MolT5、Galactica、ProtLLM、ProteinGPT、ProtChatGPT、ChatNT、RNA-FM、RNA-GPT）。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Task",
+            "zh": "任务"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "Cuttlefish",
+            "zh": "Cuttlefish"
+          },
+          {
+            "en": "Best baseline in the table",
+            "zh": "表中最佳基线"
+          },
+          {
+            "en": "Source",
+            "zh": "出处"
+          }
+        ],
+        "rows": [
+          [
+            "GEO-AT average (molecule/protein/DNA/RNA)",
+            {
+              "en": "METEOR / BERTScore",
+              "zh": "METEOR / BERTScore"
+            },
+            "0.428 / 0.864",
+            {
+              "en": "Llama-3.1-8B-Instruct alone 0.186 / 0.694",
+              "zh": "单独的 Llama-3.1-8B-Instruct 为 0.186 / 0.694"
+            },
+            {
+              "en": "Table 2, Cuttlefish + Llama-3.1-8B-I",
+              "zh": "Table 2，Cuttlefish + Llama-3.1-8B-I"
+            }
+          ],
+          [
+            "Molecule captioning (Mol-Instructions)",
+            {
+              "en": "ROUGE-L / METEOR",
+              "zh": "ROUGE-L / METEOR"
+            },
+            "0.766 / 0.715",
+            {
+              "en": "Mol-LLama-3.1 0.759 / 0.707",
+              "zh": "Mol-LLama-3.1 0.759 / 0.707"
+            },
+            "Table 3"
+          ],
+          [
+            "Molecular design",
+            {
+              "en": "Validity / FTS",
+              "zh": "Validity / FTS"
+            },
+            "1.000 / 0.422",
+            {
+              "en": "Mol-LLama-3.1 0.953 / 0.392",
+              "zh": "Mol-LLama-3.1 0.953 / 0.392"
+            },
+            "Table 3"
+          ],
+          [
+            "Forward reaction prediction",
+            {
+              "en": "Validity / FTS",
+              "zh": "Validity / FTS"
+            },
+            "1.000 / 0.792",
+            {
+              "en": "Mol-LLama-3.1 1.000 / 0.774",
+              "zh": "Mol-LLama-3.1 1.000 / 0.774"
+            },
+            "Table 3"
+          ],
+          [
+            "Retrosynthesis",
+            {
+              "en": "Validity / FTS",
+              "zh": "Validity / FTS"
+            },
+            "1.000 / 0.747",
+            {
+              "en": "Mol-LLama-3.1 1.000 / 0.708",
+              "zh": "Mol-LLama-3.1 1.000 / 0.708"
+            },
+            "Table 3"
+          ],
+          [
+            "Reagent prediction",
+            {
+              "en": "Validity / FTS",
+              "zh": "Validity / FTS"
+            },
+            "1.000 / 0.509",
+            {
+              "en": "Mol-Ins.-Llama-3.1 1.000 / 0.412",
+              "zh": "Mol-Ins.-Llama-3.1 1.000 / 0.412"
+            },
+            "Table 3"
+          ],
+          [
+            "Molecule OpenQA / T-F / multi-choice",
+            {
+              "en": "BERTScore / Acc / Acc",
+              "zh": "BERTScore / Acc / Acc"
+            },
+            "0.884 / 0.660 / 0.890",
+            {
+              "en": "Qwen-2.5-7B 0.846 / 0.210 / 0.870; Mol-Ins.-Llama-3.1 0.846 / 0.600 / 0.960",
+              "zh": "Qwen-2.5-7B 0.846 / 0.210 / 0.870；Mol-Ins.-Llama-3.1 0.846 / 0.600 / 0.960"
+            },
+            "Table 3"
+          ],
+          [
+            "Protein tasks (Mol-Instructions)",
+            {
+              "en": "IE F1 / PF / FD / CA / DM (ROUGE-L)",
+              "zh": "IE F1 / PF / FD / CA / DM（ROUGE-L）"
+            },
+            "0.273 / 0.486 / 0.520 / 0.551 / 0.495",
+            {
+              "en": "Mol-Instructions 0.224 / 0.430 / 0.440 / 0.520 / 0.460; ProtChatGPT reaches 0.510 on FD",
+              "zh": "Mol-Instructions 0.224 / 0.430 / 0.440 / 0.520 / 0.460；ProtChatGPT 在 FD 上达到 0.510"
+            },
+            "Table 4"
+          ],
+          [
+            "RNA-QA (D&C)",
+            {
+              "en": "ROUGE-1 / 2 / L",
+              "zh": "ROUGE-1 / 2 / L"
+            },
+            "0.519 / 0.432 / 0.471",
+            {
+              "en": "RNA-GPT 0.479 / 0.269 / 0.441",
+              "zh": "RNA-GPT 0.479 / 0.269 / 0.441"
+            },
+            "Table 5"
+          ],
+          [
+            "RNA-QA (AIS)",
+            {
+              "en": "ROUGE-1 / 2 / L",
+              "zh": "ROUGE-1 / 2 / L"
+            },
+            "0.494 / 0.371 / 0.512",
+            {
+              "en": "RNA-GPT 0.503 / 0.367 / 0.475",
+              "zh": "RNA-GPT 0.503 / 0.367 / 0.475"
+            },
+            "Table 5"
+          ],
+          [
+            "DNA-Chat, 18 tasks",
+            {
+              "en": "Mean MCC",
+              "zh": "平均 MCC"
+            },
+            "0.77",
+            {
+              "en": "ChatNT 0.76",
+              "zh": "ChatNT 0.76"
+            },
+            {
+              "en": "Figure 5(a); the paper calls the margin slight",
+              "zh": "Figure 5(a)；论文称优势微弱"
+            }
+          ],
+          [
+            "Hallucination, molecules (average of three modes)",
+            {
+              "en": "HR ↓ / AR ↑",
+              "zh": "HR ↓ / AR ↑"
+            },
+            "0.12 / 0.99",
+            {
+              "en": "Mol-LLaMA 0.18 / 0.97; 3D-MoLM 0.42 / 0.86",
+              "zh": "Mol-LLaMA 0.18 / 0.97；3D-MoLM 0.42 / 0.86"
+            },
+            "Table 10"
+          ],
+          [
+            "Hallucination, proteins (average)",
+            {
+              "en": "HR ↓ / AR ↑",
+              "zh": "HR ↓ / AR ↑"
+            },
+            "0.13 / 0.98",
+            {
+              "en": "ProtChatGPT 0.18 / 0.97; Prot2Chat 0.37 / 0.86",
+              "zh": "ProtChatGPT 0.18 / 0.97；Prot2Chat 0.37 / 0.86"
+            },
+            "Table 10"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Not best everywhere: Mol-Ins.-Llama-3.1 still leads the molecule multiple-choice accuracy (0.960 versus 0.890), ProtChatGPT leads protein functional description (0.510 versus Cuttlefish's 0.520 - here Cuttlefish is ahead, but only just), and on RNA-QA (AIS) RNA-GPT has higher ROUGE-1. The DNA gain over ChatNT is slight, which the authors attribute to substantial structural repetition in DNA limiting what atom-level input can add.",
+          "zh": "并非全面最优：分子选择题准确率仍由 Mol-Ins.-Llama-3.1 领先（0.960 对 0.890）；蛋白功能描述上 Cuttlefish 的 0.520 仅略高于 ProtChatGPT 的 0.510；RNA-QA（AIS）上 RNA-GPT 的 ROUGE-1 更高。相对 ChatNT 的 DNA 提升很小，作者归因于 DNA 结构高度重复，限制了原子级输入能带来的增益。"
+        },
+        {
+          "en": "Ablations on GEO-AT (Table 6), relative METEOR drop from the full model: removing soft patch growth -66.83%; sequence-only with the enhanced tokenizer -55.89%; plain sequence-only -54.32%; a standard Q-Former connector at the same max token length -43.15%; replacing the fusion blocks with direct projection -20.96%; removing instruction-guided gating -14.01%; residue-level chemically meaningful patches instead of the proposed patching -10.49%; single-modality instead of mixed all-atom training -2.17%. The Q-Former variant stays competitive on molecules (METEOR 0.332) but collapses on proteins (0.218) and nucleic acids (0.174).",
+          "zh": "GEO-AT 上的消融（Table 6），相对完整模型的 METEOR 下降幅度：去掉软片段生长 -66.83%；仅序列加增强分词器 -55.89%；纯序列 -54.32%；换成同等最大 token 长度的标准 Q-Former 连接器 -43.15%；把融合块换成直接投影 -20.96%；去掉指令引导的门控 -14.01%；用残基级“化学上合理”的片段替代本文切分 -10.49%；单模态训练替代混合全原子训练 -2.17%。Q-Former 变体在分子上仍有竞争力（METEOR 0.332），但在蛋白（0.218）与核酸（0.174）上明显崩塌。"
+        },
+        {
+          "en": "Matched-budget comparison (Table 7, BERTScore average): Q-Former at fixed 256/512/1024/2048 tokens scores 0.726 / 0.744 / 0.768 / 0.760, while Cuttlefish matched to the same budgets scores 0.731 / 0.792 / 0.808 / 0.862. The adaptive policy wins at every budget, with the largest margins on proteins and nucleic acids, so the gain comes from adaptivity rather than from simply using more tokens.",
+          "zh": "等预算对比（Table 7，BERTScore 平均）：Q-Former 在固定 256/512/1024/2048 token 下为 0.726 / 0.744 / 0.768 / 0.760，而 Cuttlefish 在相同预算下为 0.731 / 0.792 / 0.808 / 0.862。自适应策略在每个预算下都更优，蛋白与核酸上差距最大，说明增益来自自适应而非单纯使用更多 token。"
+        },
+        {
+          "en": "Structure availability (Table 8): with structure withheld at inference the average BERTScore is 0.811, still well above sequence-only fine-tuning (0.745) and the untuned base LLM (0.706), though below the full model (0.864) - structure-aware training leaves lasting geometric priors.",
+          "zh": "结构可得性（Table 8）：推理时不提供结构，平均 BERTScore 为 0.811，仍明显高于仅序列微调（0.745）与未微调的基础 LLM（0.706），但低于完整模型（0.864）——说明结构感知训练留下了持久的几何先验。"
+        },
+        {
+          "en": "Backbone size on the Qwen-2.5 family (Table 9): average BERTScore rises monotonically, 0.419 (0.5B), 0.569 (1.5B), 0.602 (3B), 0.840 (7B), 0.864 (14B), 0.873 (32B), with the largest jump between 3B and 7B, so the connector does not bottleneck backbone capacity.",
+          "zh": "Qwen-2.5 系列的主干规模（Table 9）：平均 BERTScore 单调上升，0.419（0.5B）、0.569（1.5B）、0.602（3B）、0.840（7B）、0.864（14B）、0.873（32B），3B 到 7B 之间提升最大，说明连接器不会成为主干容量的瓶颈。"
+        },
+        {
+          "en": "Coordinate-noise robustness on protein tasks (Table 11, average ROUGE-L): 0.513 with no noise, then 0.509 (0.25 A), 0.468 (0.5 A), 0.445 (1 A) and 0.423 (2 A) - graceful degradation rather than a cliff. Defaults rho = 0.10 and K_max = 2048 are near-optimal (Tables 38-39); raising K_max to 4096 gives only a marginal gain (average 0.884 versus 0.869).",
+          "zh": "蛋白任务上的坐标噪声稳健性（Table 11，平均 ROUGE-L）：无噪声 0.513，0.25 A 为 0.509，0.5 A 为 0.468，1 A 为 0.445，2 A 为 0.423——平缓下降而非断崖。默认的 rho = 0.10 与 K_max = 2048 接近最优（Table 38–39）；K_max 提到 4096 只有边际提升（平均 0.884 对 0.869）。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab, which shows the request format for this model; fill it in and use \"Export request JSON\" to save the request. The outputs in the preview are illustrative placeholders, not real generations - this site does not run inference for Cuttlefish.",
+          "zh": "在本平台：打开模型页面并切换到 Demo 标签页，可以看到该模型的请求格式；填写后用 \"Export request JSON\" 导出请求。预览中的结果只是示意占位，并非真实生成——本站不为 Cuttlefish 运行推理。"
+        },
+        {
+          "en": "Locally (commands verbatim from the README): install from requirements.txt, define BASE_DIR, DATA_DIR and CHECKPOINT_DIR through the env.sh template, and source it. There are three entrypoints - src/runner/aa_encoder.py for masked-reconstruction encoder pretraining, src/runner/sft.py for multimodal instruction tuning and for every benchmark, and src/runner/inference.py for inference - each driven by a YAML config, with wrapper scripts under scripts/. sft.py loads the dataset named in the config, tokenizes the chat prompts, uses MultiModalDataCollator in multimodal mode, trains or evaluates according to do_train and do_eval, and reports either \"qa\" (multiple-choice) or \"text\" (BLEU/ROUGE/METEOR) metrics depending on eval_metrics.",
+          "zh": "本地运行（命令照抄 README）：用 requirements.txt 安装依赖，通过 env.sh 模板设置 BASE_DIR、DATA_DIR 与 CHECKPOINT_DIR 并 source。共有三个入口——src/runner/aa_encoder.py 做掩码重建的编码器预训练，src/runner/sft.py 做多模态指令微调与所有基准评测，src/runner/inference.py 做推理——都由 YAML 配置驱动，scripts/ 下有对应的封装脚本。sft.py 会加载配置中指定的数据集、对聊天提示分词、在多模态模式下使用 MultiModalDataCollator，按 do_train 与 do_eval 决定训练或评测，并按 eval_metrics 报告 \"qa\"（选择题）或 \"text\"（BLEU/ROUGE/METEOR）指标。"
+        },
+        {
+          "en": "Four artefacts are on Hugging Face: zihaojing/Cuttlefish (the full LLM), zihaojing/Cuttlefish-Encoder (the graph encoder), zihaojing/Cuttlefish-SFT-Data and zihaojing/Cuttlefish-Encoder-Data, both datasets following the unified parquet schema and loadable with datasets.load_dataset. Download a model with huggingface_hub.snapshot_download, or call the programmatic entry point scripts.inference.run_inference_example.run_inference(checkpoint_path=..., input_file=\"your_data.parquet\", output_dir=\"outputs/results.jsonl\"); the model wrapper is src.models.octopus.OctopusModel. Appendix G says the full codebase, checkpoints and GEO-AT are released at github.com/zihao-jing/Cuttlefish, with hyperparameters not enumerated in the paper (such as LoRA settings) given in the released configs.",
+          "zh": "Hugging Face 上发布了四项内容：zihaojing/Cuttlefish（完整 LLM）、zihaojing/Cuttlefish-Encoder（图编码器）、zihaojing/Cuttlefish-SFT-Data 与 zihaojing/Cuttlefish-Encoder-Data；两个数据集都遵循统一 parquet schema，可用 datasets.load_dataset 加载。模型可用 huggingface_hub.snapshot_download 下载，也可调用编程入口 scripts.inference.run_inference_example.run_inference(checkpoint_path=..., input_file=\"your_data.parquet\", output_dir=\"outputs/results.jsonl\")；模型封装为 src.models.octopus.OctopusModel。附录 G 称完整代码库、权重与 GEO-AT 发布在 github.com/zihao-jing/Cuttlefish，论文未列出的超参数（如 LoRA 设置）在发布的配置中给出。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# 1) install and set paths\npython -m pip install -r requirements.txt\n# scripts expect BASE_DIR, DATA_DIR and CHECKPOINT_DIR; edit the env.sh template\ncd /path/to/EntroAdap     # README still uses the old project name here\nsource env.sh\npytest -q                 # optional: run the tests\n\n# 2) encoder pretraining (masked reconstruction)\nbash scripts/training/encoder/mlm.sh configs/aa_encoder/all_modality.yaml\n# or directly:\npython src/runner/aa_encoder.py --config configs/aa_encoder/all_modality.yaml\n\n# 3) multimodal SFT (the wrapper runs two configs in sequence by default)\nbash scripts/training/ft/octopus.sh\n# or a single config:\npython src/runner/sft.py --config configs/sft/octopus/octopus_8B_s3_v3.yaml\n\n# 4) benchmarks, through the same sft.py entrypoint\nbash scripts/benchmark/molqa.sh     # configs/benchmark/octupus/qa.yaml\nbash scripts/benchmark/retro.sh     # .../retro.yaml\nbash scripts/benchmark/forward.sh   # .../forward.yaml\nbash scripts/benchmark/molgen.sh    # .../molgen.yaml\nbash scripts/benchmark/llm.sh       # text-only: configs/benchmark/llama3/qa.yaml\n# note: scripts/benchmark/mol.sh points at configs/benchmark/disease.yaml,\n# which the README says is not present - use a config under configs/benchmark/octupus/\n\n# 5) inference on your own structures\n# edit configs/inference/octopus_8B_s3_v1_5.yaml: input_file,\n# octopus_checkpoint_path, output_dir (actually the output JSONL path),\n# max_new_tokens, temperature, top_p\nbash scripts/inference/run_inference.sh"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "From the paper (Appendix F.1, Table 40): entities larger than about 50K nodes are not supported. The authors argue this is acceptable because scientific workflows usually focus on functional subregions - domains, active sites, loci - rather than a single-pass global readout, and because LLM context and compute budgets push toward segment-level reasoning; the proposed fix is retrieval-augmented hierarchical reasoning with coarse-to-fine chunking and memory-based summarization across passes.",
+          "zh": "论文自述（附录 F.1、Table 40）：不支持超过约 5 万个节点的实体。作者认为这可以接受，因为科研流程通常聚焦功能子区域（结构域、活性位点、基因座），而不是一次性全局读出；LLM 的上下文与算力预算也推动按片段推理。拟定的解决方向是检索增强的分层推理，采用由粗到细的分块与跨轮次的记忆式摘要。"
+        },
+        {
+          "en": "Sensitivity to structure correctness and preprocessing choices: structure-grounded modelling intrinsically depends on geometric fidelity, so the authors deliberately used high-quality inputs - validated coordinates, controlled conformers - to avoid confusing model limitations with upstream structural noise. Planned work includes uncertainty-aware tokens, multi-conformer or ensemble supervision, and structure-quality estimation.",
+          "zh": "对结构正确性与预处理选择敏感：结构接地建模本质上依赖几何保真度，因此作者有意使用高质量输入——经验证的坐标、受控的构象——以免把上游结构噪声误当作模型局限。计划的改进包括不确定性感知 token、多构象/集合监督，以及结构质量估计。"
+        },
+        {
+          "en": "Reasoning supervision is coarse: there is no native all-atom reasoning corpus, so the supervision is primarily format-stable and regularizes the output, while most reasoning capacity is inherited from the backbone LLM. The intermediate rationales used in training come from a GPT-5 teacher, not from human-verified traces.",
+          "zh": "推理监督较粗：缺少原生的全原子推理语料，因此监督主要起稳定格式与正则化输出的作用，推理能力大多来自主干 LLM。训练中使用的中间推理片段来自 GPT-5 教师模型，而非人工校验的推理轨迹。"
+        },
+        {
+          "en": "Gains are uneven across modalities: the DNA improvement over ChatNT is slight, which the authors attribute to substantial structural repetition in DNA; the Q-Former ablation shows that the fixed-length bottleneck mainly hurts proteins and nucleic acids rather than molecules, so for small molecules alone the advantage over a fixed-length connector is smaller.",
+          "zh": "各模态收益不均：相对 ChatNT 的 DNA 提升很小，作者归因于 DNA 结构高度重复；Q-Former 消融显示固定长度瓶颈主要损害蛋白与核酸、而非小分子，因此若只做小分子，相对固定长度连接器的优势会小一些。"
+        },
+        {
+          "en": "Practical notes: training is three-stage (encoder pretraining, then alignment tuning, then LLM adaptation with the backbone unfrozen), the default backbone is Llama-3.1-8B-Instruct and the paper reports results up to a 32B backbone, so this is not a light setup. The paper gives no GPU memory or runtime figures in the main text (the token and memory efficiency analysis is in Appendix D.7, which was not read). Nucleic-acid geometries are idealized X3DNA fiber structures rather than experimental ones, and protein structures in the Mol-Instructions evaluation are retrieved by UniProt-to-PDB mapping with AlphaFold2 as fallback.",
+          "zh": "实际注意事项：训练分三个阶段（编码器预训练、对齐微调、解冻主干的 LLM 适配），默认主干为 Llama-3.1-8B-Instruct，论文还报告了最高 32B 主干的结果，因此整体并不轻量。正文未给出显存或运行时间数据（token 与显存效率分析在附录 D.7，未读取）。核酸几何是 X3DNA fiber 的理想化结构而非实验结构；Mol-Instructions 评测中的蛋白结构通过 UniProt 到 PDB 的映射获取，缺失时用 AlphaFold2 补齐。"
+        },
+        {
+          "en": "Repository rough edges in the README itself: commands still cd into /path/to/EntroAdap and the model wrapper is imported as src.models.octopus, so the project was renamed and the old name persists in paths and config names (configs/sft/octopus/, configs/benchmark/octupus/, octopus_checkpoint_path); scripts/benchmark/mol.sh points at configs/benchmark/disease.yaml, which the README says is not present; and the inference config field output_dir is actually the output JSONL file path. The README states only \"See LICENSE\" for licensing.",
+          "zh": "README 自身的粗糙之处：命令仍 cd 到 /path/to/EntroAdap，模型封装以 src.models.octopus 导入，说明项目改名后旧名称仍留在路径与配置名中（configs/sft/octopus/、configs/benchmark/octupus/、octopus_checkpoint_path）；scripts/benchmark/mol.sh 指向 configs/benchmark/disease.yaml，而 README 说明该文件并不存在；推理配置中的 output_dir 实际是输出 JSONL 的文件路径。许可方面 README 只写了 \"See LICENSE\"。"
+        },
+        {
+          "en": "Hallucination numbers are the authors' own measurement on their own GEO-AT subset (200 molecules and 200 proteins) with their own three failure modes, and the metric definitions are in Appendix D.3 - read them before comparing with other papers' hallucination rates.",
+          "zh": "幻觉数据是作者在自建 GEO-AT 子集（200 个分子与 200 个蛋白）上、按自定义的三种失效模式测得的，指标定义见附录 D.3——在与其他论文的幻觉率对比前请先核对定义。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "GEO-AT (the paper's own dataset)",
+      "description": {
+        "en": "All-atom instruction dataset covering molecules, proteins, DNA and RNA with atom-level coordinates and language annotations; used for encoder pretraining, connector alignment, end-to-end tuning and as the paper's own benchmark. 200 test samples are held out per modality.",
+        "zh": "覆盖小分子、蛋白、DNA 与 RNA 的全原子指令数据集，带原子级坐标与语言标注；用于编码器预训练、连接器对齐、端到端微调，并作为论文自建基准。每个模态留出 200 条测试样本。"
+      },
+      "size": "Encoder stage: 1M molecules, 300K proteins, 300K DNA, 200K RNA. End-to-end stage: 10K molecules, 10K proteins, 5K DNA, 5K RNA (Table 16)",
+      "url": "https://huggingface.co/datasets/zihaojing/Cuttlefish-SFT-Data",
+      "role": {
+        "en": "Training and in-house benchmark",
+        "zh": "训练与自建基准"
+      }
+    },
+    {
+      "name": "PubChem",
+      "description": {
+        "en": "Molecule source for encoder pretraining, filtered by sequence length to cover a range of structural complexity.",
+        "zh": "编码器预训练的小分子来源，按序列长度过滤以覆盖不同结构复杂度。"
+      },
+      "size": "1M samples",
+      "url": "https://pubchem.ncbi.nlm.nih.gov/",
+      "role": {
+        "en": "Encoder pretraining",
+        "zh": "编码器预训练"
+      }
+    },
+    {
+      "name": "UniProt (with PDB)",
+      "description": {
+        "en": "Proteins across human, mouse, rat, A. thaliana and S. cerevisiae, including sequences with several conformers; the end-to-end stage uses entries with annotation score 5/5 and verified PDB structures, excluding multi-conformer sequences.",
+        "zh": "覆盖人、小鼠、大鼠、拟南芥与酵母的蛋白，包含具有多构象的序列；端到端阶段只用注释评分 5/5 且有已验证 PDB 结构的条目，并排除多构象序列。"
+      },
+      "size": "300K (encoder) / 10K (end-to-end)",
+      "url": "https://www.uniprot.org/",
+      "role": {
+        "en": "Training",
+        "zh": "训练"
+      }
+    },
+    {
+      "name": "Mol-Instructions",
+      "description": {
+        "en": "Molecules and proteins in a unified instruction format with human-in-the-loop quality control; all 17 tasks are evaluated, covering captioning, design, forward and retro reaction prediction, reagent prediction, open QA, true-or-false, multiple choice, entity recognition and interaction extraction.",
+        "zh": "分子与蛋白统一为指令格式，并经人在环质量控制；评测全部 17 个任务，涵盖描述生成、分子设计、正向与逆向反应预测、试剂预测、开放问答、判断题、选择题、实体识别与交互抽取。"
+      },
+      "size": "about 700K samples",
+      "role": {
+        "en": "Benchmark",
+        "zh": "基准测试"
+      }
+    },
+    {
+      "name": "DNA-Chat",
+      "description": {
+        "en": "The Nucleotide Transformer benchmark reformulated into multi-template question answering; 18 DNA tasks evaluated, scored by MCC. Also a DNA source for encoder pretraining.",
+        "zh": "把 Nucleotide Transformer 基准改写为多模板问答；评测 18 个 DNA 任务，以 MCC 计分。同时也是编码器预训练的 DNA 来源。"
+      },
+      "size": "7.8M samples; 300K used for encoder pretraining",
+      "role": {
+        "en": "Benchmark and pretraining source",
+        "zh": "基准测试与预训练来源"
+      }
+    },
+    {
+      "name": "RNA-QA",
+      "description": {
+        "en": "Literature-grounded RNA QA built from RNAcentral by topic-modeling summarization with LLM-based decomposition; evaluated on two data types, Abstract Information Summary (AIS) and Divide and Conquer literature summarization (D&C).",
+        "zh": "基于 RNAcentral、通过主题建模摘要与 LLM 分解构建的文献型 RNA 问答；在两种数据类型上评测——Abstract Information Summary（AIS）与 Divide and Conquer 文献摘要（D&C）。"
+      },
+      "size": "400K+ QA pairs from 407,616 RNAs (sequences up to 1024 nt); 200K used for encoder pretraining",
+      "role": {
+        "en": "Benchmark and pretraining source",
+        "zh": "基准测试与预训练来源"
+      }
+    }
+  ],
+  "sources": [
+    "PDF pp.1-10, 23-25, 28, 41-43 (arXiv:2602.02780v3 / ICML 2026: abstract, Sections 1-5, Tables 1-11, Figures 1-6, Appendix C.1 hyperparameters and Tables 14-15, C.2 data processing, C.3 encoder pretraining data and Table 16, C.4 masked reasoning augmentation, D.1 GEO-AT construction, Tables 38-39 sensitivity, Appendix F.1-F.2 limitations and Table 40, Appendix G reproducibility)",
+    "README at https://raw.githubusercontent.com/zihao-jing/Cuttlefish/main/README.md (Hugging Face artefacts, quick start, unified parquet schema, entrypoints and wrapper scripts for pretraining/SFT/benchmarks/inference, citation)",
+    "Not read: Appendix A proofs, Appendix B related work, Appendix D.2-D.7 (baselines, metric definitions, response examples, contamination details, token/memory efficiency), Appendix E extended ablations, figure images, docs/README.md and repository source files"
+  ]
+}

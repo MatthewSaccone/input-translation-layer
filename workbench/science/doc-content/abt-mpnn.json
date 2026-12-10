@@ -1,0 +1,548 @@
+{
+  "id": "abt-mpnn",
+  "tagline": {
+    "en": "A D-MPNN extended with bond-level Fastformer attention and atom-level Transformer attention biased by adjacency, distance and Coulomb matrices, for molecular property prediction with per-atom attention maps.",
+    "zh": "在 D-MPNN 之上加入键级 Fastformer 注意力与原子级 Transformer 注意力（以邻接、距离、库仑矩阵作偏置）的分子性质预测模型，并可输出原子级注意力热图。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES CSV plus .npz feature files",
+      "zh": "CSV 加 .npz 特征文件"
+    },
+    "outputs": {
+      "en": "Property predictions and attention maps",
+      "zh": "性质预测值与注意力热图"
+    }
+  },
+  "paper": {
+    "title": "ABT-MPNN: an atom-bond transformer-based message-passing neural network for molecular property prediction",
+    "authors": "Chengyou Liu, Yan Sun, Rebecca Davis, Silvia T. Cardona, Pingzhao Hu",
+    "venue": "Journal of Cheminformatics 15:29, 2023",
+    "url": "https://doi.org/10.1186/s13321-023-00698-9",
+    "bibtex": "@article{liu2023abtmpnn,\n  title   = {ABT-MPNN: an atom-bond transformer-based message-passing neural network for molecular property prediction},\n  author  = {Liu, Chengyou and Sun, Yan and Davis, Rebecca and Cardona, Silvia T. and Hu, Pingzhao},\n  journal = {Journal of Cheminformatics},\n  volume  = {15},\n  pages   = {29},\n  year    = {2023},\n  doi     = {10.1186/s13321-023-00698-9}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Message-passing neural networks treat a molecule as a graph and aggregate information from each atom's local neighbourhood. That works, but it averages: in graph convolution or plain message passing every atom and every bond ends up with the same weight of influence on the prediction. In reality a molecule adopts a particular 3D conformation, and its properties and mechanism of action are governed by that conformation and by specific substructures - topologically adjacent atoms joined by bonds form functional groups that determine properties such as toxicity. Adding attention should let a model concentrate on the substructures that matter.",
+          "zh": "消息传递神经网络把分子看作图，聚合每个原子邻域的信息。这有效，但本质上是在做平均：在图卷积或朴素消息传递中，每个原子、每条键对预测结果的影响权重都相同。而实际上分子会形成特定的三维构象，其性质与作用机制正由该构象和特定子结构决定——拓扑上相邻、由键相连的原子会构成官能团，进而决定诸如毒性这类性质。引入注意力机制，应当能让模型把重点放在真正相关的子结构上。"
+        },
+        {
+          "en": "Previous attempts bolted self-attention onto the atom (node) embedding only. Attentive FP applies self-attention to atom and molecule embeddings by treating the whole molecule as a super-virtual node connected to every atom; other work applies attention across conformers of a molecule rather than inside the molecular graph. The gap the paper identifies is that none of these modelled the interactions of chemical bonds during message passing itself. ABT-MPNN fills that gap by putting attention at both levels - additive attention on bonds inside the message-passing phase, scaled dot-product attention on atoms at readout - and by feeding real inter-atomic structure into the atom attention as a bias.",
+          "zh": "此前的尝试只把自注意力接在原子（节点）嵌入上。Attentive FP 把整个分子当作一个与所有原子相连的「超虚拟节点」，在原子与分子嵌入上施加自注意力；另一类工作在分子的多个构象之间做注意力，而不是在分子图内部。论文指出的空白是：这些方法都没有在消息传递过程中建模化学键之间的相互作用。ABT-MPNN 的做法是在两个层级都加入注意力——消息传递阶段对键做 additive attention，读出阶段对原子做 scaled dot-product attention——并把真实的原子间结构信息作为偏置项送入原子注意力。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above (Fig 1 of the paper) traces the whole pipeline: a SMILES string goes in; atom features, bond features, three inter-atomic matrices and a molecular-descriptor vector come out of featurization; bonds are learned through bond attention blocks and bond update functions in the message-passing layers; atomic representations are then formed by summing incoming bond hidden states, concatenated with the atom feature matrix and passed through a multi-head atom attention block where each head receives one scaled inter-atomic matrix as a bias; finally the atomic hidden states are summed into a molecular vector, concatenated with the molecular descriptors, and sent to feed-forward layers for the prediction.",
+          "zh": "上方方法图（论文 Fig 1）完整勾出了流程：输入 SMILES；特征化阶段产生原子特征、键特征、三个原子间矩阵以及一个分子描述符向量；在消息传递层中，键经由 bond attention 模块与键更新函数学习；随后把流入的键隐状态求和得到原子表示，与原子特征矩阵拼接，送入多头 atom attention 模块——其中每个头接收一个经缩放的原子间矩阵作为偏置；最后把原子隐状态加总为分子向量，与分子描述符拼接，交给前馈层输出预测。"
+        },
+        {
+          "en": "Table 1 of the paper states the algorithm in four phases. Initialization: for a molecular graph G, generate atom features xv and bond features evw, the three matrices M_Adjacency, M_Distance, M_Coulomb and molecular descriptors hf, and set h0vw = ReLU(Wi Concat(xv, evw)). Bond embedding phase, for t = 1..T: each bond message mtvw is the sum of incoming neighbouring hidden states from the previous iteration except the one in the opposite direction; bond attention is applied; the result is projected by Wh, added to the original hidden state h0vw through a skip connection, and passed through ReLU. Atom embedding phase: mv = ReLU(Wo Concat(xv, sum of hTvw)), then hv = AtomAttention(mv, M_Adjacency, M_Distance, M_Coulomb) + mv. Molecule embedding phase: h = sum of hv over the molecule, y = FFN(Concat(h, hf)). Training is end-to-end with the Adam optimizer, and the chosen parameters are those with the best validation score.",
+          "zh": "论文 Table 1 把算法写成四个阶段。初始化：对分子图 G 生成原子特征 xv、键特征 evw，三个矩阵 M_Adjacency、M_Distance、M_Coulomb 以及分子描述符 hf，并令 h0vw = ReLU(Wi Concat(xv, evw))。键嵌入阶段，t = 1..T：每条键的消息 mtvw 等于上一轮流入的邻居隐状态之和，但排除与自身方向相反的那一条；随后施加 bond attention；结果由 Wh 投影，经跳跃连接与原始隐状态 h0vw 相加，再过 ReLU。原子嵌入阶段：mv = ReLU(Wo Concat(xv, Σ hTvw))，再令 hv = AtomAttention(mv, M_Adjacency, M_Distance, M_Coulomb) + mv。分子嵌入阶段：h = Σ hv，y = FFN(Concat(h, hf))。训练端到端进行，使用 Adam 优化器，并取验证集表现最好的参数。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Bond attention uses Fastformer, not a full Transformer. Fastformer models the global context with additive attention instead of pairwise dot products, so attention cost is linear - which matters because a Transformer block would otherwise be repeated in every one of the T message-passing layers. The block has 6 attention heads; query, key and value are all set equal to the input bond message matrix Hb in R^(2N x d) for a molecule with N bonds. A global bond query is formed by additive attention, interacts with the bond keys by element-wise product, a global bond key is formed the same way and transforms the bond values, and the resulting key-value vectors are projected, added to the bond queries via a skip connection and layer-normalized.",
+          "zh": "键级注意力用的是 Fastformer，而不是完整 Transformer。Fastformer 用 additive attention 建模全局上下文，取代两两点积，使注意力开销为线性——这很关键，否则 Transformer 块会在全部 T 个消息传递层中各重复一次。该模块有 6 个注意力头；对含 N 条键的分子，query、key、value 都取为输入的键消息矩阵 Hb ∈ R^(2N×d)。先由 additive attention 得到全局 bond query，与键的 key 做逐元素乘积；再同法得到全局 bond key，用于变换键的 value；所得 key-value 向量经投影后，通过跳跃连接与 bond query 相加，并做 layer normalization。"
+        },
+        {
+          "en": "Atom attention uses the original Transformer's scaled dot-product attention, with 6 heads over the aggregated atom messages Ha in R^(M x d) for M atoms. One inter-atomic matrix is added to the query-key interaction matrix of each head as a bias: heads 1 and 2 get the adjacency matrix, heads 3 and 4 the distance matrix, heads 5 and 6 the Coulomb matrix. The matrices are Z-score normalized and then scaled by a hyperparameter lambda before entering the model.",
+          "zh": "原子级注意力用原始 Transformer 的 scaled dot-product attention，6 个头，作用于聚合后的原子消息 Ha ∈ R^(M×d)（M 为原子数）。每个头的 query-key 交互矩阵上会加一个原子间矩阵作为偏置：head 1、2 用邻接矩阵，head 3、4 用距离矩阵，head 5、6 用库仑矩阵。这些矩阵先做 Z-score 归一化，再乘以超参 lambda 缩放，然后送入模型。"
+        },
+        {
+          "en": "What the three matrices carry: adjacency is binary (1 where a chemical bond exists between the atom pair, 0 otherwise); the distance matrix holds topological distances of atom pairs computed from RDKit-generated conformers; the Coulomb matrix (Rupp et al.) encodes electrostatics, with Mij = 0.5 * Zi^2.4 on the diagonal and Zi*Zj / |Ri - Rj| off it.",
+          "zh": "三个矩阵各自承载的信息：邻接矩阵是二值的（原子对之间存在化学键记 1，否则记 0）；距离矩阵存放由 RDKit 生成构象计算得到的原子对拓扑距离；库仑矩阵（Rupp 等）编码静电信息，对角元 Mij = 0.5·Zi^2.4，非对角元为 Zi·Zj / |Ri − Rj|。"
+        },
+        {
+          "en": "Four hyperparameters are tuned by Bayesian optimization (30 epochs in 20 iterations, same budget as every baseline): message-passing iterations T in {2,3,4,5,6}; inter-atomic feature scaler lambda in [0, 0.5] step 0.05; hidden dimension d in [300, 2400] step 100; dropout probability p in [0, 0.4] step 0.05.",
+          "zh": "四个超参用贝叶斯优化调整（预算为 20 次迭代 × 30 epoch，与所有基线相同）：消息传递迭代数 T ∈ {2,3,4,5,6}；原子间特征缩放系数 lambda ∈ [0, 0.5]，步长 0.05；隐藏维度 d ∈ [300, 2400]，步长 100；dropout 概率 p ∈ [0, 0.4]，步长 0.05。"
+        },
+        {
+          "en": "Attention is also the interpretability channel: atomic attention weights are rendered as RDKit similarity maps (predicted probability maps), with positive contributions in green and negative in red, darker for larger absolute values.",
+          "zh": "注意力同时是可解释性的出口：原子注意力权重用 RDKit 的 similarity map（此处为 predicted probability map）绘制，正贡献显示为绿色、负贡献为红色，绝对值越大颜色越深。"
+        },
+        {
+          "en": "Implementation: PyTorch, built on the Chemprop package (the README names Chemprop v1.2.0 as the base).",
+          "zh": "实现：PyTorch，基于 Chemprop 包构建（README 指明基线版本为 Chemprop v1.2.0）。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "Two kinds of input are needed, and both are documented in the README. The first is the dataset itself: a CSV file with a header row, the first column named smiles and one column per task. Missing labels are left empty, as in the README's Tox21 example, so a multi-task file need not be complete. The second is the precomputed feature files, because ABT-MPNN does not compute the inter-atomic matrices or the molecular descriptors on the fly - you generate them once per dataset and pass their .npz paths at train and predict time.",
+          "zh": "需要两类输入，README 都有记录。第一类是数据集本身：带表头的 CSV，首列名为 smiles，其余每列一个任务。缺失标签留空即可（如 README 的 Tox21 示例所示），因此多任务文件不必填满。第二类是预先计算好的特征文件——ABT-MPNN 不会在运行时现场计算原子间矩阵与分子描述符，而要求你对每个数据集生成一次，并在训练与预测时传入这些 .npz 的路径。"
+        },
+        {
+          "en": "The featurization step has two commands. save_atom_features.py writes the adjacency, distance and Coulomb matrices for a dataset into a directory; save_features.py writes the 200 RDKit 2D descriptors in their CDF-normalized form (--features_generator rdkit_2d_normalized) into a single .npz. Because those descriptors are pre-normalized, every later command must also pass --no_features_scaling. The CSV example below is verbatim from the README; the featurization commands are in the usage section.",
+          "zh": "特征化分两条命令。save_atom_features.py 把某数据集的邻接、距离、库仑矩阵写入一个目录；save_features.py 把 200 个 RDKit 2D 描述符以 CDF 归一化形式（--features_generator rdkit_2d_normalized）写入单个 .npz。由于这些描述符已预先归一化，后续每条命令都必须同时传 --no_features_scaling。下面的 CSV 示例逐字取自 README；特征化命令见「使用方法」一节。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles,NR-AR,NR-AR-LBD,NR-AhR,NR-Aromatase,NR-ER,NR-ER-LBD,NR-PPAR-gamma,SR-ARE,SR-ATAD5,SR-HSE,SR-MMP,SR-p53\nCCOc1ccc2nc(S(N)(=O)=O)sc2c1,0,0,1,,,0,0,1,0,0,0,0\nCCN1C(=O)NC(c2ccccc2)C1=O,0,0,0,0,0,0,0,,0,,0,0\n..."
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "predict.py produces the predictions at the path given by --preds_path. The README describes that path as holding a pickle file of the predictions while its own worked example writes pred.csv, so expect to check what your run actually wrote. The value range follows the task set by --dataset_type: for classification the final layer is sigmoid-activated, so each task column is a probability between 0 and 1; for regression the columns are in the units of the target (log solubility for ESOL, logD for Lipophilicity, kcal/mol for FreeSolv, and so on), and the paper reports them with RMSE or MAE accordingly.",
+          "zh": "predict.py 把预测结果写到 --preds_path 指定的位置。README 把该路径描述为保存预测的 pickle 文件，而它自己的示例写出的是 pred.csv，因此运行后请实际确认写出的是什么。取值范围取决于 --dataset_type 指定的任务类型：分类任务最后一层经 sigmoid 激活，每个任务列是 0 到 1 之间的概率；回归任务各列采用目标本身的单位（ESOL 为对数溶解度、Lipophilicity 为 logD、FreeSolv 为 kcal/mol 等），论文也相应用 RMSE 或 MAE 报告。"
+        },
+        {
+          "en": "The second output is the attention visualization. see_attention.py takes the same inputs as predict.py plus --viz_dir, and saves atomic attention as similarity maps in .png at dpi 300. Read a map as a per-atom contribution, by head: green atoms contribute positively to the predicted property, red negatively, and darker colour means a larger absolute weight. Because heads 1-2, 3-4 and 5-6 carry the adjacency, distance and Coulomb bias respectively, the paper visualizes their averaged weights in that grouping. In the paper's example, every head emphasizes the sulfonamide of amsacrine to some degree, which the authors read as a hypothesis - that amsacrine's inhibitory capacity against M. tuberculosis may be associated with that group - not as evidence.",
+          "zh": "第二类输出是注意力可视化。see_attention.py 的输入与 predict.py 相同，另加 --viz_dir，它把原子注意力以 similarity map 形式存为 dpi = 300 的 .png。看图时按头解读每个原子的贡献：绿色原子对所预测性质有正贡献，红色为负，颜色越深表示权重绝对值越大。由于 head 1–2、3–4、5–6 分别承载邻接、距离、库仑偏置，论文按这一分组可视化各组的平均权重。在论文的例子中，所有注意力头都在不同程度上突出了 amsacrine 的磺酰胺基团，作者据此提出一个假设——amsacrine 对结核分枝杆菌的抑制能力可能与该基团有关——而不是把它当作证据。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Nine datasets, ten tasks - the Johnson et al. chemical-genetic data is used once for classification and once for regression. Split strategy and metric follow MoleculeNet's recommendations: a scaffold split for HIV, random splits elsewhere; AUROC for the MoleculeNet classification sets, RMSE for ESOL, FreeSolv and Lipophilicity, MAE for QM8. The Johnson et al. set is scored with AUPRC rather than AUROC because the binarized labels are highly imbalanced - the average share of positive labels across the 13 gene clusters is 4%. All results are a fivefold cross-validation on the partitioned splits, reported as mean plus/minus standard deviation.",
+          "zh": "九个数据集、十项任务——Johnson 等的化学-遗传数据被分别用于分类与回归各一次。划分策略与指标遵循 MoleculeNet 的建议：HIV 用 scaffold split，其余用 random split；MoleculeNet 的分类集用 AUROC，ESOL、FreeSolv、Lipophilicity 用 RMSE，QM8 用 MAE。Johnson 等的数据集用 AUPRC 而非 AUROC 评估，因为其二值化标签极不平衡——13 个基因簇的正样本平均占比为 4%。所有结果均为在既定划分上的五折交叉验证，以均值 ± 标准差报告。"
+        },
+        {
+          "en": "The Johnson et al. data is the authors' own thread from their earlier chemical-genetics framework: 47,217 small molecules screened against hundreds of Mycobacterium tuberculosis mutant strains, with growth inhibition quantified as a Z-score (smaller Z-score, stronger inhibition). Genes were grouped by identifying M. tuberculosis H37Rv homologs in Escherichia coli K12, computing semantic gene similarity of biological process and hierarchically clustering, giving 13 gene groups; the target for each group is the median Z-score of its genes, and the binary task uses Z-score < -4 as active.",
+          "zh": "Johnson 等的数据延续了作者此前的化学-遗传框架：47,217 个小分子针对数百株结核分枝杆菌突变株筛选，生长抑制以 Z-score 量化（Z-score 越小抑制越强）。基因分组的做法是先在 Escherichia coli K12 中找到 M. tuberculosis H37Rv 的同源基因，再计算 biological process 的语义基因相似度并做层次聚类，得到 13 个基因组；每组的目标值取组内基因 Z-score 的中位数，二分类任务以 Z-score < −4 判为活性。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Tasks",
+            "zh": "任务数"
+          },
+          {
+            "en": "Compounds",
+            "zh": "化合物数"
+          },
+          {
+            "en": "Split",
+            "zh": "划分"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          }
+        ],
+        "rows": [
+          [
+            "Johnson et al. (classification)",
+            "13",
+            "47,217",
+            "Random",
+            "AUPRC"
+          ],
+          [
+            "Tox21",
+            "12",
+            "7,831",
+            "Random",
+            "AUROC"
+          ],
+          [
+            "ClinTox",
+            "2",
+            "1,478",
+            "Random",
+            "AUROC"
+          ],
+          [
+            "ToxCast",
+            "617",
+            "8,576",
+            "Random",
+            "AUROC"
+          ],
+          [
+            "HIV",
+            "1",
+            "41,127",
+            "Scaffold",
+            "AUROC"
+          ],
+          [
+            "Johnson et al. (regression)",
+            "13",
+            "47,217",
+            "Random",
+            "RMSE"
+          ],
+          [
+            "QM8",
+            "12",
+            "21,786",
+            "Random",
+            "MAE"
+          ],
+          [
+            "ESOL",
+            "1",
+            "1128",
+            "Random",
+            "RMSE"
+          ],
+          [
+            "FreeSolv",
+            "1",
+            "642",
+            "Random",
+            "RMSE"
+          ],
+          [
+            "Lipophilicity",
+            "1",
+            "4,200",
+            "Random",
+            "RMSE"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 4 of the paper compares ABT-MPNN with six baselines: Random forest on binary Morgan fingerprints (500 trees, r = 2, 2048 bits), a feed-forward network on normalized chemical descriptors, MPNN, D-MPNN, DeeperGCN and GEM. ABT-MPNN is best on 9 of the 10 tasks; the exception is Tox21, where GEM leads (0.864 vs 0.857). Relative gains over the second-best model are given in the text: 4.98% on Johnson et al. classification, 1.01% on ClinTox, 0.40% on ToxCast, 0.75% on HIV, and for regression 1.57% on ESOL, 1.42% on FreeSolv, 0.72% on Lipophilicity, 0.15% on Johnson et al. regression and about 10% MAE improvement on QM8. The RF result on ToxCast is omitted because of the computational cost of 617 individual tasks.",
+          "zh": "论文 Table 4 把 ABT-MPNN 与六个基线对比：以 binary Morgan 指纹为输入的随机森林（500 棵树，r = 2，2048 位）、以归一化化学描述符为输入的前馈网络、MPNN、D-MPNN、DeeperGCN 与 GEM。ABT-MPNN 在 10 项任务中有 9 项最优；唯一例外是 Tox21，由 GEM 领先（0.864 对 0.857）。正文给出了相对次优模型的提升幅度：Johnson 分类 4.98%、ClinTox 1.01%、ToxCast 0.40%、HIV 0.75%；回归方面 ESOL 1.57%、FreeSolv 1.42%、Lipophilicity 0.72%、Johnson 回归 0.15%，QM8 的 MAE 改善约 10%。ToxCast 上 RF 的结果因 617 个独立任务的计算成本过高而未列出。"
+        },
+        {
+          "en": "The ablation (Table 5, on ClinTox and ESOL, same hyperparameters and same fivefold CV) separates the contributions. Baseline #1 without either attention gives 0.890 AUROC / 0.582 RMSE. Bond attention alone helps regression clearly (Fastformer 0.573, Transformer 0.570) while Transformer bond attention slightly hurts classification (0.887). Atom attention alone gives 0.896 / 0.569, and adding the inter-atomic matrices to it raises ClinTox to 0.905 while leaving ESOL identical at 0.569. Combining both attentions (#6) gives 0.905 / 0.567, and the complete model (#7, Fastformer bond attention plus atom attention with inter-atomic matrices) gives 0.904 / 0.566 - the best RMSE of all ablations, with classification 0.11% lower than #6. The authors' reading is that atom-level attention is the component with the clearest effect, while the inter-atomic matrices help regression and are close to neutral on classification.",
+          "zh": "消融实验（Table 5，在 ClinTox 与 ESOL 上，超参与五折划分保持一致）区分了各部件的贡献。不加任何注意力的基线 #1 为 AUROC 0.890 / RMSE 0.582。单加键级注意力对回归有明显帮助（Fastformer 0.573，Transformer 0.570），而 Transformer 版键注意力略微拖累分类（0.887）。单加原子注意力为 0.896 / 0.569；再加入原子间矩阵后，ClinTox 升至 0.905，而 ESOL 保持相同的 0.569。两种注意力同时使用（#6）为 0.905 / 0.567；完整模型（#7，Fastformer 键注意力 + 带原子间矩阵的原子注意力）为 0.904 / 0.566——是所有消融中最好的 RMSE，分类则比 #6 低 0.11%。作者的解读是：原子级注意力是效果最明确的部件，而原子间矩阵有利于回归、对分类基本中性。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Task (metric)",
+            "zh": "任务（指标）"
+          },
+          {
+            "en": "ABT-MPNN",
+            "zh": "ABT-MPNN"
+          },
+          {
+            "en": "Best baseline",
+            "zh": "最佳基线"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          }
+        ],
+        "rows": [
+          [
+            "Johnson et al. classification (AUPRC, higher better)",
+            "0.295 ± 0.021",
+            "D-MPNN 0.281 ± 0.028",
+            "Table 4"
+          ],
+          [
+            "Tox21 (AUROC)",
+            "0.857 ± 0.010",
+            "GEM 0.864 ± 0.010",
+            "Table 4"
+          ],
+          [
+            "ClinTox (AUROC)",
+            "0.904 ± 0.034",
+            "D-MPNN 0.895 ± 0.037",
+            "Table 4"
+          ],
+          [
+            "ToxCast (AUROC)",
+            "0.760 ± 0.013",
+            "GEM 0.757 ± 0.013",
+            "Table 4"
+          ],
+          [
+            "HIV (AUROC, scaffold split)",
+            "0.809 ± 0.036",
+            "FFN 0.803 ± 0.045",
+            "Table 4"
+          ],
+          [
+            "Johnson et al. regression (RMSE, lower better)",
+            "1.305 ± 0.017",
+            "D-MPNN 1.307 ± 0.024",
+            "Table 4"
+          ],
+          [
+            "ESOL (RMSE)",
+            "0.566 ± 0.075",
+            "MPNN 0.575 ± 0.086",
+            "Table 4"
+          ],
+          [
+            "Lipophilicity (RMSE)",
+            "0.554 ± 0.041",
+            "D-MPNN 0.558 ± 0.044",
+            "Table 4"
+          ],
+          [
+            "FreeSolv (RMSE)",
+            "0.902 ± 0.157",
+            "D-MPNN 0.915 ± 0.142",
+            "Table 4"
+          ],
+          [
+            "QM8 (MAE)",
+            "0.009 ± 0.000",
+            "MPNN / D-MPNN / GEM 0.010 ± 0.000",
+            "Table 4"
+          ],
+          [
+            "Ablation: no attention (ClinTox AUROC / ESOL RMSE)",
+            "0.890 ± 0.040 / 0.582 ± 0.070",
+            "-",
+            "Table 5 #1"
+          ],
+          [
+            "Ablation: full model (ClinTox AUROC / ESOL RMSE)",
+            "0.904 ± 0.034 / 0.566 ± 0.075",
+            "-",
+            "Table 5 #7"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform. Open the model page, read the request format on the Demo tab, and use \"Export request JSON\" to take that request away. The platform does not run ABT-MPNN. This page's preview outputs are illustrative placeholders - they are not predictions for the molecule you typed, and no attention map shown in a preview reflects a trained model.",
+          "zh": "在本平台上。打开模型页面，在 Demo 标签页查看请求格式，并用「Export request JSON」把请求导出带走。本平台不运行 ABT-MPNN。本页预览的输出是示意性占位内容——既不是对你所输入分子的预测，预览中显示的任何注意力图也不来自训练好的模型。"
+        },
+        {
+          "en": "Locally. The README at https://github.com/LCY02/ABT-MPNN documents the full path from environment to attention maps; the commands below are verbatim from it, using its own freesolv example. The dependency list it pins includes cuda >= 8.0 with cuDNN, python >= 3.6, pytorch >= 1.4.0, rdkit >= 2020.03.1.0, hyperopt >= 0.2.3, einops >= 0.3.2, numpy, pandas, scipy, matplotlib, seaborn, tensorboardX, torchvision, tqdm, flask and gunicorn. A full list of command-line arguments is in chemprop/args.py. The datasets used in the study ship in the repository's data directory. k-fold cross-validation is available through --num_folds, which is 1 by default.",
+          "zh": "在本地运行。https://github.com/LCY02/ABT-MPNN 的 README 完整记录了从环境配置到注意力热图的全流程；下面的命令逐字取自该 README，沿用其自带的 freesolv 示例。它锁定的依赖包括 cuda >= 8.0 与 cuDNN、python >= 3.6、pytorch >= 1.4.0、rdkit >= 2020.03.1.0、hyperopt >= 0.2.3、einops >= 0.3.2，以及 numpy、pandas、scipy、matplotlib、seaborn、tensorboardX、torchvision、tqdm、flask、gunicorn。完整的命令行参数列表在 chemprop/args.py 中。研究所用的数据集随仓库的 data 目录提供。k 折交叉验证通过 --num_folds 开启，默认为 1。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "--bond_fast_attention turns on Fastformer bond attention in the message-passing phase; --atom_attention turns on atom attention at readout. Omit them and you are training plain D-MPNN.",
+          "zh": "--bond_fast_attention 在消息传递阶段开启 Fastformer 键注意力；--atom_attention 在读出阶段开启原子注意力。两者都不加，训练的就是朴素 D-MPNN。"
+        },
+        {
+          "en": "--normalize_matrices normalizes the inter-atomic matrices; --no_features_scaling must be used with rdkit_2d_normalized because those features are already normalized. Whatever features you used in training must be specified again, identically, at predict and visualization time.",
+          "zh": "--normalize_matrices 对原子间矩阵做归一化；使用 rdkit_2d_normalized 时必须加 --no_features_scaling，因为该特征已预先归一化。训练时用了哪些特征，预测与可视化时必须以完全相同的方式再次指定。"
+        },
+        {
+          "en": "No trained checkpoint is published with the repository, so --checkpoint_path / --checkpoint_dir needs a model you trained yourself.",
+          "zh": "仓库未附带训练好的 checkpoint，因此 --checkpoint_path / --checkpoint_dir 需要指向你自己训练出的模型。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# environment\nconda env create -f environment.yml\nconda activate abtmpnn\n\n# inter-atomic matrices\npython save_atom_features.py --data_path data/freesolv.csv --save_dir features/freesolv/ --adjacency --coulomb --distance\n\n# 200 CDF-normalized RDKit 2D descriptors\npython save_features.py --data_path data/freesolv.csv --save_path features/freesolv/rdkit_norm.npz --features_generator rdkit_2d_normalized\n\n# train (5-fold CV)\npython train.py --data_path data/freesolv.csv --dataset_type regression --save_dir data_test/freesolv --bond_fast_attention --atom_attention --adjacency --adjacency_path features/freesolv/adj.npz --distance --distance_path features/freesolv/dist.npz --coulomb --coulomb_path features/freesolv/clb.npz --normalize_matrices --features_path features/freesolv/rdkit_norm.npz --split_type random --no_features_scaling --num_folds 5 --gpu 0\n\n# predict\npython predict.py --test_path data/freesolv.csv --checkpoint_dir data_test/freesolv --preds_path data_test/freesolv/pred.csv --adjacency_path features/freesolv/adj.npz --distance_path features/freesolv/dist.npz --coulomb_path features/freesolv/clb.npz --features_path features/freesolv/rdkit_norm.npz --normalize_matrices --no_features_scaling\n\n# attention similarity maps\npython see_attention.py --test_path data/freesolv.csv --checkpoint_dir data_test/freesolv --preds_path data_test/freesolv/pred.csv --viz_dir data_test/freesolv/similarity_maps --adjacency_path features/freesolv/adj.npz --distance_path features/freesolv/dist.npz --coulomb_path features/freesolv/clb.npz --features_path features/freesolv/rdkit_norm.npz --normalize_matrices --no_features_scaling"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "The paper has no limitations section and states no limitations of its own; the conclusion only summarizes the contributions. The points below come from the paper's numbers and from the repository, not from an authors' caveat.",
+          "zh": "论文没有局限性章节，也没有给出作者自述的局限；结论部分只总结贡献。以下各点来自论文的数据与仓库内容，而非作者的保留意见。"
+        },
+        {
+          "en": "Margins are small and often inside the error bars. The Johnson et al. regression gain over D-MPNN is 0.15% (1.305 ± 0.017 vs 1.307 ± 0.024), and most other improvements are well under one standard deviation. Do not expect the ranking in Table 4 to be reproduced on a new dataset.",
+          "zh": "优势幅度很小，往往落在误差范围内。Johnson 回归相对 D-MPNN 的提升为 0.15%（1.305 ± 0.017 对 1.307 ± 0.024），其余多数改进都远小于一个标准差。不要指望 Table 4 的排序能在新数据集上重现。"
+        },
+        {
+          "en": "The inter-atomic matrices are not reliably useful: on ESOL, including or excluding them gave identical RMSE (0.569), and per fold the differences are marginal - two folds improved, three did not. On ClinTox they cost 0.11% when combined with bond attention.",
+          "zh": "原子间矩阵的收益并不稳定：在 ESOL 上，加与不加得到完全相同的 RMSE（0.569），逐折差异也很小——两折变好、三折没有。在 ClinTox 上，与键注意力同时使用时反而使指标下降 0.11%。"
+        },
+        {
+          "en": "The distance matrix comes from RDKit-generated conformers, i.e. a computed single conformation, not an experimental structure or a conformer ensemble. The physical claim behind the method - that conformation governs properties - is only as good as that generated geometry.",
+          "zh": "距离矩阵来自 RDKit 生成的构象，也就是计算得到的单一构象，而非实验结构或构象集合。方法背后「构象决定性质」这一物理论断，其可靠性不会超过所生成几何结构的可靠性。"
+        },
+        {
+          "en": "Attention maps are hypothesis-generating, not evidence. The paper's own sulfonamide reading of amsacrine is phrased as speculation that is \"in agreement with\" a previously suggested interaction; it is not an independent demonstration of a mechanism.",
+          "zh": "注意力热图只能提出假设，不构成证据。论文对 amsacrine 磺酰胺基团的解读本身就以推测的语气写出，并说它「与」此前提出的相互作用「一致」；这不是对机制的独立证明。"
+        },
+        {
+          "en": "Practical: no trained weights are published, so any use means training from scratch - and the dependency list pins cuda >= 8.0 with cuDNN, so a GPU is assumed. Three inter-atomic matrices per molecule also make the .npz feature files large for big datasets (inferred).",
+          "zh": "实际操作层面：仓库未公开训练好的权重，任何使用都意味着从头训练——而依赖清单锁定了 cuda >= 8.0 与 cuDNN，即默认有 GPU。每个分子三个原子间矩阵，也会让大数据集的 .npz 特征文件变得很大（推断）。"
+        },
+        {
+          "en": "Practical: featurization is a mandatory separate step, and the feature flags must match exactly between train, predict and see_attention. A mismatch in --normalize_matrices or --no_features_scaling will silently change what the model is fed (inferred).",
+          "zh": "实际操作层面：特征化是必须单独执行的一步，且 train、predict 与 see_attention 三者的特征参数必须完全一致。--normalize_matrices 或 --no_features_scaling 不一致，会在无声中改变喂给模型的内容（推断）。"
+        },
+        {
+          "en": "Practical: the README names no license file, and this session could not query the repository metadata, so the reuse terms were not verified here. The paper itself is CC BY 4.0.",
+          "zh": "实际操作层面：README 未提及 license 文件，本次也无法查询仓库元数据，因此此处未能核实复用条款。论文本身为 CC BY 4.0。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "Johnson et al. chemical-genetic interaction profiles",
+      "description": {
+        "en": "Small molecules screened against hundreds of Mycobacterium tuberculosis mutant strains (each named by its down-regulated gene), with growth inhibition quantified as a Z-score. Genes were grouped into 13 clusters via E. coli K12 homologs, semantic similarity of biological process and hierarchical clustering; each cluster's target is the median Z-score of its genes, and the binary task uses Z-score < -4 as active.",
+        "zh": "针对数百株结核分枝杆菌突变株（按下调基因命名）筛选的小分子，生长抑制以 Z-score 量化。基因经 E. coli K12 同源基因、biological process 语义相似度与层次聚类归为 13 个簇；每簇的目标值取组内基因 Z-score 的中位数，二分类任务以 Z-score < −4 判为活性。"
+      },
+      "size": "47,217 compounds, 13 tasks (as stated in paper)",
+      "url": "https://www.chemicalgenomicsoftb.com/",
+      "role": {
+        "en": "Benchmark, used for both classification (AUPRC) and regression (RMSE)",
+        "zh": "基准数据集，同时用于分类（AUPRC）与回归（RMSE）"
+      }
+    },
+    {
+      "name": "Tox21",
+      "description": {
+        "en": "MoleculeNet physiology benchmark: 12 toxicity assays as independent binary tasks, with missing labels permitted.",
+        "zh": "MoleculeNet 的生理学基准：12 项毒性测定作为彼此独立的二分类任务，允许标签缺失。"
+      },
+      "size": "7,831 compounds, 12 tasks (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Classification benchmark, random split, AUROC",
+        "zh": "分类基准，random split，AUROC"
+      }
+    },
+    {
+      "name": "ClinTox",
+      "description": {
+        "en": "MoleculeNet physiology benchmark on clinical trial toxicity; also the classification dataset used for the ablation study.",
+        "zh": "MoleculeNet 的生理学基准，关注临床试验毒性；同时也是消融实验所用的分类数据集。"
+      },
+      "size": "1,478 compounds, 2 tasks (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Classification benchmark and ablation study, random split, AUROC",
+        "zh": "分类基准与消融实验，random split，AUROC"
+      }
+    },
+    {
+      "name": "ToxCast",
+      "description": {
+        "en": "MoleculeNet physiology benchmark with a very large number of assays; the random-forest baseline was omitted here because of the cost of 617 individual tasks.",
+        "zh": "MoleculeNet 的生理学基准，测定项极多；本文因 617 个独立任务的计算成本而未给出随机森林基线结果。"
+      },
+      "size": "8,576 compounds, 617 tasks (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Classification benchmark, random split, AUROC",
+        "zh": "分类基准，random split，AUROC"
+      }
+    },
+    {
+      "name": "HIV",
+      "description": {
+        "en": "MoleculeNet biophysics benchmark; the only dataset in this study given a scaffold split, following MoleculeNet's recommendation.",
+        "zh": "MoleculeNet 的生物物理基准；按 MoleculeNet 的建议，是本研究中唯一采用 scaffold split 的数据集。"
+      },
+      "size": "41,127 compounds, 1 task (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Classification benchmark, scaffold split, AUROC",
+        "zh": "分类基准，scaffold split，AUROC"
+      }
+    },
+    {
+      "name": "QM8",
+      "description": {
+        "en": "MoleculeNet quantum-mechanics benchmark; the task where ABT-MPNN's relative gain was largest (about 10% MAE).",
+        "zh": "MoleculeNet 的量子力学基准；也是 ABT-MPNN 相对提升最大的任务（MAE 约改善 10%）。"
+      },
+      "size": "21,786 compounds, 12 tasks (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Regression benchmark, random split, MAE",
+        "zh": "回归基准，random split，MAE"
+      }
+    },
+    {
+      "name": "ESOL",
+      "description": {
+        "en": "MoleculeNet physical-chemistry benchmark on aqueous solubility; also the regression dataset used for the ablation study.",
+        "zh": "MoleculeNet 的物理化学基准，关注水溶解度；同时也是消融实验所用的回归数据集。"
+      },
+      "size": "1128 compounds, 1 task (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Regression benchmark and ablation study, random split, RMSE",
+        "zh": "回归基准与消融实验，random split，RMSE"
+      }
+    },
+    {
+      "name": "FreeSolv",
+      "description": {
+        "en": "MoleculeNet benchmark of hydration free energies; the smallest dataset in the study and the one used in every README example command.",
+        "zh": "MoleculeNet 的水合自由能基准；是本研究中最小的数据集，也是 README 所有示例命令使用的数据集。"
+      },
+      "size": "642 compounds, 1 task (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Regression benchmark, random split, RMSE",
+        "zh": "回归基准，random split，RMSE"
+      }
+    },
+    {
+      "name": "Lipophilicity",
+      "description": {
+        "en": "MoleculeNet physical-chemistry benchmark on octanol/water distribution.",
+        "zh": "MoleculeNet 的物理化学基准，关注辛醇/水分配性质。"
+      },
+      "size": "4,200 compounds, 1 task (as stated in paper)",
+      "url": "https://moleculenet.org/datasets",
+      "role": {
+        "en": "Regression benchmark, random split, RMSE",
+        "zh": "回归基准，random split，RMSE"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, all 14 pages (text extracted with pdftotext -layout): abstract, introduction, Materials and methods (preliminaries, graph-based molecular representation, atom/bond and adjacency/distance/Coulomb matrices, MPNN, attention and Transformer, model architecture, bond attention, atom attention), Table 1 algorithm, Experimental settings (Table 2 datasets, Table 3 Bayesian optimization, baselines, implementation details), Results and discussion (Table 4 comparison, Table 5 ablation), interpretability and visualization, Conclusion, Fig 1 and Fig 2 captions, supplementary file list",
+    "README at https://github.com/LCY02/ABT-MPNN (raw README.md on the master branch; dependencies, data format, featurization, training, prediction and attention-visualization commands)",
+    "Not read: Additional file 1 (Tables S1-S4, Fig S1) - not included in the PDF supplied; the GitHub API and repository file listings (blocked for this session), so no license file or checkpoint inventory could be confirmed"
+  ]
+}

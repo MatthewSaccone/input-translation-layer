@@ -1,0 +1,27 @@
+.pin1-site {padding: 20px clamp(14px, 3vw, 36px) 32px; color: var(--text);}
+.pin1-site h2, .pin1-site h3 {margin: 0;}
+.pin1-site p {line-height: 1.6; color: var(--muted);}
+.pin1-site nav, .pin1-legend, .pin1-view footer {display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;}
+.pin1-site a, .pin1-site button {color: var(--cyan); text-decoration: underline; text-underline-offset: 3px;}
+.pin1-site button {font: inherit; background: transparent; border: 0; cursor: pointer; padding: 5px 0;}
+.pin1-site button:disabled {color: var(--muted); text-decoration: none; cursor: default;}
+.pin1-grid {margin-top: 20px; display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); gap: 18px; align-items: start;}
+.pin1-contacts, .pin1-view {min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel);}
+.pin1-contacts {padding: 18px;}
+.pin1-contacts table {width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums;}
+.pin1-contacts th, .pin1-contacts td {padding: 7px 5px; border-bottom: 1px solid var(--border); text-align: left;}
+.pin1-contacts th:last-child, .pin1-contacts td:last-child {text-align: right;}
+.pin1-contacts tr.selected {background: var(--panel2);}
+.pin1-contacts [aria-pressed=true] {font-weight: 700;}
+.pin1-legend, .pin1-view footer {padding: 12px 16px;}
+.pin1-legend span {display: inline-flex; align-items: center; gap: 6px;}
+.pin1-legend i {width: 12px; height: 5px; border-radius: 2px;}
+.pin1-view footer {justify-content: space-between; min-height: 48px; font-variant-numeric: tabular-nums;}
+.pin1-quality {margin: 0; padding: 0 16px 14px;}
+.pin1-canvas {position: relative; height: clamp(280px, 43vh, 510px); overflow: hidden; background: #0b1922;}
+.pin1-canvas [role=alert] {position: relative; padding: 18px; color: #fff;}
+@media (max-width: 800px) {
+  .pin1-grid {grid-template-columns: 1fr;}
+  .pin1-view {grid-row: 1;}
+  .pin1-canvas {height: 280px;}
+}

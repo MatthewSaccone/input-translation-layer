@@ -1,0 +1,459 @@
+{
+  "id": "fusionclm",
+  "tagline": {
+    "en": "A two-level stacking ensemble that combines three fine-tuned chemical language models and their estimated errors, for researchers who want more accurate SMILES-based property prediction than any single language model gives.",
+    "zh": "面向希望在 SMILES 性质预测上超过单一语言模型的研究者：把三个微调后的化学语言模型及其预估误差做两层堆叠集成的预测框架。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Labelled SMILES datasets",
+      "zh": "带性质标签的 SMILES 数据集"
+    },
+    "outputs": {
+      "en": "Meta-model classification or regression predictions",
+      "zh": "元模型的分类或回归预测"
+    }
+  },
+  "paper": {
+    "title": "FusionCLM: enhanced molecular property prediction via knowledge fusion of chemical language models",
+    "authors": "Yutong Lu, Yan Yi Li, Yan Sun, Pingzhao Hu",
+    "venue": "Journal of Cheminformatics (2025) 17:133",
+    "url": "https://doi.org/10.1186/s13321-025-01073-6",
+    "bibtex": "@article{lu2025fusionclm,\n  title={FusionCLM: enhanced molecular property prediction via knowledge fusion of chemical language models},\n  author={Lu, Yutong and Li, Yan Yi and Sun, Yan and Hu, Pingzhao},\n  journal={Journal of Cheminformatics},\n  volume={17},\n  pages={133},\n  year={2025},\n  doi={10.1186/s13321-025-01073-6}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Chemical language models (CLMs) are pretrained on millions of unlabelled SMILES strings and then fine-tuned on small labelled datasets to predict properties. Classical QSAR models, by contrast, depend on hand-picked descriptors that can be sparse or highly correlated and take expert effort to define.",
+          "zh": "化学语言模型（CLM）先在数百万条无标签 SMILES 上预训练，再在小规模标注数据上微调来预测性质。相比之下，传统 QSAR 模型依赖人工挑选的描述符，这些描述符可能稀疏或高度相关，而且需要专家投入大量精力。"
+        },
+        {
+          "en": "Different CLMs use different architectures and pretraining data, so each picks up different information. Stacking ensembles normally feed only the base models' predictions to a meta-model. FusionCLM also feeds each model's prediction error (loss), and because the true label is unknown for new molecules, it trains auxiliary models that estimate that error from the model's prediction and its SMILES embedding.",
+          "zh": "不同 CLM 的架构和预训练数据不同，学到的信息也各有侧重。常规堆叠集成只把基模型的预测交给元模型；FusionCLM 还加入每个模型的预测误差（loss）。由于新分子没有真实标签，它额外训练辅助模型，根据该模型的预测和 SMILES 嵌入来估计误差。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above shows training (A1, A2) and inference (B, C). The steps are:",
+          "zh": "上方方法图分别展示了训练（A1、A2）和推理（B、C）过程，步骤如下："
+        }
+      ],
+      "bullets": [
+        {
+          "en": "First level: fine-tune three pretrained CLMs on the same labelled SMILES data: ChemBERTa-2 (ChemBERTa-2-77M-MTR, pretrained on 77M SMILES with multi-task regression), MoLFormer (10M SMILES from ZINC and PubChem, rotary positional embeddings, masked language modelling) and MolBERT (1.6M SMILES from GuacaMol/ChEMBL).",
+          "zh": "第一层：在同一份带标签 SMILES 数据上微调三个预训练 CLM——ChemBERTa-2（ChemBERTa-2-77M-MTR，在 7700 万条 SMILES 上以多任务回归预训练）、MoLFormer（ZINC 与 PubChem 的 1000 万条 SMILES，旋转位置编码，掩码语言建模）和 MolBERT（GuacaMol/ChEMBL 的 160 万条 SMILES）。"
+        },
+        {
+          "en": "Each CLM outputs a prediction ŷ(j) and a SMILES embedding e(j). Its loss l(j) is the residual y − ŷ(j) for regression and binary cross-entropy for classification.",
+          "zh": "每个 CLM 输出预测 ŷ(j) 和 SMILES 嵌入 e(j)。其损失 l(j)：回归为残差 y − ŷ(j)，二分类为二元交叉熵。"
+        },
+        {
+          "en": "Auxiliary models: for each CLM, a model h(j) learns to predict l(j) from (ŷ(j), e(j)).",
+          "zh": "辅助模型：为每个 CLM 训练一个 h(j)，用 (ŷ(j), e(j)) 预测 l(j)。"
+        },
+        {
+          "en": "Second level: a meta-model g is trained on Z = [l(1), l(2), l(3), ŷ(1), ŷ(2), ŷ(3)], using true losses during training.",
+          "zh": "第二层：在 Z = [l(1), l(2), l(3), ŷ(1), ŷ(2), ŷ(3)] 上训练元模型 g，训练时使用真实损失。"
+        },
+        {
+          "en": "Inference: test losses are estimated by the auxiliary models, combined with the first-level predictions, and passed to g for the final prediction.",
+          "zh": "推理：测试集的损失由辅助模型估计，与第一层预测拼接后送入 g 得到最终预测。"
+        },
+        {
+          "en": "Model choice: random forest and neural network are the main auxiliary/meta-models, and the same type is used at both places. The repository also includes lasso, group lasso, elastic net, feature-weighted elastic net, SVM and XGBoost variants.",
+          "zh": "模型选择：辅助模型与元模型主要用随机森林和神经网络，且两处使用同一类型。仓库中还提供 lasso、group lasso、elastic net、feature-weighted elastic net、SVM 和 XGBoost 版本。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The input is a dataset of SMILES strings with one property label each (binary 0/1 or a continuous value). Invalid SMILES, and molecules with elements a CLM did not see during pretraining, are dropped by that model's embedding extractor. Each dataset is split into 60% training (fine-tune CLMs), 10% validation (tune CLM hyperparameters), 20% second validation (generate first-level predictions and embeddings to train auxiliary and meta-models) and 10% test.",
+          "zh": "输入为带单一性质标签（0/1 或连续值）的 SMILES 数据集。无效 SMILES，以及含有 CLM 预训练中未见过元素的分子，会被该模型的嵌入提取器剔除。每个数据集划分为：60% 训练集（微调 CLM）、10% 验证集（调 CLM 超参数）、20% 第二验证集（生成第一层预测与嵌入，用于训练辅助模型和元模型）、10% 测试集。"
+        },
+        {
+          "en": "The README does not specify CSV column names; each first-level folder follows its original model's data conventions. The authors recommend standardising regression targets yourself if a first-level model does not. The example below is a generic illustration with made-up values.",
+          "zh": "README 没有规定 CSV 列名；第一层各子目录沿用原模型的数据约定。作者建议：若第一层模型不在内部处理，回归目标应自行标准化。下例只是通用示意，数值为虚构。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles,label\nCC(=O)Oc1ccccc1C(=O)O,1\nCN1CCC[C@H]1c1cccnc1,0"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The final output is the second-level meta-model's prediction for each test molecule: a class-1 probability for binary classification (converted to labels at a 0.5 threshold for accuracy and F1) or a property value for regression (for example logD7.4 for Lipophilicity, log(mol/L) for ESOL). Intermediate outputs are the three CLMs' predictions, embeddings and losses.",
+          "zh": "最终输出是第二层元模型对每个测试分子的预测：二分类为第 1 类的概率（计算准确率和 F1 时以 0.5 为阈值转为标签），回归为性质数值（如 Lipophilicity 的 logD7.4、ESOL 的 log(mol/L)）。中间产物包括三个 CLM 的预测、嵌入和损失。"
+        },
+        {
+          "en": "The paper reports MAE, RMSE, R² and Pearson correlation for regression, and accuracy, F1, AUROC and AUPRC (average precision) for classification. The repository already includes all first-level results so the second level can be rerun without retraining the CLMs.",
+          "zh": "论文中回归报告 MAE、RMSE、R² 和 Pearson 相关系数，分类报告准确率、F1、AUROC 和 AUPRC（average precision）。仓库已提供全部第一层结果，可直接重跑第二层而无需重新训练 CLM。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Five MoleculeNet benchmarks (paper Table 1). Each was partitioned three times (60/10/20/10) and results are averaged. ClinTox is imbalanced toward class 0 and BBBP toward class 1. Final per-split sizes after removing invalid SMILES are in supplementary Table S1 (not read).",
+          "zh": "使用 5 个 MoleculeNet 基准数据集（论文 Table 1），各划分 3 次（60/10/20/10）后取平均。ClinTox 偏向 0 类，BBBP 偏向 1 类。剔除无效 SMILES 后各划分的实际大小见补充材料 Table S1（未读取）。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Molecules",
+            "zh": "分子数"
+          },
+          {
+            "en": "Property",
+            "zh": "性质"
+          },
+          {
+            "en": "Task",
+            "zh": "任务"
+          }
+        ],
+        "rows": [
+          [
+            "Lipophilicity",
+            "4200",
+            {
+              "en": "Octanol–water distribution coefficient, logD7.4",
+              "zh": "辛醇-水分配系数 logD7.4"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            }
+          ],
+          [
+            "ESOL",
+            "642",
+            {
+              "en": "Water solubility, log(mol/L)",
+              "zh": "水溶解度 log(mol/L)"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            }
+          ],
+          [
+            "BACE",
+            "1522",
+            {
+              "en": "Binding of human β-secretase 1 inhibitors",
+              "zh": "人 β-分泌酶 1 抑制剂结合"
+            },
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "ClinTox",
+            "1485",
+            {
+              "en": "Toxicity in clinical trials",
+              "zh": "临床试验毒性"
+            },
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "BBBP",
+            "2050",
+            {
+              "en": "Blood–brain barrier permeability",
+              "zh": "血脑屏障通透性"
+            },
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "FusionCLM was compared with the three first-level CLMs and three multimodal baselines (FP-GNN, HiGNN, TransFoxMol). Per-metric best results were all at the second level (Fig. 3). The main text gives only a few numbers; full tables are in supplementary Tables S2–S6, which were not read.",
+          "zh": "FusionCLM 与三个第一层 CLM 以及三个多模态基线（FP-GNN、HiGNN、TransFoxMol）比较，每个指标的最佳结果都出现在第二层（Fig. 3）。正文只给出少数数值，完整结果在补充材料 Table S2–S6，未读取。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Setting",
+            "zh": "配置"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "FusionCLM",
+            "zh": "FusionCLM"
+          },
+          {
+            "en": "Source",
+            "zh": "出处"
+          }
+        ],
+        "rows": [
+          [
+            "Lipophilicity",
+            {
+              "en": "RF auxiliary + RF meta-model",
+              "zh": "RF 辅助 + RF 元模型"
+            },
+            "RMSE",
+            "0.560",
+            {
+              "en": "Text, Tables S2–S3; 10.83% lower than best first-level CLM",
+              "zh": "正文，Table S2–S3；比最佳第一层 CLM 低 10.83%"
+            }
+          ],
+          [
+            "ESOL",
+            {
+              "en": "RF auxiliary + RF meta-model",
+              "zh": "RF 辅助 + RF 元模型"
+            },
+            "RMSE",
+            "0.539",
+            {
+              "en": "Text, Tables S2–S3; 12.64% lower than best first-level CLM",
+              "zh": "正文，Table S2–S3；比最佳第一层 CLM 低 12.64%"
+            }
+          ],
+          [
+            "BACE",
+            {
+              "en": "NN auxiliary + NN meta-model",
+              "zh": "NN 辅助 + NN 元模型"
+            },
+            "AUPRC",
+            "0.902",
+            {
+              "en": "Text, Tables S4–S6",
+              "zh": "正文，Table S4–S6"
+            }
+          ],
+          [
+            "ClinTox",
+            {
+              "en": "NN auxiliary + NN meta-model",
+              "zh": "NN 辅助 + NN 元模型"
+            },
+            "AUPRC",
+            "0.919",
+            {
+              "en": "Text, Tables S4–S6",
+              "zh": "正文，Table S4–S6"
+            }
+          ],
+          [
+            "BBBP",
+            {
+              "en": "NN auxiliary + NN meta-model",
+              "zh": "NN 辅助 + NN 元模型"
+            },
+            "AUPRC",
+            "0.991",
+            {
+              "en": "Text, Tables S4–S6",
+              "zh": "正文，Table S4–S6"
+            }
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Random forest at both places worked best for regression; neural network at both places worked best for classification.",
+          "zh": "回归任务中两处都用随机森林效果最好；分类任务中两处都用神经网络效果最好。"
+        },
+        {
+          "en": "One-sided Wilcoxon rank-sum tests: most p-values < 0.05 for Lipophilicity, BACE, ClinTox and BBBP; ESOL was less consistent (Fig. 4).",
+          "zh": "单侧 Wilcoxon 秩和检验：Lipophilicity、BACE、ClinTox、BBBP 上大多数 p 值 < 0.05；ESOL 上不够一致（Fig. 4）。"
+        },
+        {
+          "en": "Ablation (Fig. 5): FusionCLM gave the lowest RMSE versus standard stacking and predictions+embeddings without losses; for classification the gains were smaller and not consistent across metrics, though AUPRC stayed highest.",
+          "zh": "消融（Fig. 5）：与标准堆叠、以及仅用预测+嵌入（不含损失）相比，FusionCLM 的回归 RMSE 最低；分类上提升较小且各指标不一致，但 AUPRC 仍最高。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab. It shows the request format for this model; use \"Export request JSON\" to save the request you filled in. The outputs shown in the preview are illustrative placeholders, not real predictions: this site does not run inference for this model.",
+          "zh": "在本平台：打开模型页面，切换到 Demo 标签页即可看到该模型的请求格式；填写后可点击 \"Export request JSON\" 导出请求。预览中显示的结果只是示意占位，并非真实预测——本站不为该模型运行推理。"
+        },
+        {
+          "en": "Locally (from the README): the repository has datasets/, first-level/ (ChemBERTa-2, MoLFormer, MolBERT subfolders with example code for feature extraction, hyperparameter tuning and fine-tuning) and second-level/ (main method under FusionCLM/, organised by task, auxiliary/meta-model type, and data split 1–3; ablations under 'First-level Predictions' and 'First-level Predictions and Embeddings'). ChemBERTa-2 and MoLFormer share one environment; MolBERT needs a separate one. Environment files are in each first-level subfolder. For first-level usage, the README points to the original repositories. The README gives no exact second-level command, only 'use the scripts provided in the second-level/ directory'.",
+          "zh": "本地运行（来自 README）：仓库包含 datasets/、first-level/（ChemBERTa-2、MoLFormer、MolBERT 三个子目录，含特征提取、超参数调优和微调示例代码）和 second-level/（主方法在 FusionCLM/ 下，按任务、辅助/元模型类型和数据划分 1–3 组织；消融在 “First-level Predictions” 与 “First-level Predictions and Embeddings” 下）。ChemBERTa-2 与 MoLFormer 可共用一个环境，MolBERT 需要单独环境，环境要求在各子目录中。第一层的用法请参考原模型仓库。README 没有给出第二层的具体命令，只说明“使用 second-level/ 目录中的脚本”。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# README writes the clone URL as https://github.com/yourusername/FusionCLM.git;\n# the actual repository is https://github.com/Yutong-Lu/FusionCLM\ngit clone https://github.com/Yutong-Lu/FusionCLM.git\ncd FusionCLM"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "The three CLMs need different software dependencies and data formats, so they could not be run in one pipeline; the authors trained them separately in different virtual environments.",
+          "zh": "三个 CLM 的依赖和数据格式不同，无法放进同一个流程；作者是在不同虚拟环境中分别训练的。"
+        },
+        {
+          "en": "Limited interpretability: it is hard to tell which parts of a molecule drive a prediction.",
+          "zh": "可解释性有限：难以判断分子的哪些部分决定了预测结果。"
+        },
+        {
+          "en": "Stacking can propagate first-level errors, especially if first-level outputs are skewed or poorly calibrated. The authors suggest conformal prediction for uncertainty in future work.",
+          "zh": "堆叠可能放大第一层的误差，尤其是第一层输出有偏或校准不佳时。作者建议今后引入 conformal prediction 来量化不确定性。"
+        },
+        {
+          "en": "New compounds with novel scaffolds or different property distributions pose an out-of-distribution problem the paper does not solve.",
+          "zh": "对骨架新颖或性质分布不同的新化合物存在分布外问题，论文没有解决。"
+        },
+        {
+          "en": "Only five MoleculeNet datasets with three splits each were tested, and gains on ESOL were not statistically consistent.",
+          "zh": "只在 5 个 MoleculeNet 数据集上各做了 3 次划分测试，ESOL 上的提升在统计上不稳定。"
+        },
+        {
+          "en": "Practical: running from scratch means fine-tuning three transformer models (a GPU is needed in practice (inferred)) in two conda environments before the second level. The README states no license (the catalog lists it as unstated); fine-tuned CLM weights are not listed in the README (catalog: pending).",
+          "zh": "实际使用：从头运行需在两个 conda 环境中微调三个 Transformer 模型（实际上需要 GPU（推断）），然后才能进行第二层。README 未声明许可证（目录记为 unstated）；README 未列出微调后的 CLM 权重（目录标记为待提供）。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "Lipophilicity",
+      "description": {
+        "en": "Octanol–water distribution coefficient (logD7.4).",
+        "zh": "辛醇-水分配系数（logD7.4）。"
+      },
+      "size": "4200 molecules",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Regression benchmark",
+        "zh": "回归基准"
+      }
+    },
+    {
+      "name": "ESOL",
+      "description": {
+        "en": "Water solubility, log(mol/L).",
+        "zh": "水溶解度，log(mol/L)。"
+      },
+      "size": "642 molecules",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Regression benchmark",
+        "zh": "回归基准"
+      }
+    },
+    {
+      "name": "BACE",
+      "description": {
+        "en": "Binding of human β-secretase 1 inhibitors.",
+        "zh": "人 β-分泌酶 1 抑制剂结合。"
+      },
+      "size": "1522 molecules",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Classification benchmark",
+        "zh": "分类基准"
+      }
+    },
+    {
+      "name": "ClinTox",
+      "description": {
+        "en": "Toxicity in clinical trials; imbalanced toward class 0.",
+        "zh": "临床试验毒性；偏向 0 类。"
+      },
+      "size": "1485 molecules",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Classification benchmark",
+        "zh": "分类基准"
+      }
+    },
+    {
+      "name": "BBBP",
+      "description": {
+        "en": "Blood–brain barrier permeability; imbalanced toward class 1.",
+        "zh": "血脑屏障通透性；偏向 1 类。"
+      },
+      "size": "2050 molecules",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Classification benchmark",
+        "zh": "分类基准"
+      }
+    }
+  ],
+  "sources": [
+    "PDF pp.1-11 (Journal of Cheminformatics 2025 17:133: abstract, introduction, methods, Table 1, results, ablation, discussion and limitations)",
+    "README at https://raw.githubusercontent.com/Yutong-Lu/FusionCLM/main/README.md",
+    "Not read: supplementary Tables S1-S11; first-level subfolder environment files (GitHub tree listing was not reachable)"
+  ]
+}

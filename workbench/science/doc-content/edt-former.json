@@ -1,0 +1,609 @@
+{
+  "id": "edt-former",
+  "tagline": {
+    "en": "A connector that turns a molecular graph into a variable number of substructure tokens, so a frozen Llama-3.1-8B can answer chemistry questions about it; for researchers who want molecular QA, captioning and reaction prediction without fine-tuning the LLM.",
+    "zh": "一个连接器，把分子图转成数量可变的子结构 token，使冻结的 Llama-3.1-8B 能回答与该分子有关的化学问题；面向希望在不微调 LLM 的前提下做分子问答、描述生成与反应预测的研究者。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Molecule plus a text instruction",
+      "zh": "分子结构加文本指令"
+    },
+    "outputs": {
+      "en": "Natural-language answer or SMILES",
+      "zh": "自然语言回答或 SMILES"
+    }
+  },
+  "paper": {
+    "title": "Entropy-Guided Dynamic Tokens for Graph-LLM Alignment in Molecular Understanding",
+    "authors": "Zihao Jing, Qiuhao Zeng, Ruiyi Fang, Yan Sun, Boyu Wang, Pingzhao Hu",
+    "venue": "International Conference on Learning Representations (ICLR 2026); arXiv:2602.02742v3, 2 Mar 2026",
+    "url": "https://www.arxiv.org/abs/2602.02742",
+    "bibtex": "@inproceedings{jing2026edtformer,\n  title={Entropy-Guided Dynamic Tokens for Graph-LLM Alignment in Molecular Understanding},\n  author={Jing, Zihao and Zeng, Qiuhao and Fang, Ruiyi and Sun, Yan and Wang, Boyu and Hu, Pingzhao},\n  booktitle={International Conference on Learning Representations (ICLR)},\n  year={2026}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "To let an LLM reason about a molecule, most systems add a connector in the style of BLIP-2's Q-Former: a fixed number of learnable query tokens interact with a molecular encoder and are then fed to the language model. 3D-MolT5, Mol-LLM, Mol-LLaMA and UniMolT all work this way. The paper argues that this design was built for vision and that compressing length-heterogeneous molecules into a fixed token set collapses exactly the features chemistry depends on - stereochemistry and functional groups. Figure 2 shows the same 8-token bridge into Llama-3.1-8B answering correctly for a 16-atom molecule and failing for a 50-atom one, where substructure coverage is incomplete and the answer becomes chemically unfaithful.",
+          "zh": "要让 LLM 推理分子，多数系统会加一个 BLIP-2 式 Q-Former 连接器：固定数量的可学习 query token 与分子编码器交互，再送入语言模型。3D-MolT5、Mol-LLM、Mol-LLaMA 和 UniMolT 都是这种做法。论文指出该设计原本为视觉任务而生，把长度差异很大的分子压缩进固定 token 集，恰好会丢掉化学最依赖的特征——立体化学与官能团。Figure 2 显示同一个 8 token 的桥接层接入 Llama-3.1-8B 后，对 16 个原子的分子回答正确，而对 50 个原子的分子失败：子结构覆盖不完整，答案在化学上不可信。"
+        },
+        {
+          "en": "The second problem is cost. Most prior systems train the bridge jointly with the LLM, which the paper argues both hurts generalization (overfitting to narrow datasets, losing robustness across modalities and structural variation, failing to transfer when the frozen backbone is scaled up) and wastes compute: Table 1 shows that tuning the LLM together with the connector makes 8.1B parameters trainable instead of 84M - 96 times more - at 4.9e10 FLOPs per token and 0.93 s per step, versus 1.7e10 and 0.23 s with a frozen backbone. The paper therefore asks for a connector-only bridge with frozen encoders and a frozen LLM.",
+          "zh": "第二个问题是成本。以往多数系统把桥接层与 LLM 联合训练，论文认为这既损害泛化（过拟合窄数据集、在跨模态与结构变化下不够稳健、换到更大的冻结主干时对齐无法迁移），也浪费算力：Table 1 显示连带微调 LLM 会使可训练参数从 84M 变成 8.1B（96 倍），每 token 4.9e10 FLOPs、每步 0.93 秒；而冻结主干时为 1.7e10 FLOPs、0.23 秒。因此论文主张只训练连接器，编码器与 LLM 全部冻结。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above (paper Figure 3) has two halves. On the left, Entropy-Based Patching cuts the molecule into informative segments and pools node embeddings into dynamic query tokens. On the right, the Dynamic Query Transformer mixes those dynamic tokens with a fixed set of learnable modality anchors, retrieves evidence from the frozen graph encoder by cross-attention, and projects the result into the LLM embedding space as conditioning. Only the bridge is trained; the graph encoders and the LLM stay frozen (the embedding layer of the LLM is kept trainable so the injected graph tokens land in a consistent space).",
+          "zh": "上方方法图（论文 Figure 3）分为两半。左半部分 Entropy-Based Patching 把分子切成若干信息密集的片段，并把节点嵌入池化成动态 query token。右半部分 Dynamic Query Transformer 把这些动态 token 与一组固定的可学习模态锚点混合，通过交叉注意力从冻结的图编码器取证据，再投影到 LLM 的嵌入空间作为条件输入。只训练桥接层；图编码器与 LLM 保持冻结（LLM 的嵌入层保留可训练，以便注入的图 token 落在一致的空间中）。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Next-Atom Predictor (NAP): a small GPT-2LMHead Transformer (2 layers, 2 heads, hidden size 128, context window 512, vocabulary 39 tokens including <pad>/<bos>/<eos>, GELU, dropout 0.10, 0.538M parameters) pretrained with ordinary autoregressive next-token prediction on PubChem SMILES - 1 epoch, 4,929 steps, batch size 64, lr 1e-4, weight decay 0.01, FP16, total 7.5395e13 FLOPs (Table 12).",
+          "zh": "Next-Atom Predictor（NAP）：一个小型 GPT-2LMHead Transformer（2 层、2 个注意力头、隐藏维度 128、上下文窗口 512、词表 39 个 token 含 <pad>/<bos>/<eos>、GELU、dropout 0.10、0.538M 参数），在 PubChem 的 SMILES 上用普通自回归下一 token 预测预训练——1 个 epoch、4,929 步、batch size 64、学习率 1e-4、weight decay 0.01、FP16，总计 7.5395e13 FLOPs（Table 12）。"
+        },
+        {
+          "en": "Entropy signal: for a SMILES-ordered atom sequence, p_t is the probability the NAP assigns to the true next atom and e_t = -log p_t is the information content in nats (Equations 1-2).",
+          "zh": "熵信号：对按 SMILES 顺序排列的原子序列，p_t 是 NAP 给真实下一个原子的概率，e_t = -log p_t 即以 nat 为单位的信息量（公式 1–2）。"
+        },
+        {
+          "en": "Peak-based segmentation: rather than thresholding, split points are placed at local maxima of {e_t}, optionally filtered by non-maximum suppression over a window Delta and a prominence threshold gamma to remove spurious bumps (Equations 3-4); cuts fall after each retained peak (Equation 5). The procedure is deterministic given (Delta, gamma) and linear in sequence length.",
+          "zh": "基于峰值的切分：不设阈值，而是在 {e_t} 的局部极大值处设切点，可再用窗口 Delta 的非极大值抑制与显著性阈值 gamma 过滤伪峰（公式 3–4）；在每个保留峰之后切开（公式 5）。给定 (Delta, gamma) 后该过程是确定性的，复杂度随序列长度线性增长。"
+        },
+        {
+          "en": "Why entropy: local peaks mark positions a SMILES sequence model finds hard to predict, so the segments between peaks are information-dense. The authors are explicit that these are not exact chemical subgraphs, but since SMILES is a DFS traversal, adjacent tokens are usually nearby atoms, so the patches still inherit local structure. A check with normalized mutual information against BRICS and RECAP fragmentations gives mean NMI around 0.4-0.5, comparable to the BRICS-RECAP agreement itself (Appendix D.9).",
+          "zh": "为何用熵：局部峰值标记出 SMILES 序列模型难以预测的位置，峰值之间的片段因此信息密集。作者明确说明这些片段并非精确的化学子图，但由于 SMILES 是深度优先遍历，相邻 token 通常对应邻近原子，因此片段仍继承了局部结构。与 BRICS、RECAP 切分做归一化互信息对比，平均 NMI 约 0.4–0.5，与 BRICS 和 RECAP 彼此之间的一致度相当（附录 D.9）。"
+        },
+        {
+          "en": "Dynamic Query Transformer: k learnable anchors Q_fix are concatenated with the M dynamic tokens into a query bank. Each of L layers applies self-attention over the bank (mixing anchors and dynamics), cross-attention from queries to the node embeddings, and a shared FFN; anchors and dynamic tokens run as two streams that retrieve evidence independently (Equations 10-14). The output is projected by W_proj into the LLM space as a (k+M) x d_LLM conditioning sequence (Algorithm 1, Equation 15). Configuration (Table 14): base config SciBERT trained from scratch, embedding dimension 512, 8 Transformer layers, 8 attention heads, 16 anchor queries, up to 64 dynamic queries, max 594 input tokens.",
+          "zh": "Dynamic Query Transformer：k 个可学习锚点 Q_fix 与 M 个动态 token 拼成 query bank。每层（共 L 层）执行：在 bank 内部做自注意力（混合锚点与动态 token）、从 query 到节点嵌入的交叉注意力，以及共享 FFN；锚点与动态 token 作为两条流各自独立取证据（公式 10–14）。输出经 W_proj 投影到 LLM 空间，形成 (k+M) x d_LLM 的条件序列（Algorithm 1、公式 15）。配置（Table 14）：以 SciBERT 配置从零训练，嵌入维度 512、8 层、8 个注意力头、16 个锚点 query、最多 64 个动态 query、最长 594 个输入 token。"
+        },
+        {
+          "en": "Stage 1 (pretraining the bridge, no LLM attached): three objectives on Mol-LLaMA-Instruct - an InfoNCE cross-modal contrastive loss pulling the same molecule together across modalities, a modality-matching cross-entropy loss that makes the pooled anchors predict modality identity, and a masked substructure reconstruction loss that forces the dynamic tokens to retain fine-grained structure. The total loss is their weighted sum (Equations 16-19). Settings: 10 epochs, 15,599 steps, batch 48, bf16-mixed, cosine schedule, lr 1e-4 down to 1e-5, warmup 500 steps, weight decay 0.05.",
+          "zh": "第一阶段（预训练桥接层，不接 LLM）：在 Mol-LLaMA-Instruct 上用三个目标——InfoNCE 跨模态对比损失，把同一分子的不同模态表示拉近；模态匹配交叉熵损失，让池化后的锚点能预测模态身份；掩码子结构重建损失，强制动态 token 保留细粒度结构。总损失为三者的加权和（公式 16–19）。设置：10 个 epoch、15,599 步、batch 48、bf16 混合精度、余弦调度、学习率 1e-4 衰减到 1e-5、warmup 500 步、weight decay 0.05。"
+        },
+        {
+          "en": "Stage 2 (alignment tuning): the frozen LLM is attached and only the Dynamic Query Transformer is updated, aligning structure-aware queries with instruction prompts. Settings with a frozen Llama-3.1-8B (Table 16): 2 epochs, bf16-mixed, gradient accumulation 8, lr 1e-4 down to 5e-6, linear warmup then cosine, 1,000 warmup steps, weight decay 0.05, 213M trainable of 8.3B total.",
+          "zh": "第二阶段（对齐微调）：接入冻结的 LLM，只更新 Dynamic Query Transformer，把结构感知 query 与指令提示对齐。使用冻结 Llama-3.1-8B 的设置（Table 16）：2 个 epoch、bf16 混合精度、梯度累积 8、学习率 1e-4 衰减到 5e-6、线性 warmup 后余弦衰减、1,000 步 warmup、weight decay 0.05，可训练参数 213M，总参数 8.3B。"
+        },
+        {
+          "en": "Structural encoders: Uni-Mol for 3D and MoleculeSTM for the 2D graph, both frozen and used with the settings released by their authors. Backbone screening covered Mistral-8B, Qwen3-8B, Llama2-7B and Llama3.1-8B; Llama-3.1-8B was adopted as the default.",
+          "zh": "结构编码器：3D 用 Uni-Mol，2D 图用 MoleculeSTM，两者均冻结并沿用原作者发布的设置。主干筛选测试了 Mistral-8B、Qwen3-8B、Llama2-7B 和 Llama3.1-8B，最终默认采用 Llama-3.1-8B。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "Each example is a natural-language instruction paired with one molecule, where the molecule occupies a <mol> placeholder in the prompt; the bridge replaces that placeholder with its (k + M) projected graph tokens. A system message sets the assistant role. Paper Figure 8 shows one example per data type, and the comprehensive-conversation type runs for more than ten turns.",
+          "zh": "每个样本是一条自然语言指令配一个分子，分子在提示中以 <mol> 占位符出现；桥接层用它投影出的 (k + M) 个图 token 替换该占位符。system 消息设定助手角色。论文 Figure 8 为每种数据类型给出一个示例，其中 comprehensive conversation 类型的对话超过十轮。"
+        },
+        {
+          "en": "Structural preprocessing (Appendix D.2): for Mol-LLaMA-Instruct the provided 3D coordinates are used directly, for both pretraining and fine-tuning. For other datasets such as Mol-Instructions, eleven conformers are generated with RDKit and geometry-optimized with MMFF (Merck Molecular Force Field), a classical small-molecule force field that assigns bonded and nonbonded terms and minimizes energy to a locally stable 3D geometry. RDKit then builds the 2D molecular graph with atom and bond types, charges, hybridization, aromaticity and stereochemical flags. Molecules that fail RDKit sanitization are filtered out. The entropy path additionally needs the SMILES string, tokenized over the 39-token atom vocabulary of Table 13.",
+          "zh": "结构预处理（附录 D.2）：Mol-LLaMA-Instruct 直接使用其自带的 3D 坐标，预训练与微调都如此。对其他数据集（如 Mol-Instructions），用 RDKit 生成 11 个构象，并用 MMFF（Merck Molecular Force Field）做几何优化——这是一种经典小分子力场，为原子和键分配成键与非成键项，将能量最小化到局部稳定的 3D 构型。随后由 RDKit 构建 2D 分子图，包含原子与键类型、电荷、杂化、芳香性和立体化学标记。无法通过 RDKit sanitization 的分子被过滤。熵路径还需要 SMILES 字符串，并按 Table 13 的 39 个原子 token 词表分词。"
+        },
+        {
+          "en": "In the repository, data paths and formats are driven by YAML: configs/*/data_config*.yaml takes either a local path or a Hugging Face repo id for preprocessed_data, and preprocessing helpers live in scripts/preprocess/ and data_provider/preprocess/. The README does not document the preprocessed file schema field by field.",
+          "zh": "在仓库中，数据路径与格式由 YAML 控制：configs/*/data_config*.yaml 的 preprocessed_data 可填本地路径或 Hugging Face 仓库 id，预处理辅助脚本位于 scripts/preprocess/ 与 data_provider/preprocess/。README 没有逐字段说明预处理后文件的结构。"
+        }
+      ],
+      "code": {
+        "lang": "json",
+        "text": "# An instruction instance in the fine-tuning format (Mol-LLaMA-Instruct style,\n# transcribed from paper Figure 8). <mol> is the placeholder the graph tokens replace.\n{\n  \"system\": \"You are a helpful assistant specializing in chemistry and biology. The instruction that describes a task is given, paired with molecules. Write a response that appropriately completes the request.\",\n  \"user\": \"Can you tell me about the basic structure of the given molecule?\\nMolecule <mol>.\",\n  \"assistant\": \"The given molecule is a complex carbohydrate or polysaccharide derivative ...\"\n}"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The output is whatever the frozen LLM generates from the conditioning sequence, so its form follows the task: a multiple-choice letter on MoleculeQA, a free-text description for molecule captioning, a numeric value for property prediction in the Mol-Instructions format, a SMILES string for retrosynthesis, forward reaction and reagent prediction, and a constrained phrase for zero-shot classification. For BBBP, for example, the prompt requires the model to end with \"Final answer: Penetrant\" or \"Final answer: Non-penetrant\" (Figure 9).",
+          "zh": "输出是冻结 LLM 根据条件序列生成的内容，形式随任务而变：MoleculeQA 是选择题选项；分子描述任务是自由文本；Mol-Instructions 的性质预测是数值；逆合成、正向反应与试剂预测输出 SMILES；零样本分类输出受限短语。例如 BBBP 的提示要求模型以 \"Final answer: Penetrant\" 或 \"Final answer: Non-penetrant\" 结尾（Figure 9）。"
+        },
+        {
+          "en": "How to read the metrics: accuracy (%) for MoleculeQA and for the zero-shot property tasks, where random guessing on MoleculeQA scores about 24%; BLEU-2/BLEU-4, ROUGE-1/2/L and METEOR in [0, 1] for description generation (higher is better); MAE for property regression (lower is better); and for the SMILES-output tasks seven benchmark metrics - exact match, BLEU, Levenshtein distance (lower is better), RDK / MACCS / Morgan fingerprint Tanimoto similarity (FTS), and validity, the fraction of generated strings RDKit can parse.",
+          "zh": "指标解读：MoleculeQA 与零样本性质任务用准确率（%），MoleculeQA 的随机猜测约为 24%；描述生成用 BLEU-2/BLEU-4、ROUGE-1/2/L 与 METEOR，取值在 [0, 1]，越高越好；性质回归用 MAE，越低越好；输出 SMILES 的任务用基准定义的 7 个指标——精确匹配、BLEU、Levenshtein 距离（越低越好）、RDK / MACCS / Morgan 指纹 Tanimoto 相似度（FTS），以及 validity，即 RDKit 能解析的生成串比例。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Training uses Mol-LLaMA-Instruct for both bridge stages; the NAP is pretrained separately on PubChem SMILES. Evaluation covers molecular QA (MoleculeQA), the molecule-oriented part of Mol-Instructions, and ten zero-shot property prediction tasks from TDC and MoleculeNet. Official protocols and splits are used throughout; where a baseline trails by more than 10%, its number is cited from the benchmark source, and competitive baselines were re-run by the authors under a unified protocol.",
+          "zh": "训练在两个桥接阶段都使用 Mol-LLaMA-Instruct；NAP 另在 PubChem 的 SMILES 上预训练。评测覆盖分子问答（MoleculeQA）、Mol-Instructions 的分子导向部分，以及来自 TDC 与 MoleculeNet 的 10 个零样本性质预测任务。全程采用官方协议与划分；对落后超过 10% 的基线直接引用基准来源的数值，对差距在此范围内的有竞争力基线，作者在统一协议下重跑。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          },
+          {
+            "en": "Size",
+            "zh": "规模"
+          },
+          {
+            "en": "Notes",
+            "zh": "说明"
+          }
+        ],
+        "rows": [
+          [
+            "Mol-LLaMA-Instruct",
+            {
+              "en": "Instruction tuning (bridge pretraining + alignment tuning)",
+              "zh": "指令数据（桥接层预训练 + 对齐微调）"
+            },
+            "284,743 instances",
+            {
+              "en": "Four categories: detailed structural descriptions 77,239; structure-to-chemical features 73,712; structure-to-biological features 73,645; comprehensive conversations 60,147 (Table 15). 3D coordinates provided with the dataset.",
+              "zh": "四类：详细结构描述 77,239；结构到化学性质 73,712；结构到生物性质 73,645；综合对话 60,147（Table 15）。数据集自带 3D 坐标。"
+            }
+          ],
+          [
+            "MoleculeQA",
+            {
+              "en": "Benchmark (fine-tuned and 10-shot)",
+              "zh": "基准测试（微调与 10-shot）"
+            },
+            "61,574 QA pairs; overall split 49,993 / 5,795 / 5,786",
+            {
+              "en": "Multiple choice, one correct option and three distractors from authoritative molecule descriptions; four aspects - structure 32,176/3,314/3,113, source 11,062/1,225/1,343, property 4,838/698/731, application 1,917/558/599. Bemis-Murcko scaffold split at molecule level (Table 17).",
+              "zh": "选择题，一个正确选项与三个来自权威分子描述的干扰项；四个方面——structure 32,176/3,314/3,113，source 11,062/1,225/1,343，property 4,838/698/731，application 1,917/558/599。按 Bemis-Murcko 骨架在分子层面划分（Table 17）。"
+            }
+          ],
+          [
+            "Mol-Instructions",
+            {
+              "en": "Benchmark (fine-tuned on official splits)",
+              "zh": "基准测试（在官方划分上微调）"
+            },
+            "over 2 million instructions in the corpus",
+            {
+              "en": "Six molecule-oriented tasks plus one open-question task are used: description generation, property prediction, retrosynthesis, forward reaction prediction, reagent prediction and description-guided molecule design (the last reported in Appendix D.6).",
+              "zh": "使用 6 个分子导向任务加 1 个开放问答任务：描述生成、性质预测、逆合成、正向反应预测、试剂预测，以及描述引导的分子设计（最后一项见附录 D.6）。"
+            }
+          ],
+          [
+            "TDC + MoleculeNet",
+            {
+              "en": "Zero-shot benchmark",
+              "zh": "零样本基准"
+            },
+            "10 ADME-focused tasks",
+            {
+              "en": "PAMPA, BBBP, BACE, ClinTox, DILI, hERG, HIA, HIV, Ames, Pgp; official splits, accuracy averaged over 13 shared prompts per task.",
+              "zh": "PAMPA、BBBP、BACE、ClinTox、DILI、hERG、HIA、HIV、Ames、Pgp；使用官方划分，每个任务在 13 个共享提示上取准确率平均。"
+            }
+          ],
+          [
+            "PubChem",
+            {
+              "en": "Pretraining corpus for the Next-Atom Predictor",
+              "zh": "Next-Atom Predictor 的预训练语料"
+            },
+            "1 epoch, 4,929 steps (molecule count not stated)",
+            {
+              "en": "Canonical SMILES used to train the 0.538M-parameter NAP that produces the entropy signal. The README lists the stage-1 corpus released on Hugging Face as about 12 GB from PubChem.",
+              "zh": "用规范 SMILES 训练产生熵信号的 0.538M 参数 NAP。README 把 Hugging Face 上发布的第一阶段语料标为约 12 GB、来自 PubChem。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Baselines span general LLMs (GPT-4o, GPT-5, Llama2-7B, Llama3.1-8B, Galactica, BLOOM, Pythia, Vicuna, Alpaca, Baize, Qwen3-8B) and molecular LLMs (Mol-Instructions-Llama2/Llama3.1, Mol-LLaMA-2 and -3.1, 3D-MoLM, LLaMo, BioMedGPT-LM, MolReasoner, HIGHT, Text+Chem T5). EDT-Former is 8.3B parameters in total with 213M trainable.",
+          "zh": "基线涵盖通用 LLM（GPT-4o、GPT-5、Llama2-7B、Llama3.1-8B、Galactica、BLOOM、Pythia、Vicuna、Alpaca、Baize、Qwen3-8B）与分子 LLM（Mol-Instructions-Llama2/Llama3.1、Mol-LLaMA-2 与 -3.1、3D-MoLM、LLaMo、BioMedGPT-LM、MolReasoner、HIGHT、Text+Chem T5）。EDT-Former 总参数 8.3B，其中可训练 213M。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Task",
+            "zh": "任务"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "EDT-Former",
+            "zh": "EDT-Former"
+          },
+          {
+            "en": "Best baseline in the table",
+            "zh": "表中最佳基线"
+          },
+          {
+            "en": "Source",
+            "zh": "出处"
+          }
+        ],
+        "rows": [
+          [
+            "MoleculeQA total",
+            {
+              "en": "Accuracy % (SFT)",
+              "zh": "准确率 %（SFT）"
+            },
+            "68.34",
+            {
+              "en": "Mol-Llama3.1 (8.2B) 66.21",
+              "zh": "Mol-Llama3.1（8.2B）66.21"
+            },
+            "Table 3"
+          ],
+          [
+            "MoleculeQA structure",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "74.55",
+            {
+              "en": "3D-MoLM 73.17",
+              "zh": "3D-MoLM 73.17"
+            },
+            "Table 3"
+          ],
+          [
+            "MoleculeQA property",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "50.71",
+            {
+              "en": "Mol-Llama3.1 45.70",
+              "zh": "Mol-Llama3.1 45.70"
+            },
+            "Table 3"
+          ],
+          [
+            "MoleculeQA total (10-shot)",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "58.78",
+            {
+              "en": "GPT-5 (10-shot) 56.12",
+              "zh": "GPT-5（10-shot）56.12"
+            },
+            "Table 3"
+          ],
+          [
+            "PAMPA (zero-shot)",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "82.34",
+            {
+              "en": "Mol-LLaMA-2 74.23",
+              "zh": "Mol-LLaMA-2 74.23"
+            },
+            "Table 2"
+          ],
+          [
+            "BBBP (zero-shot)",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "72.48",
+            {
+              "en": "GPT-4o 63.52",
+              "zh": "GPT-4o 63.52"
+            },
+            "Table 2"
+          ],
+          [
+            "ClinTox (zero-shot)",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "56.55",
+            {
+              "en": "Mol-LLaMA-2 27.96",
+              "zh": "Mol-LLaMA-2 27.96"
+            },
+            "Table 2"
+          ],
+          [
+            "HIV (zero-shot)",
+            {
+              "en": "Accuracy %",
+              "zh": "准确率 %"
+            },
+            "46.56",
+            {
+              "en": "3D-MoLM 26.16",
+              "zh": "3D-MoLM 26.16"
+            },
+            "Table 2"
+          ],
+          [
+            "Molecule description",
+            {
+              "en": "ROUGE-L / BLEU-4",
+              "zh": "ROUGE-L / BLEU-4"
+            },
+            "0.717 / 0.402",
+            {
+              "en": "Mol-LLaMA3.1-8.2B 0.709 / 0.398",
+              "zh": "Mol-LLaMA3.1-8.2B 0.709 / 0.398"
+            },
+            "Table 4"
+          ],
+          [
+            "Mol-Instructions property",
+            {
+              "en": "MAE ↓",
+              "zh": "MAE ↓"
+            },
+            "0.0062",
+            {
+              "en": "Mol-LLaMA3.1-8.2B 0.0079",
+              "zh": "Mol-LLaMA3.1-8.2B 0.0079"
+            },
+            "Table 4"
+          ],
+          [
+            "Retrosynthesis",
+            {
+              "en": "Exact match / BLEU / Morgan FTS",
+              "zh": "精确匹配 / BLEU / Morgan FTS"
+            },
+            "0.387 / 0.930 / 0.670",
+            {
+              "en": "Mol-LLama-3.1 0.340 / 0.877 / 0.601",
+              "zh": "Mol-LLama-3.1 0.340 / 0.877 / 0.601"
+            },
+            "Table 5"
+          ],
+          [
+            "Forward reaction prediction",
+            {
+              "en": "Exact match / BLEU / RDK FTS",
+              "zh": "精确匹配 / BLEU / RDK FTS"
+            },
+            "0.471 / 0.964 / 0.776",
+            {
+              "en": "Mol-Ins.-Llama3.1 0.503 / 0.883 / 0.756",
+              "zh": "Mol-Ins.-Llama3.1 0.503 / 0.883 / 0.756"
+            },
+            "Table 6"
+          ],
+          [
+            "Reagent prediction",
+            {
+              "en": "Exact match / Morgan FTS",
+              "zh": "精确匹配 / Morgan FTS"
+            },
+            "0.145 / 0.431",
+            {
+              "en": "Mol-LLama 0.132 / 0.361",
+              "zh": "Mol-LLama 0.132 / 0.361"
+            },
+            "Table 7"
+          ],
+          [
+            {
+              "en": "Training cost, frozen vs LoRA",
+              "zh": "训练成本：冻结 vs LoRA"
+            },
+            {
+              "en": "Memory / time per step",
+              "zh": "显存 / 每步耗时"
+            },
+            "37 GB / 0.26 s",
+            {
+              "en": "LoRA 77 GB / 0.93 s; full tuning >200 GB (infeasible here)",
+              "zh": "LoRA 77 GB / 0.93 s；全量微调 >200 GB（在此条件下不可行）"
+            },
+            "Table 10"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Not best everywhere: on forward reaction prediction, Mol-Instructions-Llama3.1 has a higher exact match (0.503 versus 0.471) and a much lower Levenshtein distance (13.410 versus 18.130); on retrosynthesis and reagent prediction EDT-Former has the worst or near-worst Levenshtein among the strong models (34.202 and 46.950) despite the best exact match and fingerprint similarities. Description generation BLEU-2 (0.424) is below Mol-LLaMA3.1 (0.445).",
+          "zh": "并非全面最优：正向反应预测上 Mol-Instructions-Llama3.1 的精确匹配更高（0.503 对 0.471），Levenshtein 距离也低得多（13.410 对 18.130）；逆合成与试剂预测上，尽管 EDT-Former 的精确匹配与指纹相似度最佳，其 Levenshtein 在强模型中却最差或接近最差（34.202 与 46.950）。描述生成的 BLEU-2（0.424）低于 Mol-LLaMA3.1（0.445）。"
+        },
+        {
+          "en": "Component ablation on the four MoleculeQA tasks (Figure 5): removing multimodal fusion (replacing the Dynamic Query Transformer with plain Transformer blocks) costs 26.3% on average; replacing dynamic tokens with a fixed-length projection costs 10.7%; replacing entropy segmentation with uniform 3-token SMILES patches costs 11.5%.",
+          "zh": "MoleculeQA 四个任务上的组件消融（Figure 5）：去掉多模态融合（把 Dynamic Query Transformer 换成普通 Transformer 块）平均下降 26.3%；把动态 token 换成固定长度投影下降 10.7%；把熵切分换成均匀的 3-token SMILES 片段下降 11.5%。"
+        },
+        {
+          "en": "Patching strategies on BBBP/PAMPA (Table 8), with matched splits, prompts and query budgets: entropy-guided patching 75.06 / 84.52 (baseline, 0% drop); BRICS fragments 73.59 / 71.90 (-3.96%); random patches shuffled from BRICS 68.90 / 66.67 (-8.81%); no patching 39.67 / 78.62 (-21.60%).",
+          "zh": "BBBP/PAMPA 上的切分策略对比（Table 8，划分、提示与 query 预算一致）：熵引导切分 75.06 / 84.52（基准，下降 0%）；BRICS 片段 73.59 / 71.90（-3.96%）；从 BRICS 结果随机打乱得到的片段 68.90 / 66.67（-8.81%）；不切分 39.67 / 78.62（-21.60%）。"
+        },
+        {
+          "en": "Backbone sensitivity on MoleculeQA (Table 9): Mistral-8B 28.00 -> 55.63 (+98.71%), Qwen3-8B 27.18 -> 54.79 (+101.58%), Llama2-7B 38.37 -> 65.89 (+71.72%), Llama3.1-8B 49.31 -> 68.34 (+38.59%). Gains are largest for the weaker backbones.",
+          "zh": "MoleculeQA 上的主干敏感性（Table 9）：Mistral-8B 从 28.00 到 55.63（+98.71%），Qwen3-8B 从 27.18 到 54.79（+101.58%），Llama2-7B 从 38.37 到 65.89（+71.72%），Llama3.1-8B 从 49.31 到 68.34（+38.59%）。较弱的主干收益最大。"
+        },
+        {
+          "en": "Modality ablation on MoleculeQA (Table 11): text/graph/3D 68.34 total; text/graph 65.11 (-4.73%); text/3D 60.48 (-11.50%); text only 58.77 (-14.00%). Removing the 2D graph hurts much more than removing 3D, so geometry is complementary rather than essential.",
+          "zh": "MoleculeQA 上的模态消融（Table 11）：text/graph/3D 总分 68.34；text/graph 65.11（-4.73%）；text/3D 60.48（-11.50%）；仅 text 58.77（-14.00%）。去掉 2D 图的损失远大于去掉 3D，说明几何信息是补充性的，而非必需。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab, which shows the request format for this model; fill it in and use \"Export request JSON\" to save the request. The outputs in the preview are illustrative placeholders, not real generations - this site does not run inference for EDT-Former.",
+          "zh": "在本平台：打开模型页面并切换到 Demo 标签页，可以看到该模型的请求格式；填写后用 \"Export request JSON\" 导出请求。预览中的结果只是示意占位，并非真实生成——本站不为 EDT-Former 运行推理。"
+        },
+        {
+          "en": "Locally (commands verbatim from the README): create the conda environment, then install torch-geometric, flash-attn and torch-scatter with --no-deps --no-build-isolation (the README warns torch-scatter takes a long time to build), and install Uni-Core from source for the Uni-Mol encoder. Copy env.sh to local.env.sh, set HF_HOME, BASE_DIR, DATA_DIR, DATA_CACHE_DIR and CHECKPOINT_DIR, and source it. Training runs under DeepSpeed through runner/pretrain.py (stage 1), runner/finetuning.py (stage 2) and runner/qa_finetuning.py (downstream QA), each taking model, training and data config YAMLs; helper scripts are in scripts/training/ and scripts/qa/.",
+          "zh": "本地运行（命令照抄 README）：创建 conda 环境，再用 --no-deps --no-build-isolation 安装 torch-geometric、flash-attn 与 torch-scatter（README 提示 torch-scatter 编译耗时很长）；若用 Uni-Mol 编码器还需从源码安装 Uni-Core。把 env.sh 复制为 local.env.sh，设置 HF_HOME、BASE_DIR、DATA_DIR、DATA_CACHE_DIR 与 CHECKPOINT_DIR 后 source。训练通过 DeepSpeed 运行 runner/pretrain.py（第一阶段）、runner/finetuning.py（第二阶段）与 runner/qa_finetuning.py（下游问答），每个入口需 model、training、data 三个配置 YAML；辅助脚本在 scripts/training/ 与 scripts/qa/ 下。"
+        },
+        {
+          "en": "Released artefacts on Hugging Face, fetched with huggingface_hub.snapshot_download: zihaojing/EDT-Former-encoder, the stage-1 encoder checkpoint (about 699 MB, expected at checkpoints/edt_former_s1_large/final_model); zihaojing/EDT-Former-model, the stage-2 full model of encoder plus Llama-3.1-8B-Instruct (about 16 GB, 8.3B parameters); and the corpora zihaojing/EDT-Former-pretrain-data (about 12 GB, PubChem) and zihaojing/EDT-Former-sft-data (about 12 GB, Mol-LLaMA-Instruct). The paper's reproducibility statement says the work is MIT-licensed and releases code, fixed-seed baseline runners, processed data with rebuild scripts, checkpoints, a Dockerfile and a single-entry script reproducing all main tables and figures; the README only says \"See LICENSE\".",
+          "zh": "Hugging Face 上发布的内容，可用 huggingface_hub.snapshot_download 获取：zihaojing/EDT-Former-encoder 为第一阶段编码器权重（约 699 MB，放在 checkpoints/edt_former_s1_large/final_model）；zihaojing/EDT-Former-model 为第二阶段完整模型，即编码器加 Llama-3.1-8B-Instruct（约 16 GB，8.3B 参数）；语料为 zihaojing/EDT-Former-pretrain-data（约 12 GB，PubChem）与 zihaojing/EDT-Former-sft-data（约 12 GB，Mol-LLaMA-Instruct）。论文的可复现性声明称本工作采用 MIT 许可，并发布代码、固定种子的基线运行脚本、处理好的数据与重建脚本、模型权重、Dockerfile，以及可复现全部主表与图的单入口脚本；README 对许可只写了 \"See LICENSE\"。"
+        },
+        {
+          "en": "Hardware: with a frozen Llama-3.1-8B the paper reports about 37 GB of GPU memory and 0.26 s per training step, against 77 GB and 0.93 s for LoRA, so a single 40 GB card is enough for the frozen setting (inferred from Table 10, which does not name a card). Full backbone tuning needed over 200 GB and was not run.",
+          "zh": "硬件：冻结 Llama-3.1-8B 时论文报告约 37 GB 显存、每训练步 0.26 秒，而 LoRA 为 77 GB、0.93 秒，因此冻结配置下单张 40 GB 显卡即可（由 Table 10 推断，表中未指明具体显卡型号）。全量微调需要超过 200 GB，未实际运行。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# 1) environment\nconda env create -f environment.yml\nconda activate edtformer\npip install --no-deps --no-build-isolation torch-geometric\npip install --no-deps --no-build-isolation flash-attn\npip install --no-deps --no-build-isolation torch-scatter\n# The torch-scatter installation will take a long time, please kindly wait for it.\n\n# to use Uni-Mol as an encoder\ngit clone https://github.com/dptech-corp/Uni-Core.git\npip install --no-deps --no-build-isolation ./Uni-Core/\n\n# 2) environment variables\ncp env.sh local.env.sh\n# Edit local.env.sh: set HF_HOME, BASE_DIR, DATA_DIR, DATA_CACHE_DIR, CHECKPOINT_DIR\nsource local.env.sh\n\n# 3) stage 1: pretrain the bridge\ndeepspeed --include localhost:0 \\\n    runner/pretrain.py -- \\\n    --model_config_path    configs/stage1/model_config.yaml \\\n    --training_config_path configs/stage1/training_config.yaml \\\n    --data_config_path     configs/stage1/data_config_preprocessed.yaml\n# or: bash scripts/training/pretraining.sh\n\n# 4) stage 2: instruction tuning (set model_name_or_path in model_config.yaml)\ndeepspeed --include localhost:0 \\\n    runner/finetuning.py \\\n    --model_config_path    configs/stage2/model_config.yaml \\\n    --training_config_path configs/stage2/training_config.yaml \\\n    --data_config_path     configs/stage2/data_config_preprocessed.yaml\n# or: bash scripts/training/finetuning.sh\n\n# 5) downstream, e.g. MoleculeQA (further helpers in scripts/qa/)\ndeepspeed --include localhost:0,1 \\\n    runner/qa_finetuning.py \\\n    --model_config_path    configs/qa/mol_qa/model_config.yaml \\\n    --training_config_path configs/qa/mol_qa/training_config.yaml \\\n    --data_config_path     configs/qa/mol_qa/data_config_preprocessed.yaml \\\n    --deepspeed_stage 2"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "From the paper (Appendix F.1): as a generalist molecular LLM it does not consistently match specialized classifiers trained and tuned per dataset, a pattern the authors say is common in the Mol-LLM literature. Compare the zero-shot accuracies in Table 2 with what a dedicated property-prediction model reaches on the same endpoints.",
+          "zh": "论文自述（附录 F.1）：作为通用型分子 LLM，它并不能稳定达到按单一数据集训练调优的专用分类器水平，作者称这在 Mol-LLM 文献中是常见现象。可将 Table 2 的零样本准确率与同一端点上专用性质预测模型的结果对比。"
+        },
+        {
+          "en": "The system answers end-to-end with no external tools, which the authors say raises the chance of occasional hallucinations and arithmetic or chemistry slips. Future work mentions adding RDKit calculators, literature retrieval and unit/constraint checks with self-verification.",
+          "zh": "系统端到端作答、不调用外部工具，作者指出这会增加偶发幻觉以及算术或化学错误的概率。未来工作提到接入 RDKit 计算、文献检索与单位/约束检查，并配合自我校验。"
+        },
+        {
+          "en": "Entropy patches are not chemical fragments. The authors state the goal is to find information-dense regions, not to recover BRICS- or RECAP-style fragments; agreement with those schemes is only around 0.4-0.5 NMI. Patch boundaries also depend on the NMS window Delta and prominence gamma, whose values the paper does not give.",
+          "zh": "熵片段不是化学片段。作者说明其目标是找出信息密集区域，而非还原 BRICS 或 RECAP 式片段；与这些方案的一致度仅约 0.4–0.5 NMI。片段边界还取决于 NMS 窗口 Delta 与显著性阈值 gamma，论文未给出具体取值。"
+        },
+        {
+          "en": "Caps in the implementation: at most 64 dynamic queries and 594 input tokens in the bridge, and a 512-token context for the NAP, so very large molecules are still bounded by a budget even though the token count is dynamic.",
+          "zh": "实现中的上限：桥接层最多 64 个动态 query、594 个输入 token，NAP 的上下文为 512 token，因此即便 token 数可变，超大分子仍受预算限制。"
+        },
+        {
+          "en": "Two things to watch in the sources. The paper says the Dynamic Query Transformer is pretrained on Mol-LLaMA-Instruct, while the README describes the stage-1 release as an encoder pretraining corpus from PubChem; the NAP is the component trained on PubChem. The paper also reports a dataset-imbalance discussion for the zero-shot property tasks (Appendix D.11, not read), which matters because some of those accuracies, for example ClinTox at 56.55, sit on heavily imbalanced endpoints.",
+          "zh": "两处来源需留意。论文称 Dynamic Query Transformer 在 Mol-LLaMA-Instruct 上预训练，而 README 把第一阶段发布的语料描述为来自 PubChem 的编码器预训练语料；在 PubChem 上训练的组件是 NAP。论文还对零样本性质任务的数据不平衡做了讨论（附录 D.11，未读取），这一点很重要，因为其中部分准确率（如 ClinTox 的 56.55）对应的端点类别严重不平衡。"
+        },
+        {
+          "en": "Practical: the environment needs flash-attn and torch-scatter built without dependency resolution, plus Uni-Core from source for the Uni-Mol encoder, and training is driven by DeepSpeed with three YAML configs per run. The 3D path for datasets other than Mol-LLaMA-Instruct generates and MMFF-optimizes eleven conformers per molecule, and the released stage-2 model is about 16 GB.",
+          "zh": "实际使用：环境需在不解析依赖的情况下编译 flash-attn 与 torch-scatter，若用 Uni-Mol 编码器还要从源码安装 Uni-Core；训练由 DeepSpeed 驱动，每次运行需三个 YAML 配置。除 Mol-LLaMA-Instruct 外，其他数据集的 3D 路径需为每个分子生成并用 MMFF 优化 11 个构象；发布的第二阶段模型约 16 GB。"
+        },
+        {
+          "en": "The reproducibility statement still points at the anonymous review link https://anonymous.4open.science/r/EDT-Former-844D rather than a permanent repository; this catalog lists the model under zihao-jing/EDT-Former.",
+          "zh": "可复现性声明仍指向匿名审稿链接 https://anonymous.4open.science/r/EDT-Former-844D，而非永久仓库；本目录把该模型列在 zihao-jing/EDT-Former 下。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "Mol-LLaMA-Instruct",
+      "description": {
+        "en": "Multimodal molecular instruction data in four categories: detailed structural descriptions, structure-to-chemical features, structure-to-biological features, and multi-turn comprehensive conversations; ships with 3D coordinates.",
+        "zh": "四类多模态分子指令数据：详细结构描述、结构到化学性质、结构到生物性质，以及多轮综合对话；自带 3D 坐标。"
+      },
+      "size": "284,743 instances (77,239 / 73,712 / 73,645 / 60,147)",
+      "url": "https://huggingface.co/datasets/zihaojing/EDT-Former-sft-data",
+      "role": {
+        "en": "Training: bridge pretraining and alignment tuning",
+        "zh": "训练：桥接层预训练与对齐微调"
+      }
+    },
+    {
+      "name": "PubChem (canonical SMILES)",
+      "description": {
+        "en": "SMILES corpus for pretraining the 0.538M-parameter Next-Atom Predictor that produces the entropy signal.",
+        "zh": "用于预训练产生熵信号的 0.538M 参数 Next-Atom Predictor 的 SMILES 语料。"
+      },
+      "size": "1 epoch, 4,929 steps; the released corpus is about 12 GB",
+      "url": "https://huggingface.co/datasets/zihaojing/EDT-Former-pretrain-data",
+      "role": {
+        "en": "Pretraining the entropy predictor",
+        "zh": "预训练熵预测器"
+      }
+    },
+    {
+      "name": "MoleculeQA",
+      "description": {
+        "en": "Multiple-choice benchmark for molecular factuality over structure, source, property and application.",
+        "zh": "面向分子事实性的选择题基准，覆盖 structure、source、property、application 四个方面。"
+      },
+      "size": "61,574 QA pairs; 49,993 / 5,795 / 5,786 overall split",
+      "role": {
+        "en": "Benchmark; Bemis-Murcko scaffold split, fine-tuned and 10-shot",
+        "zh": "基准测试；Bemis-Murcko 骨架划分，分别做微调与 10-shot"
+      }
+    },
+    {
+      "name": "Mol-Instructions",
+      "description": {
+        "en": "Biomolecular instruction corpus; six molecule-oriented tasks plus one open-question task are used (description generation, property prediction, retrosynthesis, forward reaction, reagent prediction, description-guided design).",
+        "zh": "生物分子指令语料；使用其中 6 个分子导向任务加 1 个开放问答任务（描述生成、性质预测、逆合成、正向反应、试剂预测、描述引导设计）。"
+      },
+      "size": "over 2 million instructions in the corpus",
+      "role": {
+        "en": "Benchmark; fine-tuned on official splits",
+        "zh": "基准测试；在官方划分上微调"
+      }
+    },
+    {
+      "name": "TDC and MoleculeNet (10 ADME tasks)",
+      "description": {
+        "en": "PAMPA, BBBP, BACE, ClinTox, DILI, hERG, HIA, HIV, Ames and Pgp.",
+        "zh": "PAMPA、BBBP、BACE、ClinTox、DILI、hERG、HIA、HIV、Ames、Pgp。"
+      },
+      "size": "10 tasks",
+      "url": "https://tdcommons.ai/",
+      "role": {
+        "en": "Zero-shot benchmark; accuracy averaged over 13 prompts per task",
+        "zh": "零样本基准；每任务在 13 个提示上取准确率平均"
+      }
+    }
+  ],
+  "sources": [
+    "PDF pp.1-11, 22-30, 42, 44 (arXiv:2602.02742v3 / ICLR 2026: abstract, Sections 1-5, Tables 1-11, ethics and reproducibility statements, Appendix C.1-C.3 implementation and Tables 12-16, Appendix D.1-D.3 benchmarks/data processing/evaluation and Tables 17-18, Appendix D.9 entropy rationale, Appendix F.1-F.2 limitations and future work)",
+    "README at https://raw.githubusercontent.com/zihao-jing/EDT-Former/main/README.md (environment setup, Hugging Face artefacts table, data configs, stage 1/2 and downstream commands, citation)",
+    "Not read: Appendix A proofs, Appendix B related work, Appendix D.4-D.8 and D.10-D.11, Appendix E additional ablations, figure images, repository source files"
+  ]
+}

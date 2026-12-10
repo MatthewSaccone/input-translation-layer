@@ -1156,9 +1156,121 @@ Add `core/local_resources.py`, fixed GET `/resources/inventory`, and backend opt
 - **MAC-AMP (`macamp-ready2use-main`) handling:** Maps validated requests into a `MacAmpTask` and canonical prompt, requires reference CSV input for non-`E. coli` targets, checks checkpoint file size in `preflight()` to catch unpulled Git LFS pointers (< 340,569,639 bytes), refuses preview/synthetic results, and labels outputs as in-silico predictions.
 - **Remaining runtime / research-maintainer blockers:** Full MAC-AMP checkpoint weights (`git lfs pull`), WSL2 Linux execution environment with `MAC_AMP_DEVICE=cuda` and non-preview service mode, research-maintainer confirmation of scientific metrics/thresholds/caps, and live GPU execution runs on the target machine.
 
+Historical supplemental entries from the separate Section 58 file (superseded startup descriptions; preserved as historical records, not verified current behavior):
+
+- **Opt-in HTTP & CLI entrypoints (`core/native_api.py`, `core/review_api.py`, `run_review_api.py`):** Exposes `/native/preview`, `/native/run`, `/native/runs`, `/native/runs/{run_id}`, `/native/runs/{run_id}/poll`, `/native/runs/{run_id}/collect`, and `/native/runs/{run_id}/cancel` behind `X-Review-Mode: native` and `--native` while preserving existing mock/preview endpoints, loopback checks, and `execution_ready: false` guarantees.
+- **PowerShell launcher (`start.ps1`):** Adds optional `-Native` and `-NativeRunsDir` switches forwarded to `launch_local.py` while keeping default runs non-native unless explicitly requested.
 
 ## 59. Restore split Agent Builder workspace - 2026-12-03
 
 - Restore the conversation and always-visible Output preview panels side by side using the existing HU LAB workspace theme. Keep the composer in the conversation panel, with independent scrolling, the original Preview, Request JSON and Adapter controls, status and empty state on the right, and a stacked layout on narrow screens.
 - Move the existing technical inspector markup out of Advanced options rather than introducing another inspector. Retain its existing DOM IDs and page.js renderer, review-mode behavior, conversation management, saved observations and explicit mock-job approval. No new backend endpoints, runtime connections, scientific execution functionality or database changes.
 - Update the frontend layout regression assertions. The supplied Section 55 frontend plus the preceding reference-layout CSS patch passed all 108 frontend tests with these changes; the incremental patch was checked and round-tripped. Live browser navigation was blocked in the sandbox, so Windows visual verification and the installer execution itself remain outstanding. The preceding reference-layout styling remains in place.
+
+
+## 60. React workbench local review migration — 2026-12-09
+
+- Import the exact research-team React UI snapshot into `workbench/`, keeping original visual assets, English/Chinese translations and themes. Preserve legacy `frontend/`, Python adapters, API, tests and existing database.
+- Add independent `launch_workbench.py` / `start_workbench.ps1` and a loopback-only local preview session. No real auth, provider proxy or native relay. The Settings page reports only aggregate review database counts through a new read-only service. Existing legacy conversations and scientific runtimes are not migrated or invoked.
+- No credentials, environment files, private server configs, native packages, node_modules, database copies or deployment infrastructure are imported. The existing native implementation is untouched.
+- Sandbox verification: 4 new read-only API tests and 6 new preview route tests passed; 2 upstream icon tests and 4 UI translation tests passed. The unchanged legacy frontend passed 106/108 tests (two existing failures); full React build/browser and Windows startup require local verification because npm registry access was unavailable.
+
+
+## 61. Local React verification — 2026-12-09
+
+- User reported the React application working after a successful Windows production build and prerequisite check. Individual page checks were not independently repeated.
+
+
+## 62. React workbench read-only conversation history — 2026-12-09
+
+- Integrate bounded, explicit read-only legacy conversation list/detail endpoints and English/Chinese Settings history viewer; preserve original database and prevent replay or execution. Include the Agent Chat history shortcut.
+
+
+## 63. Primary React workbench startup and text-chat archive — 2026-12-09
+
+- Make the React workbench the primary Windows startup via `start.ps1`; retain the existing workbench launcher for compatibility. Update `check_demo.ps1` to call a new read-only React HTTP checker with nine checks (four in frontend-only mode); support concurrent checks, and verify service identity before launch succeeds. macOS/Linux use `launch_workbench.py` and `check_workbench.py`.
+- Add explicit plain-text direct-chat backups in Settings, using a separate ignored SQLite database `data/workbench-chat-archive.sqlite3`. Immutable digest-based snapshots, bounded text, no tools, attachments, active agent state or automatic replay. Protect new archive API with fixed routes, local origin restrictions and a fresh per-launch server-to-server token; inherited provider keys are excluded. Original review database and legacy frontend remain unchanged.
+- Preserve original frontend visual assets, theme and locale providers, existing native source, and prior tests. This update does not provide active chat migration, real authentication, provider integration, native model execution or full functional parity; legacy deletion remains deferred.
+- Sandbox verification: 57 selected Python tests, 13 Node archive/proxy/artwork tests and 4 UI translation tests passed; three JSX files parsed. A real loopback fixture using the local API and proxy passed 9/9 and 4/4 readiness checks without creating an archive. Full Vite build, theme suite and Windows/browser verification remain outstanding.
+
+### Windows React import compatibility fix
+
+- Resolved ambiguous module imports between ChatArchive.jsx and chatArchive.js.
+- Added explicit file extensions to both imports.
+- Preserved conversation archive functionality and cross-platform compatibility.
+
+
+## 64. Authenticated local workbench and active application-help conversations — 2026-12-10
+
+- Add an optional single-operator local account server and dedicated static React build on loopback port 4174. Preserve the existing port-4173 preview, existing databases, and native code.
+- Use salted scrypt password hashes, hashed revocable 12-hour session tokens, same-origin write checks and persistent login throttling. Credentials and account data are stored outside the repository. No email verification, cloud accounts, password recovery or multi-user isolation is provided.
+- Use server-owned active text conversations in the existing Agent Chat for deterministic bilingual application help, with bounded input, request IDs, revision conflict checks and explicit deletion. No tool state, attachments, provider replies or execution is accepted.
+- Add persistent resource preferences and directory-presence inventory; compatibility and execution remain unverified. Add an explicit OpenAI metadata connectivity diagnostic without sending chat prompts or enabling the agent runtime.
+- Sandbox verification: eight Python tests passed and five JS/JSX files parsed. Full React build and browser tests require local verification. The failed earlier conversation patch is not required; ChatArchive.jsx remains untouched.
+
+
+## 65. Account workbench default startup and bounded live application help — 2026-12-10
+
+- Make the authenticated port-4174 workbench the default start.ps1 target. Preserve explicit -Preview fallback on port 4173, and retain legacy files because parity is incomplete.
+- Add account-mode prerequisite checks and nine anonymous readiness/access-control checks with optional parallel HTTP requests.
+- Add opt-in -LiveHelp for five fixed application-help topics using gpt-4o-mini; ordinary messages remain deterministic. Only predefined facts and the chosen language are sent, not arbitrary user text, previous messages, resource data or tools. Store replies in existing active conversation records, label provider failures, and revalidate sessions before persistence. No scientific execution or general research chat is enabled.
+- Preserve local accounts, data, visual layout, resource preferences, archives, and native code. Multi-user isolation, unrestricted provider chat, scientific execution, full resource management and legacy retirement remain incomplete.
+- Sandbox verification: 15 selected Python tests passed (provider stub); two modified JSX files parsed. Windows/macOS, actual OpenAI generation and full React build require local verification.
+
+
+## 66. Retire unrelated application-help chat — 2026-12-10
+
+- Remove deterministic application-help replies, fixed-topic OpenAI help, and the -LiveHelp startup option.
+- Preserve historical account chats, accounts, preferences, native files and existing preview fallback. No data migration or deletion.
+- Show an explicit unavailable state in authenticated research chat until an independently verified execution integration exists; reject new turns without provider calls or fabricated replies.
+- Preserve React layout, English/Chinese and light/dark themes. Retain the separate Settings credential metadata diagnostic.
+- Replace obsolete application-help tests with disabled-turn and historical record preservation checks. Full React build and Windows startup require local verification.
+
+
+### Retired application-help source cleanup — 2026-12-10
+
+- Removed the inert `owner_live_help.py` placeholder after checking its exact contents and application-source references.
+- Retained the legacy interface and launchers pending functional parity. No account data, research source, or stored results were changed.
+
+## 67. Current-source cleanup and localization repair — 2026-12-10
+
+- Recovered two corrupted React files from a reversible Windows code-page conversion, preserving explicit archive import extensions and restoring Chinese labels.
+- Extracted pure theme preference logic so theme tests do not launch a Vite server; added encoding and import regression tests.
+- Updated primary account-mode and explicit preview-mode startup documentation and local artifact ignore patterns.
+- Consolidated the separate Section 58 history into this changelog without dropping its unique entries.
+- Retained the legacy fallback, account data, review data, research implementations and all original UI assets. No research execution or new chat functionality was added.
+- Full local browser and production build verification remain required; targeted checks are not native execution verification.
+
+
+## 68. Research draft agent selection and starter questions — 2026-12-10
+
+- Restore the existing agent picker in account-mode empty research drafts. Store only the selected agent ID and display name in a separate SQLite metadata table; reopening and changing a draft retain its identity. Historical conversations remain unchanged.
+- Restore bilingual starter questions for missing inputs, validation and available results. Selecting a suggestion fills the composer locally, without submitting a turn. Unsent draft text is not stored by the server.
+- Keep execution and provider calls disabled in this account-mode chat. The existing native code, preview fallback, research packages, authentication, themes and other interface assets are not modified.
+- Add tests for account protection, per-draft isolation, revision conflicts, historical record preservation and draft-only question behavior. Sandbox verification: 14 targeted Python tests and 2 Node tests passed; modified JS/JSX parsed. Full React build and browser verification require local dependencies.
+
+
+## 69. Option B — upstream catalog and local resource status — 2026-12-10
+
+- Retain the original HU LAB marketplace, model detail and catalog pages. Add an account-mode display adapter for the existing authenticated, read-only owner resource inventory, distinguishing local directory detection from upstream published model information.
+- Distinguish absent, unknown, and detected directories; show catalog-only information for models not covered by the local inventory. Never infer runtime compatibility, installed weights, or execution readiness. Refresh on focus and ignore stale responses.
+- Preserve preview/native mode behavior, existing authentication, saved resource preferences, agent selection, research code, and historical records. No changes to model runtime, scientific inputs, execution endpoints, or provider requests.
+- Sandbox verification: three Node display-contract tests passed; five JS/JSX files parsed. Full frontend build and live browser verification require local npm dependencies. Scientific execution integration and legacy removal remain outstanding.
+
+
+## 70. Option B — account model pages and regression suite — 2026-12-10
+
+- Preserve original model descriptions and documentation. Account-mode model details now expose the existing local inventory and persisted saved-resource preferences for covered models; catalog-only models display their reference status. No model installation or execution is provided.
+- Hide upstream demo/run/acquisition controls on account-mode model detail pages and model marketplace acquisition buttons. Preview/native mode retains its previous controls. This prevents simulated model demos from being mistaken for live results on those account-mode pages.
+- Include the previous agent-selection and resource status tests and five new preference-contract tests in the standard npm test command.
+- Selected verification: 14 account Python tests and 10 Node contract tests passed. Full React build and browser verification require local dependencies. No changes to research pipeline, native execution, accounts or databases.
+
+
+## 71. Option B — historical artifact inventory — 2026-12-10
+
+- Reuse core/standalone_runs.py for a fixed-source, authenticated, metadata-only historical artifact inventory on the RL-Diffusion model page. No artifact contents, new database, scientific validation, or execution integration.
+- Add backend and Node contract regression tests.
+
+## 72. Launcher consolidation and unused artwork cleanup — 2026-12-10
+
+Consolidated redundant PowerShell launch wrappers into `start.ps1` and retained `check_demo.ps1`. Removed unused PowerShell compatibility switches and corrected current and legacy startup documentation. Removed the detached avatar gallery and 30 full-size portraits, retaining all in-app thumbnails and imported portraits. Removed unreferenced editor modernization scaffolding and the editor-only settings file. Existing research logic, credentials, data, legacy frontend and preview fallback are untouched. Scientific execution remains outstanding. Selected account/preview Python and dependency-free Node regression tests passed; PowerShell execution and full React build require local verification.

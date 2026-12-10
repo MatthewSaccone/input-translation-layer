@@ -1,0 +1,246 @@
+{
+ "id": "substructure",
+ "tagline": {
+  "en": "Search a list of up to 1,000 molecules for a SMARTS or SMILES pattern, count the matches in each molecule and highlight the matched atoms in the 2D drawings.",
+  "zh": "在最多 1,000 个分子中搜索 SMARTS 或 SMILES 子结构，统计每个分子的匹配处数，并在 2D 结构图中高亮匹配原子，适合按官能团或骨架筛选化合物集。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "SMARTS query plus SMILES list",
+   "zh": "SMARTS 查询式与分子列表"
+  },
+  "outputs": {
+   "en": "Match counts with highlighted 2D structures",
+   "zh": "匹配数与高亮结构图"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "Substructure search reads a query pattern with RDKit (as SMARTS, which also accepts most plain SMILES) and runs it against every molecule in the list. Each molecule is shown as a card with its 2D structure, the number of matches, and the matched atoms and bonds highlighted in cyan.",
+     "zh": "「子结构搜索」用 RDKit 读取查询式（按 SMARTS 解析，大多数普通 SMILES 也能被接受），并对列表中的每个分子执行匹配。每个分子显示为一张卡片，包含 2D 结构、匹配处数，匹配到的原子和键以青色高亮。"
+    },
+    {
+     "en": "Five preset queries are provided: Carboxylic acid C(=O)[OH], Benzene ring c1ccccc1, Amide C(=O)N, Sulfonamide S(=O)(=O)N and Halogen [F,Cl,Br,I].",
+     "zh": "提供 5 个预设查询：羧酸 C(=O)[OH]、苯环 c1ccccc1、酰胺 C(=O)N、磺酰胺 S(=O)(=O)N、卤素 [F,Cl,Br,I]。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Substructure search. The carboxylic-acid query is run against the ten example drugs once RDKit is ready.",
+     "zh": "1. 进入「应用」→「子结构搜索」。RDKit 就绪后，会自动用羧酸查询搜索 10 个示例药物。"
+    },
+    {
+     "en": "2. Type a pattern in SMARTS or SMILES pattern, or click a preset (Carboxylic acid, Benzene ring, Amide, Sulfonamide, Halogen); clicking a preset runs the search at once.",
+     "zh": "2. 在「SMARTS 或 SMILES 子结构」中输入查询式，或点击预设按钮（羧酸、苯环、酰胺、磺酰胺、卤素）；点击预设会立即执行搜索。"
+    },
+    {
+     "en": "3. Edit Molecules to search (one SMILES per line, optionally followed by a name), or use Upload file / Load example.",
+     "zh": "3. 编辑「待搜索分子」（每行一个 SMILES，可在后面加名称），或使用「上传文件」「载入示例」。"
+    },
+    {
+     "en": "4. Click Search.",
+     "zh": "4. 点击「搜索」。"
+    },
+    {
+     "en": "5. Read the summary line (\"n / N molecules contain <query>\") and the cards; tick Show matches only to hide non-matching molecules. Cards are paged 12 at a time.",
+     "zh": "5. 查看汇总行（「n / N 个分子包含 <查询式>」）和结果卡片；勾选「只看匹配」可隐藏未匹配的分子。卡片每页 12 张。"
+    },
+    {
+     "en": "6. Click Export CSV to download substructure-search.csv (all molecules, regardless of the filter).",
+     "zh": "6. 点击「导出 CSV」下载 substructure-search.csv（包含全部分子，不受筛选影响）。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "Query: one SMARTS or SMILES string. It is read with RDKit get_qmol; if that fails the search stops with \"The query could not be read as SMARTS or SMILES.\" and no results are shown.",
+     "zh": "查询式：一个 SMARTS 或 SMILES 字符串，由 RDKit get_qmol 读取；读取失败时搜索终止，提示「无法将查询解析为 SMARTS 或 SMILES。」，不显示结果。"
+    },
+    {
+     "en": "Paste molecules into the text box, one per line: a SMILES, then optionally whitespace and a name. Blank lines and lines starting with # are ignored; lines without a name are named MOL-1, MOL-2, … by position. The counter next to the box label shows how many records will be processed.",
+     "zh": "在文本框中粘贴分子，每行一个：先写 SMILES，后面可隔空白写名称。空行和以 # 开头的行会被忽略；没有名称的行按位置命名为 MOL-1、MOL-2……。输入框标签旁的数字是将要处理的记录数。"
+    },
+    {
+     "en": "Upload file accepts .smi, .smiles, .txt, .csv and .sdf up to 10 MB (\"SMILES, SMI, CSV or SDF · up to 1,000 molecules\"). The file's records replace the text box content. CSV files need a header column named smiles, canonical_smiles or isomeric_smiles (case-insensitive); a column named name, id, compound or compound_id supplies names, and spaces in names are replaced with hyphens. Load example restores the built-in example list.",
+     "zh": "「上传文件」接受 .smi、.smiles、.txt、.csv 和 .sdf，最大 10 MB（界面提示「支持 SMILES、SMI、CSV、SDF · 最多 1,000 个分子」）。文件中的记录会替换文本框内容。CSV 文件须有名为 smiles、canonical_smiles 或 isomeric_smiles 的表头列（不区分大小写）；名为 name、id、compound 或 compound_id 的列作为名称，名称中的空格会被替换为连字符。「载入示例」可恢复内置示例列表。"
+    },
+    {
+     "en": "At most 1,000 molecules per run; more lines give the error \"Use at most 1,000 molecules at a time.\"",
+     "zh": "每次最多 1,000 个分子；超过时提示「一次最多处理 1,000 个分子。」"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "# query\nS(=O)(=O)N\n# molecules to search\nCc1ccc(-c2cc(C(F)(F)F)nn2-c2ccc(S(N)(=O)=O)cc2)cc1 Celecoxib\nCC(=O)Oc1ccccc1C(=O)O Aspirin"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "table": {
+    "head": [
+     {
+      "en": "Item",
+      "zh": "内容"
+     },
+     {
+      "en": "Meaning",
+      "zh": "含义"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "Summary line",
+       "zh": "汇总行"
+      },
+      {
+       "en": "Number of molecules with at least one match / total records, followed by the query.",
+       "zh": "至少匹配一处的分子数 / 记录总数，后接查询式。"
+      }
+     ],
+     [
+      {
+       "en": "Card: structure",
+       "zh": "卡片：结构图"
+      },
+      {
+       "en": "2D drawing; matched atoms and bonds (union over all matches) highlighted in cyan.",
+       "zh": "2D 结构图；所有匹配处的原子和键（取并集）以青色高亮。"
+      }
+     ],
+     [
+      {
+       "en": "Card: badge",
+       "zh": "卡片：标签"
+      },
+      {
+       "en": "\"n matches\" (n = number of distinct matches RDKit returns), \"No match\", or \"Could not parse\" for an invalid record.",
+       "zh": "「n 处匹配」（n 为 RDKit 返回的不同匹配数）、「未匹配」，或对无效记录显示「无法解析」。"
+      }
+     ],
+     [
+      {
+       "en": "Export CSV",
+       "zh": "导出 CSV"
+      },
+      {
+       "en": "Columns name, input, query, matches, error; one row per input record.",
+       "zh": "列为 name、input、query、matches、error；每条输入记录一行。"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "bullets": [
+    {
+     "en": "Query: rdkit.get_qmol(query) — the string is interpreted as SMARTS. Plain SMILES usually works as SMARTS, but atoms are matched exactly as written: lowercase c only matches aromatic carbon, uppercase C only aliphatic carbon, and a bond written without a symbol matches single or aromatic bonds (RDKit SMARTS default, inferred).",
+     "zh": "查询：rdkit.get_qmol(query)，字符串按 SMARTS 解释。普通 SMILES 通常可以直接当 SMARTS 用，但原子严格按写法匹配：小写 c 只匹配芳香碳，大写 C 只匹配脂肪碳；未写键符号时匹配单键或芳香键（RDKit SMARTS 默认规则，推断）。"
+    },
+    {
+     "en": "Each record is parsed with get_mol; matches come from mol.get_substruct_matches(qmol). The count is the number of returned matches with at least one atom; highlighted atoms and bonds are the union of all matches.",
+     "zh": "每条记录用 get_mol 解析；匹配结果来自 mol.get_substruct_matches(qmol)。匹配处数为返回结果中至少含一个原子的匹配个数；高亮的原子和键为所有匹配的并集。"
+    },
+    {
+     "en": "Verified with the bundled RDKit on the ten example drugs: C(=O)[OH] matches 4 (Aspirin, Ibuprofen, Atorvastatin, Salicylic acid); c1ccccc1 matches 8, with Atorvastatin counted 3 times; the Kekulé form C1=CC=CC=C1 matches 0.",
+     "zh": "用内置 RDKit 在 10 个示例药物上实测：C(=O)[OH] 匹配 4 个（阿司匹林、布洛芬、阿托伐他汀、水杨酸）；c1ccccc1 匹配 8 个，其中阿托伐他汀计 3 处；凯库勒式 C1=CC=CC=C1 匹配 0 个。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "Matches are highlighted in cyan. Aromatic and aliphatic atoms are matched as written in the pattern: write benzene as c1ccccc1, not C1=CC=CC=C1.",
+     "zh": "匹配部分以青色高亮。芳香与脂肪原子按查询中的写法匹配：苯环请写成 c1ccccc1，而不是 C1=CC=CC=C1。"
+    },
+    {
+     "en": "Presets are simple patterns. C(=O)N needs an aliphatic carbonyl carbon, so lactams inside aromatic rings (for example in caffeine or sildenafil) are not matched; C(=O)[OH] does not match carboxylates written as C(=O)[O-].",
+     "zh": "预设查询都是简单模式。C(=O)N 要求羰基碳为脂肪碳，因此芳香环中的内酰胺（例如咖啡因、西地那非中的）不会被匹配；C(=O)[OH] 不会匹配写成 C(=O)[O-] 的羧酸根。"
+    },
+    {
+     "en": "No standardization of the molecules (salts, charges, tautomers) is done before matching.",
+     "zh": "匹配前不对分子做任何标准化（盐、电荷、互变异构体）。"
+    },
+    {
+     "en": "Known issue in the current code: when an SDF file is uploaded into this batch box, each Molfile record is flattened onto one line and the line is then split on whitespace, so the first word of the title line is taken as the \"SMILES\". In a test with an SDF record, the record came out as unparseable. Until this is fixed, convert SDF to SMILES or CSV (for example with Structure format converter) before batch processing.",
+     "zh": "当前代码的已知问题：把 SDF 文件上传到批量输入框时，每条 Molfile 记录会被压成一行，再按空白切分，结果标题行的第一个词被当作「SMILES」。用一条 SDF 记录测试时，该记录显示为无法解析。在修复之前，请先把 SDF 转成 SMILES 或 CSV（例如用「结构格式转换」）再做批量处理。"
+    },
+    {
+     "en": "Runs you start with the button are recorded in this browser's run history (localStorage, latest 60 runs); the automatic example run when the page opens is not recorded.",
+     "zh": "你手动点击按钮发起的运行会记入本浏览器的运行历史（localStorage，保留最近 60 条）；页面打开时自动运行的示例不会被记录。"
+    },
+    {
+     "en": "All calculations run in your browser with RDKit WebAssembly (badge \"Runs locally\"); the molecules are not uploaded.",
+     "zh": "所有计算都由浏览器中的 RDKit WebAssembly 完成（页头徽标显示「本地运行」），分子不会上传。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: Why does my Kekulé SMILES query find nothing? A: RDKit reads the query as SMARTS, where uppercase C means aliphatic carbon. Use aromatic lowercase atoms, or a SMARTS such as [#6] for any carbon.",
+     "zh": "Q：为什么用凯库勒式 SMILES 查询一个都找不到？A：RDKit 把查询当 SMARTS 读取，大写 C 表示脂肪碳。请使用小写芳香原子，或用 [#6] 这样的 SMARTS 表示任意碳。"
+    },
+    {
+     "en": "Q: What does \"3 matches\" mean? A: RDKit found three distinct atom mappings of the query in that molecule, e.g. three separate benzene rings.",
+     "zh": "Q：「3 处匹配」是什么意思？A：RDKit 在该分子中找到了 3 个不同的查询映射，例如 3 个独立的苯环。"
+    },
+    {
+     "en": "Q: Does Show matches only affect the CSV? A: No. The CSV always contains every input record with its match count.",
+     "zh": "Q：「只看匹配」会影响导出的 CSV 吗？A：不会，CSV 始终包含每条输入记录及其匹配数。"
+    },
+    {
+     "en": "Q: Can I search by similarity instead of exact substructure? A: Not here; Tanimoto similarity compares two molecules by fingerprint.",
+     "zh": "Q：能按相似度而不是精确子结构搜索吗？A：本工具不支持；「Tanimoto 分子相似度」可以按指纹比较两个分子。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/ChemTools.jsx (SubstructureTool, PRESETS, HIGHLIGHT, MoleculeListInput)",
+  "science/js/toolChemistry.js (substructureSearch, depict)",
+  "science/js/chemistry.js (readMoleculeFile)",
+  "src/runHistory.js",
+  "src/translations.js",
+  "Verified preset results by running substructureSearch on the example list with the bundled RDKit 2026.09.1 in Node"
+ ]
+}

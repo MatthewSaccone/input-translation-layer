@@ -1,0 +1,245 @@
+{
+ "id": "conversion",
+ "tagline": {
+  "en": "Convert one structure, given as SMILES or a pasted Molfile, into seven RDKit representations (canonical, Kekulé and CXSMILES, InChI, InChIKey, Molfile V2000 and V3000) and download it as SMI, MOL or SDF.",
+  "zh": "把一个结构（SMILES 或粘贴的 Molfile）转换为 RDKit 生成的 7 种表示（规范 SMILES、Kekulé SMILES、CXSMILES、InChI、InChIKey、Molfile V2000 与 V3000），并可下载为 SMI、MOL 或 SDF 文件，适合在不同软件之间交换结构。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "One SMILES or pasted Molfile",
+   "zh": "一个 SMILES 或 MOL 块"
+  },
+  "outputs": {
+   "en": "7 representations; SMI/MOL/SDF download",
+   "zh": "7 种格式文本，可下载文件"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "Structure format converter parses a single structure with RDKit and writes it out in seven representations, each with a Copy button. The three download buttons save the structure as a .smi, .mol or .sdf file named after the compound.",
+     "zh": "「结构格式转换」用 RDKit 解析单个结构，并输出 7 种表示形式，每种都带「复制」按钮。三个下载按钮可把结构保存为以化合物名称命名的 .smi、.mol 或 .sdf 文件。"
+    },
+    {
+     "en": "It works on one structure at a time; there is no batch conversion.",
+     "zh": "它每次只处理一个结构，不支持批量转换。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Structure format converter. Ibuprofen is preloaded and converted.",
+     "zh": "1. 进入「应用」→「结构格式转换」。页面已预载并转换布洛芬。"
+    },
+    {
+     "en": "2. Paste a SMILES string or a complete Molfile (ending with M  END) into the SMILES or Molfile box, or click Choose from library to pick a built-in small molecule (it is converted immediately).",
+     "zh": "2. 在「SMILES 或 Molfile」框中粘贴 SMILES 或完整的 Molfile（以 M  END 结尾）；或点击「从结构库选择」选取内置小分子（选中后立即转换）。"
+    },
+    {
+     "en": "3. Optionally enter a Compound name; it is used for the caption and file names.",
+     "zh": "3. 可选填写「化合物名称」，它会用于图注和下载文件名。"
+    },
+    {
+     "en": "4. Click Convert.",
+     "zh": "4. 点击「转换」。"
+    },
+    {
+     "en": "5. In Representations, click Copy next to any format, or use the SMI, MOL or SDF buttons to download.",
+     "zh": "5. 在「表示形式」中点击任一格式旁的「复制」，或用 SMI、MOL、SDF 按钮下载文件。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "A SMILES string, or a Molfile pasted as text. Text that contains \"M  END\" is passed to RDKit unchanged as a Molfile; anything else is trimmed and read as SMILES. There is no file upload in this tool: open a file in a text editor and paste its contents.",
+     "zh": "输入可以是 SMILES，也可以是以文本形式粘贴的 Molfile。包含「M  END」的文本会作为 Molfile 原样交给 RDKit；其他文本去掉首尾空白后按 SMILES 读取。本工具没有文件上传功能：请用文本编辑器打开文件后粘贴内容。"
+    },
+    {
+     "en": "If RDKit cannot parse or sanitize the input, the message is \"Structure could not be parsed. Check atom symbols, brackets and ring closures.\"",
+     "zh": "若 RDKit 无法解析或通过 sanitization，会提示「无法解析该结构，请检查原子符号、括号和成环编号。」"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "CC(C)Cc1ccc(cc1)C(C)C(=O)O"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "paragraphs": [
+    {
+     "en": "Output for the ibuprofen example (verified with the bundled RDKit 2026.09.1):",
+     "zh": "布洛芬示例的输出（用内置 RDKit 2026.09.1 实测）："
+    }
+   ],
+   "table": {
+    "head": [
+     {
+      "en": "Representation",
+      "zh": "表示形式"
+     },
+     {
+      "en": "RDKit call",
+      "zh": "RDKit 调用"
+     },
+     {
+      "en": "Example / notes",
+      "zh": "示例 / 说明"
+     }
+    ],
+    "rows": [
+     [
+      "Canonical SMILES",
+      "get_smiles()",
+      "CC(C)Cc1ccc(C(C)C(=O)O)cc1"
+     ],
+     [
+      "Kekulé SMILES",
+      {
+       "en": "kekulized copy, get_smiles({kekuleSmiles: true})",
+       "zh": "凯库勒化副本，get_smiles({kekuleSmiles: true})"
+      },
+      "CC(C)CC1=CC=C(C(C)C(=O)O)C=C1"
+     ],
+     [
+      "CXSMILES",
+      "get_cxsmiles()",
+      {
+       "en": "SMILES plus ChemAxon extensions when the structure has extra information (inferred); for ibuprofen identical to canonical SMILES",
+       "zh": "结构含附加信息时在 SMILES 后附 ChemAxon 扩展（推断）；布洛芬的结果与规范 SMILES 相同"
+      }
+     ],
+     [
+      "InChI",
+      "get_inchi()",
+      "InChI=1S/C13H18O2/c1-9(2)8-11-4-6-12(7-5-11)10(3)13(14)15/h4-7,9-10H,8H2,1-3H3,(H,14,15)"
+     ],
+     [
+      "InChIKey",
+      "get_inchikey_for_inchi()",
+      "HEFNNWSXXWATRW-UHFFFAOYSA-N"
+     ],
+     [
+      "Molfile V2000",
+      "get_molblock()",
+      {
+       "en": "For SMILES input the block carries RDKit-generated 2D coordinates (header \"RDKit 2D\"), z = 0",
+       "zh": "SMILES 输入时，Molfile 带 RDKit 生成的 2D 坐标（头部为「RDKit 2D」），z 坐标为 0"
+      }
+     ],
+     [
+      "Molfile V3000",
+      "get_v3Kmolblock()",
+      {
+       "en": "Same structure in V3000 CTAB syntax",
+       "zh": "同一结构的 V3000 CTAB 写法"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "bullets": [
+    {
+     "en": "All seven strings come from RDKit MinimalLib calls on the parsed molecule (see table). An empty value is shown as —; InChIKey is empty when InChI generation returns nothing.",
+     "zh": "7 个字符串都由 RDKit MinimalLib 对已解析分子的调用生成（见上表）。值为空时显示「—」；InChI 生成为空时 InChIKey 也为空。"
+    },
+    {
+     "en": "Downloads: SMI = canonical SMILES + space + name; MOL = the Molfile V2000 text; SDF = the V2000 block with its first (title) line replaced by the name, followed by $$$$. File names use the compound name with characters other than letters, digits, \".\", \"_\" and \"-\" replaced by \"-\"; without a name the base is \"structure\".",
+     "zh": "下载：SMI = 规范 SMILES + 空格 + 名称；MOL = Molfile V2000 文本；SDF = 把 V2000 的第一行（标题行）替换为名称后，再加 $$$$。文件名取化合物名称，字母、数字、「.」「_」「-」以外的字符替换为「-」；未填名称时使用「structure」。"
+    },
+    {
+     "en": "The 2D preview is drawn by RDKit from the same input.",
+     "zh": "左侧 2D 预览由 RDKit 根据同一输入绘制。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "No 3D coordinates are generated. A Molfile written from SMILES contains 2D drawing coordinates only; a pasted Molfile keeps whatever coordinates RDKit read from it.",
+     "zh": "不生成 3D 坐标。由 SMILES 转出的 Molfile 只含 2D 绘图坐标；粘贴的 Molfile 则保留 RDKit 从中读到的坐标。"
+    },
+    {
+     "en": "No standardization: salts, charges and tautomers are written as given; canonical SMILES is RDKit's canonical form and may differ from other toolkits' canonical SMILES.",
+     "zh": "不做标准化：盐、电荷和互变异构体按输入写出；规范 SMILES 是 RDKit 的规范形式，可能与其他工具包的规范 SMILES 不同。"
+    },
+    {
+     "en": "One structure per conversion. For many molecules, the batch tools export canonical SMILES in their CSV (Molecular properties) or as a .smi file (Molecule deduplication).",
+     "zh": "每次只转换一个结构。处理大量分子时，可用批量工具导出规范 SMILES：「分子性质计算」的 CSV 中含 canonical_smiles 列，「分子批量去重」可导出 .smi 文件。"
+    },
+    {
+     "en": "Copy needs browser clipboard permission; otherwise the page reports \"Copy is not available in this browser.\"",
+     "zh": "「复制」需要浏览器剪贴板权限，否则提示「当前浏览器不支持复制。」"
+    },
+    {
+     "en": "Conversion runs in your browser with RDKit WebAssembly; the structure is not uploaded.",
+     "zh": "转换由浏览器中的 RDKit WebAssembly 完成，结构不会上传。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: Can I upload an SDF here? A: No. Paste one Molfile record as text. Multi-record SDF is not supported in this tool.",
+     "zh": "Q：能在这里上传 SDF 吗？A：不能。请把一条 Molfile 记录以文本形式粘贴进来；本工具不支持多记录 SDF。"
+    },
+    {
+     "en": "Q: Why does my canonical SMILES differ from PubChem's? A: Each toolkit has its own canonicalization. Compare InChIKeys to check identity across sources.",
+     "zh": "Q：为什么规范 SMILES 和 PubChem 的不一样？A：每个工具包都有自己的规范化算法。跨来源判断是否同一结构时，请比较 InChIKey。"
+    },
+    {
+     "en": "Q: Will the MOL file open with 3D coordinates in a docking program? A: Not from a SMILES input; the coordinates are flat 2D. Generate a conformer in a dedicated tool first.",
+     "zh": "Q：导出的 MOL 文件在对接软件中有 3D 坐标吗？A：SMILES 输入时没有，坐标是平面的 2D 坐标。请先在专门工具中生成构象。"
+    },
+    {
+     "en": "Q: Is stereochemistry kept? A: Yes, stereo written in the input is carried into the SMILES outputs (e.g. C[C@H](N)C(=O)O stays C[C@H](N)C(=O)O).",
+     "zh": "Q：立体化学会保留吗？A：会，输入中写明的立体信息会保留在 SMILES 输出中（例如 C[C@H](N)C(=O)O 输出仍为 C[C@H](N)C(=O)O）。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/ChemTools.jsx (ConversionTool)",
+  "science/js/toolChemistry.js (convertStructure, depict)",
+  "src/translations.js",
+  "Verified ibuprofen outputs by running convertStructure with the bundled RDKit 2026.09.1 in Node"
+ ]
+}

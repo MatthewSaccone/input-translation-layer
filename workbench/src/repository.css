@@ -1,0 +1,4 @@
+.repo-form{display:grid;gap:14px;margin:18px 0}.repo-form label{display:grid;gap:6px}.repo-link{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;text-align:left}.repo-error{color:#ef7272}.repo-message{overflow-wrap:anywhere;color:#5fb89e}
+.repo-open{max-width:220px;gap:8px}.repo-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.repo-avatar{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--cyan,#47d8ef);color:#06202a;font-size:11px;font-weight:600;flex-shrink:0}.repo-account{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 18px;padding-bottom:16px;border-bottom:1px solid var(--border,#223a48)}.repo-account p{margin:0;overflow-wrap:anywhere}.repo-note{color:var(--muted,#8aa4b5);font-size:12px}
+@media(max-width:760px){.repo-who{display:none}}
+.repo-admin{width:100%;margin:0 0 6px}

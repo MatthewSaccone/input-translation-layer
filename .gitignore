@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -28,3 +28,17 @@ models/
 dist/
 build/
 *.egg-info/
+
+# Frontend dependencies and generated local state
+node_modules/
+.venv*/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
+*.log
+.DS_Store

@@ -1,0 +1,332 @@
+{
+ "id": "properties",
+ "tagline": {
+  "en": "Calculate standard RDKit descriptors (MW, Crippen cLogP, TPSA, HBD, HBA, rotatable bonds, rings, Fsp3) and Lipinski rule-of-five violations for up to 1,000 molecules, and export them as CSV.",
+  "zh": "为最多 1,000 个分子计算 RDKit 常用描述符（分子量、Crippen cLogP、TPSA、氢键供体/受体、可旋转键、环数、Fsp3）和 Lipinski 五规则违反数，并可导出 CSV，适合化合物集的初步理化性质筛查。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "SMILES list, one per line",
+   "zh": "SMILES 列表（每行一个）"
+  },
+  "outputs": {
+   "en": "Descriptor table with rule-of-five check",
+   "zh": "描述符表与 Lipinski 判定"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "Molecular properties computes eight descriptors per molecule with RDKit and counts how many of the four Lipinski rule-of-five limits each molecule exceeds. Results appear in a paged table with a 2D thumbnail for each structure, summary counts on top, and an Export CSV button.",
+     "zh": "「分子性质计算」用 RDKit 为每个分子计算 8 个描述符，并统计每个分子超出 Lipinski 五规则四项限值中的几项。结果以分页表格显示，每行附 2D 缩略图，表格上方有汇总统计，并提供「导出 CSV」按钮。"
+    },
+    {
+     "en": "The values are deterministic RDKit calculations from the structure, not model predictions.",
+     "zh": "这些数值是 RDKit 根据结构直接计算的确定性结果，不是模型预测值。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Molecular properties. Ten example drugs (Aspirin, Caffeine, Ibuprofen, Paracetamol, Metformin, Celecoxib, Imatinib, Sildenafil, Atorvastatin, Salicylic acid) are loaded and calculated once the RDKit runtime is ready.",
+     "zh": "1. 进入「应用」→「分子性质计算」。页面会载入 10 个示例药物（阿司匹林、咖啡因、布洛芬、对乙酰氨基酚、二甲双胍、塞来昔布、伊马替尼、西地那非、阿托伐他汀、水杨酸），RDKit 运行环境就绪后自动计算一次。"
+    },
+    {
+     "en": "2. Replace the list in the Input box (one SMILES per line, optionally followed by a name), or click Upload file; Load example restores the example list.",
+     "zh": "2. 在「输入」框中替换为你的列表（每行一个 SMILES，可在后面加名称），或点击「上传文件」；「载入示例」可恢复示例列表。"
+    },
+    {
+     "en": "3. Click Calculate properties.",
+     "zh": "3. 点击「计算性质」。"
+    },
+    {
+     "en": "4. Read the summary (Molecules, Parsed, Pass Rule of Five, Could not parse) and the table; use the page arrows below the table (10 rows per page).",
+     "zh": "4. 查看汇总（分子、已解析、符合五规则、无法解析）和结果表；用表格下方的翻页箭头翻页（每页 10 行）。"
+    },
+    {
+     "en": "5. Click Export CSV to download molecular-properties.csv with all rows.",
+     "zh": "5. 点击「导出 CSV」下载包含全部行的 molecular-properties.csv。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "Paste molecules into the text box, one per line: a SMILES, then optionally whitespace and a name. Blank lines and lines starting with # are ignored; lines without a name are named MOL-1, MOL-2, … by position. The counter next to the box label shows how many records will be processed.",
+     "zh": "在文本框中粘贴分子，每行一个：先写 SMILES，后面可隔空白写名称。空行和以 # 开头的行会被忽略；没有名称的行按位置命名为 MOL-1、MOL-2……。输入框标签旁的数字是将要处理的记录数。"
+    },
+    {
+     "en": "Upload file accepts .smi, .smiles, .txt, .csv and .sdf up to 10 MB (\"SMILES, SMI, CSV or SDF · up to 1,000 molecules\"). The file's records replace the text box content. CSV files need a header column named smiles, canonical_smiles or isomeric_smiles (case-insensitive); a column named name, id, compound or compound_id supplies names, and spaces in names are replaced with hyphens. Load example restores the built-in example list.",
+     "zh": "「上传文件」接受 .smi、.smiles、.txt、.csv 和 .sdf，最大 10 MB（界面提示「支持 SMILES、SMI、CSV、SDF · 最多 1,000 个分子」）。文件中的记录会替换文本框内容。CSV 文件须有名为 smiles、canonical_smiles 或 isomeric_smiles 的表头列（不区分大小写）；名为 name、id、compound 或 compound_id 的列作为名称，名称中的空格会被替换为连字符。「载入示例」可恢复内置示例列表。"
+    },
+    {
+     "en": "At most 1,000 molecules per run; more lines give the error \"Use at most 1,000 molecules at a time.\"",
+     "zh": "每次最多 1,000 个分子；超过时提示「一次最多处理 1,000 个分子。」"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "# SMILES  optional-name\nCC(=O)Oc1ccccc1C(=O)O Aspirin\nCn1cnc2c1c(=O)n(C)c(=O)n2C Caffeine\nCC(C)Cc1ccc(cc1)C(C)C(=O)O"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "paragraphs": [
+    {
+     "en": "Summary tiles: Molecules (records read), Parsed, Pass Rule of Five (parsed molecules with at most one violation), Could not parse. Table columns:",
+     "zh": "汇总卡片：分子（读入的记录数）、已解析、符合五规则（违反不超过一项的已解析分子数）、无法解析。表格各列如下："
+    }
+   ],
+   "table": {
+    "head": [
+     {
+      "en": "Column",
+      "zh": "列"
+     },
+     {
+      "en": "Meaning",
+      "zh": "含义"
+     },
+     {
+      "en": "Display",
+      "zh": "显示精度"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "Structure",
+       "zh": "分子结构"
+      },
+      {
+       "en": "2D thumbnail drawn by RDKit",
+       "zh": "RDKit 绘制的 2D 缩略图"
+      },
+      "—"
+     ],
+     [
+      {
+       "en": "Name",
+       "zh": "名称"
+      },
+      {
+       "en": "Name from input; below it the RDKit canonical SMILES, or the error for an unparseable record",
+       "zh": "输入中的名称；下方为 RDKit 规范 SMILES，无法解析时显示错误信息"
+      },
+      "—"
+     ],
+     [
+      "MW",
+      {
+       "en": "Average molecular weight (RDKit amw), g/mol",
+       "zh": "平均分子量（RDKit amw），g/mol"
+      },
+      {
+       "en": "1 decimal",
+       "zh": "1 位小数"
+      }
+     ],
+     [
+      "cLogP",
+      {
+       "en": "Crippen logP estimate (CrippenClogP)",
+       "zh": "Crippen 法 logP 估算值（CrippenClogP）"
+      },
+      {
+       "en": "2 decimals",
+       "zh": "2 位小数"
+      }
+     ],
+     [
+      "TPSA",
+      {
+       "en": "Topological polar surface area (RDKit tpsa), Å²",
+       "zh": "拓扑极性表面积（RDKit tpsa），Å²"
+      },
+      {
+       "en": "1 decimal",
+       "zh": "1 位小数"
+      }
+     ],
+     [
+      "HBD",
+      {
+       "en": "Lipinski H-bond donors (lipinskiHBD)",
+       "zh": "Lipinski 氢键供体数（lipinskiHBD）"
+      },
+      {
+       "en": "integer",
+       "zh": "整数"
+      }
+     ],
+     [
+      "HBA",
+      {
+       "en": "Lipinski H-bond acceptors (lipinskiHBA)",
+       "zh": "Lipinski 氢键受体数（lipinskiHBA）"
+      },
+      {
+       "en": "integer",
+       "zh": "整数"
+      }
+     ],
+     [
+      "RotB",
+      {
+       "en": "Rotatable bonds (NumRotatableBonds)",
+       "zh": "可旋转键数（NumRotatableBonds）"
+      },
+      {
+       "en": "integer",
+       "zh": "整数"
+      }
+     ],
+     [
+      "Rings",
+      {
+       "en": "Ring count (NumRings)",
+       "zh": "环数（NumRings）"
+      },
+      {
+       "en": "integer",
+       "zh": "整数"
+      }
+     ],
+     [
+      "Fsp3",
+      {
+       "en": "Fraction of sp3 carbons (FractionCSP3)",
+       "zh": "sp3 杂化碳比例（FractionCSP3）"
+      },
+      {
+       "en": "2 decimals",
+       "zh": "2 位小数"
+      }
+     ],
+     [
+      "Ro5",
+      {
+       "en": "\"Pass\" for 0 violations, otherwise \"n violations\" (1 violation and 2 or more use different badge styles)",
+       "zh": "0 项违反显示「符合」，否则显示「n 项违反」（1 项与 2 项及以上用不同样式的标签区分）"
+      },
+      "—"
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "paragraphs": [
+    {
+     "en": "Each record is parsed with RDKit get_mol (Molfile text is used as-is, other input is trimmed). Descriptors come from a single get_descriptors call. Rule-of-five violations are counted as the number of true conditions among: MW > 500, cLogP > 5, HBD > 5, HBA > 10. A molecule counts toward Pass Rule of Five when violations ≤ 1.",
+     "zh": "每条记录用 RDKit get_mol 解析（Molfile 文本原样使用，其余输入去掉首尾空白）。描述符来自一次 get_descriptors 调用。五规则违反数为以下条件中成立的个数：MW > 500、cLogP > 5、HBD > 5、HBA > 10。违反数 ≤ 1 的分子计入「符合五规则」。"
+    }
+   ],
+   "bullets": [
+    {
+     "en": "CSV columns: name, input, canonical_smiles, mw, logp, tpsa, hbd, hba, rotb, rings, fsp3, ro5_violations, error. Values in the CSV are unrounded; unparseable rows have empty values and an error message.",
+     "zh": "CSV 列：name、input、canonical_smiles、mw、logp、tpsa、hbd、hba、rotb、rings、fsp3、ro5_violations、error。CSV 中的数值不做四舍五入；无法解析的行数值为空并附错误信息。"
+    },
+    {
+     "en": "Example (verified with the bundled RDKit 2026.09.1): Aspirin MW 180.159, cLogP 1.3101, TPSA 63.6, HBD 1, HBA 4, RotB 2, Rings 1, Fsp3 0.111, 0 violations.",
+     "zh": "示例（用内置 RDKit 2026.09.1 实测）：阿司匹林 MW 180.159、cLogP 1.3101、TPSA 63.6、HBD 1、HBA 4、RotB 2、Rings 1、Fsp3 0.111，0 项违反。"
+    },
+    {
+     "en": "RDKit also returns a heavy-atom count, but this tool neither displays nor exports it.",
+     "zh": "RDKit 还返回重原子数，但本工具既不显示也不导出该值。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "cLogP is the Crippen estimate. Rule of Five allows one violation and is a guideline, not a filter.",
+     "zh": "cLogP 为 Crippen 估算值。五规则允许一项违反，仅作参考，不是筛选标准。"
+    },
+    {
+     "en": "Lipinski HBD/HBA here are RDKit's lipinskiHBD/lipinskiHBA counts (NH/OH and N/O atoms), which can differ from pharmacophore-style donor/acceptor definitions (inferred from RDKit's descriptor names).",
+     "zh": "这里的 HBD/HBA 是 RDKit 的 lipinskiHBD/lipinskiHBA 计数（NH/OH 与 N/O 原子），可能与药效团意义上的供体/受体定义不同（根据 RDKit 描述符名称推断）。"
+    },
+    {
+     "en": "Salts are not stripped: a counter-ion adds to MW and other descriptors. Use Molecule deduplication with \"Strip salts and solvents\" first if needed.",
+     "zh": "不做去盐：反离子会计入分子量等描述符。如有需要，可先在「分子批量去重」中勾选「去除盐和溶剂」。"
+    },
+    {
+     "en": "Known issue in the current code: when an SDF file is uploaded into this batch box, each Molfile record is flattened onto one line and the line is then split on whitespace, so the first word of the title line is taken as the \"SMILES\". In a test with an SDF record, the record came out as unparseable. Until this is fixed, convert SDF to SMILES or CSV (for example with Structure format converter) before batch processing.",
+     "zh": "当前代码的已知问题：把 SDF 文件上传到批量输入框时，每条 Molfile 记录会被压成一行，再按空白切分，结果标题行的第一个词被当作「SMILES」。用一条 SDF 记录测试时，该记录显示为无法解析。在修复之前，请先把 SDF 转成 SMILES 或 CSV（例如用「结构格式转换」）再做批量处理。"
+    },
+    {
+     "en": "Runs you start with the button are recorded in this browser's run history (localStorage, latest 60 runs); the automatic example run when the page opens is not recorded.",
+     "zh": "你手动点击按钮发起的运行会记入本浏览器的运行历史（localStorage，保留最近 60 条）；页面打开时自动运行的示例不会被记录。"
+    },
+    {
+     "en": "All calculations run in your browser with RDKit WebAssembly (badge \"Runs locally\"); the molecules are not uploaded.",
+     "zh": "所有计算都由浏览器中的 RDKit WebAssembly 完成（页头徽标显示「本地运行」），分子不会上传。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: A molecule shows \"1 violations\" but is counted in Pass Rule of Five. Is that a bug? A: No. The summary follows Lipinski's allowance of one violation; the Ro5 column shows the raw count.",
+     "zh": "Q：某分子显示「1 项违反」却计入了「符合五规则」，是错误吗？A：不是。汇总按 Lipinski 允许一项违反的惯例统计；Ro5 列显示的是原始违反数。"
+    },
+    {
+     "en": "Q: Why is cLogP different from ChemDraw or SwissADME? A: Different programs use different logP models. This tool uses RDKit's Crippen method.",
+     "zh": "Q：为什么 cLogP 与 ChemDraw 或 SwissADME 的结果不同？A：不同软件使用不同的 logP 模型，本工具使用 RDKit 的 Crippen 方法。"
+    },
+    {
+     "en": "Q: Can I process 5,000 molecules? A: Not in one run; the limit is 1,000. Split the list into batches.",
+     "zh": "Q：能一次处理 5,000 个分子吗？A：不能，单次上限为 1,000 个，请分批处理。"
+    },
+    {
+     "en": "Q: Where is the heavy-atom count? A: It is not shown in this tool; the Small-molecule renderer shows Heavy atoms for one molecule at a time.",
+     "zh": "Q：重原子数在哪里？A：本工具不显示；「小分子 Render」会逐个分子显示「重原子数」。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/ChemTools.jsx (PropertiesTool, MoleculeListInput)",
+  "science/js/toolChemistry.js (parseMoleculeList, computeProperties, toCSV)",
+  "science/js/chemistry.js (readMoleculeFile, MAX_FILE_BYTES, MAX_RECORDS)",
+  "src/runHistory.js",
+  "src/translations.js",
+  "Verified example values by running computeProperties with the bundled RDKit 2026.09.1 in Node"
+ ]
+}

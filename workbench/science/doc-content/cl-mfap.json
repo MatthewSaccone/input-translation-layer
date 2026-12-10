@@ -1,0 +1,592 @@
+{
+  "id": "cl-mfap",
+  "tagline": {
+    "en": "A contrastive-learning multimodal foundation model that fine-tunes to antibiotic-related molecular property prediction for small molecules.",
+    "zh": "面向小分子的对比学习多模态基础模型，经微调用于抗生素相关的分子性质预测。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "CSV with a smiles column",
+      "zh": "含 smiles 列的 CSV 文件"
+    },
+    "outputs": {
+      "en": "Per-task property scores (CSV)",
+      "zh": "各任务性质分数（CSV）"
+    }
+  },
+  "paper": {
+    "title": "CL-MFAP: A Contrastive Learning-Based Multimodal Foundation Model for Molecular Property Prediction and Antibiotic Screening",
+    "authors": "Gen Zhou, Sugitha Janarthanan, Yutong Lu, Pingzhao Hu",
+    "venue": "The Thirteenth International Conference on Learning Representations (ICLR 2025)",
+    "url": "https://arxiv.org/abs/2502.11001",
+    "bibtex": "@inproceedings{zhou2025clmfap,\n  title     = {CL-MFAP: A Contrastive Learning-Based Multimodal Foundation Model for Molecular Property Prediction and Antibiotic Screening},\n  author    = {Zhou, Gen and Janarthanan, Sugitha and Lu, Yutong and Hu, Pingzhao},\n  booktitle = {The Thirteenth International Conference on Learning Representations (ICLR 2025)},\n  year      = {2025},\n  address   = {Singapore},\n  note      = {Gen Zhou and Sugitha Janarthanan contributed equally},\n  eprint    = {2502.11001},\n  archivePrefix = {arXiv},\n  primaryClass  = {q-bio.BM}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Antimicrobial resistance keeps eroding the usefulness of existing antibiotics, and for many pathogenic bacteria there is still no adequate drug. The paper's starting point is that conventional antibiotic discovery suffers from two specific problems: it is extremely costly, and it is extremely time-consuming. Deep learning (convolutional, recurrent and graph networks) and, more recently, large language models have therefore been brought in to narrow the search space before any wet-lab work begins.",
+          "zh": "抗微生物耐药性不断削弱现有抗生素的作用，许多致病菌至今仍缺少有效药物。论文的出发点是：传统抗生素发现存在两个很具体的问题——成本极高、周期极长。因此，卷积网络、循环网络、图神经网络，以及近年来的大语言模型被引入，用于在湿实验之前先行缩小搜索空间。"
+        },
+        {
+          "en": "The authors argue that mainstream molecular foundation models still fall short in two ways. First, they are trained on very large general-purpose corpora (MoLFormer on 1.1 billion ZINC and PubChem molecules, ChemBERTa-2 on 77 million PubChem compounds), which is not a computationally cost-effective choice for a narrow domain such as antibiotic discovery; the paper cites evidence that pretraining from scratch on domain text beats continual pretraining of a general model. Second, most of them consume a single modality, usually the SMILES string, and so do not exploit the complementary information in molecular graphs and fingerprints. CL-MFAP's answer is to pretrain three encoders jointly, by contrastive learning, on a smaller domain-specific corpus of 1.6 million bioactive drug-like molecules from ChEMBL, which also sidesteps the shortage of labelled antibiotic activity data.",
+          "zh": "作者认为主流分子基础模型仍有两点不足。其一，它们在超大规模通用语料上训练（MoLFormer 用 ZINC 与 PubChem 的 11 亿分子，ChemBERTa-2 用 PubChem 的 7700 万化合物），对抗生素发现这样的窄领域而言算力性价比并不高；论文引用的证据表明，在领域语料上从零预训练优于对通用模型做继续预训练。其二，它们大多只用一种模态（通常是 SMILES 字符串），因而无法利用分子图与指纹中互补的信息。CL-MFAP 的做法是：在 ChEMBL 的 160 万个具有类药性质的生物活性分子这一规模较小但领域专一的语料上，用对比学习联合预训练三个编码器，同时也绕开了抗菌活性标注数据稀缺的问题。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "As the figure above shows, one SMILES string per molecule is the only raw input. RDKit derives the other two views from it: a Morgan fingerprint (radius 2, 2048 bits) and a molecular graph whose nodes are atoms and whose edges are bonds. Each view then goes down its own embedding path, and the three paths are tied together by contrastive learning during pretraining. For downstream use, a linear head is attached and the model is fine-tuned on one antibiotic-related property task at a time.",
+          "zh": "如上方方法图所示，每个分子唯一的原始输入是一条 SMILES 字符串。另外两种视图由 RDKit 从它派生：Morgan 指纹（半径 2、2048 位）和以原子为节点、化学键为边的分子图。三种视图各走一条嵌入通路，预训练阶段由对比学习把三条通路绑在一起。下游使用时接一个线性头，针对某一个抗生素相关性质任务做微调。"
+        },
+        {
+          "en": "Contrastive learning uses Normalized Temperature-scaled Cross-Entropy (NT-Xent) loss. The three modality representations are projected into a common vector space; within a batch, different modalities of the same molecule form positive pairs and representations from different molecules form negative pairs. Three pairwise losses are computed (SMILES-fingerprint, SMILES-graph, fingerprint-graph) and summed with weights w1, w2, w3 into the total loss (Algorithm 2, Equations 7 and 8). The paper notes that NT-Xent emphasises the alignment of directions rather than absolute values, which matters when embeddings come from different modalities.",
+          "zh": "对比学习使用归一化温度缩放交叉熵（NT-Xent）损失。三种模态的表示被投影到同一向量空间；在一个 batch 内，同一分子的不同模态构成正样本对，不同分子的表示构成负样本对。论文计算三组两两损失（SMILES-指纹、SMILES-图、指纹-图），再以权重 w1、w2、w3 加权求和得到总损失（Algorithm 2 与式 7、式 8）。论文指出，NT-Xent 强调方向对齐而非绝对数值，这对来自不同模态的嵌入尤为重要。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "SMILES encoder: a 12-layer transformer encoder with Rotary Positional Embedding (RoPE). RoPE injects position by rotation, which leaves the norm of the hidden representations unchanged and so combines cleanly with linear attention (Equations 1-3).",
+          "zh": "SMILES 编码器：12 层 Transformer 编码器，配旋转位置编码（RoPE）。RoPE 通过旋转注入位置信息，不改变隐表示的范数，因此能与线性注意力自然结合（式 1-3）。"
+        },
+        {
+          "en": "Graph encoder: a transformer-based graph encoder (GTE) with 12 encoder layers and 8 attention heads, carrying the paper's novel Bi-Level Routing Attention (BRA). The paper states this is the first time BRA has been used in an attention mechanism for molecular graphs.",
+          "zh": "图编码器：基于 Transformer 的图编码器（GTE），12 层编码器、8 个注意力头，内含论文提出的双层路由注意力（BRA）。论文称这是首次将 BRA 用于分子图的注意力机制。"
+        },
+        {
+          "en": "BRA stage 1, window-to-window routing: the node feature matrix is cut into S x S non-overlapping windows (S = 7); window-level mean queries and keys give a window-to-window score matrix, and each window keeps only its top-k most relevant windows (k = 4).",
+          "zh": "BRA 第一阶段，窗口到窗口路由：节点特征矩阵被切成 S x S 个互不重叠的窗口（S = 7）；用窗口级均值的 query 与 key 得到窗口间打分矩阵，每个窗口只保留与它最相关的 top-k 个窗口（k = 4）。"
+        },
+        {
+          "en": "BRA stage 2, pixel-to-pixel attention: key and value tensors of those top-k windows are gathered, and every element inside the current window attends to all of them. Coarse filtering first means fine-grained attention is not paid over all token pairs, which is how long-range dependencies (for example whole ring systems) are handled without the full cost. There are 16 pixels per window.",
+          "zh": "BRA 第二阶段，像素到像素注意力：收集这 top-k 个窗口的 key 与 value 张量，当前窗口内每个元素都与它们做注意力。先做粗粒度过滤，意味着细粒度注意力不必覆盖全部 token 对，这样既能处理长程依赖（例如整个环系），又避免了全额开销。每个窗口 16 个像素。"
+        },
+        {
+          "en": "Fingerprint encoder: a multilayer perceptron over the 2048-bit Morgan vector, with a linear layer and ReLU activation as drawn in the figure above.",
+          "zh": "指纹编码器：对 2048 位 Morgan 向量使用多层感知机（MLP），如上方方法图所示包含线性层与 ReLU 激活。"
+        },
+        {
+          "en": "Pretraining setup: PyTorch on a single NVIDIA A100 GPU, Adam, learning rate 1e-4, 20 epochs, batch size 8, 4 worker processes, gradient norm clipped to 1.0.",
+          "zh": "预训练配置：PyTorch，单张 NVIDIA A100 GPU，Adam 优化器，学习率 1e-4，20 个 epoch，batch size 8，4 个 worker 进程，梯度范数裁剪到 1.0。"
+        },
+        {
+          "en": "Radius 2 and window size 7 are not guesses: both were picked by ablation (Tables A1 and A3), and Table A2 shows the molecular graph is the modality that matters most - removing it collapses E. coli MIC ROC-AUC from 0.875 to 0.541.",
+          "zh": "半径 2 与窗口大小 7 并非随意设定：二者均由消融实验选出（表 A1、表 A3）；表 A2 表明分子图是最关键的模态——去掉它会使 E. coli MIC 的 ROC-AUC 从 0.875 跌到 0.541。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "For prediction the repository README is explicit: process your data so that only SMILES are kept, name the file test.csv with the header smiles, and move it to the data/zinc folder. Nothing else is required of the user, because fingerprints and graphs are generated internally with RDKit.",
+          "zh": "用于预测时，仓库 README 的说明很明确：把数据处理成只保留 SMILES，文件命名为 test.csv、表头为 smiles，然后放到 data/zinc 目录下。用户不需要再准备别的东西，因为指纹与分子图由程序内部用 RDKit 生成。"
+        },
+        {
+          "en": "For pretraining, the README asks you to create a data folder, put the pretraining set inside it, and preprocess first: convert each SMILES to its canonical form with RDKit, then retain only the SMILES while keeping the first column as the index. For fine-tuning, split your set into train, valid and test files inside a folder named after the dataset, then edit the configuration file to add the dataset path, the measure name and the number of classification categories; fine-tuning also needs the model_path (pretrained checkpoint) and dataset_name parameters.",
+          "zh": "用于预训练时，README 要求新建 data 目录并把预训练数据放入其中，并先做预处理：用 RDKit 把每条 SMILES 转为规范形式，然后只保留 SMILES，并以第一列作为索引。用于微调时，需把数据切分为 train、valid、test 三个文件，放在以数据集命名的目录下，再修改配置文件，加入数据集路径、measure 名称和分类类别数；微调还需要给出 model_path（预训练权重路径）与 dataset_name 两个参数。"
+        },
+        {
+          "en": "The filters used on the pretraining corpus are worth copying if you assemble your own: salts removed, charges neutralised, SMILES longer than 100 characters dropped, molecules containing any element other than H, B, C, N, O, F, Si, P, S, Cl, Se, Br and I dropped, de-duplication, canonicalisation with RDKit, and removal of entries with over 123 tokens.",
+          "zh": "如果你自己组装语料，预训练语料所用的过滤条件值得照搬：去盐、电荷中性化、丢弃长度超过 100 字符的 SMILES、丢弃含 H、B、C、N、O、F、Si、P、S、Cl、Se、Br、I 之外任何元素的分子、去重、用 RDKit 规范化、并删除 token 数超过 123 的条目。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles\nCC(=O)Oc1ccccc1C(=O)O\nCN1C=NC2=C1C(=O)N(C)C(=O)N2C\nCC1(C)SC2C(NC(=O)Cc3ccccc3)C(=O)N2C1C(=O)O"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "Running the prediction script writes its result to result/test_result/results_test.csv (README step 3.3). The README does not document the column layout of that file, so treat the exact header as something to check against your own run rather than as a documented contract.",
+          "zh": "运行预测脚本后，结果写入 result/test_result/results_test.csv（README 第 3.3 步）。README 没有说明该文件的列结构，因此其具体表头应以你自己运行的结果为准，不要当成已有文档约定。"
+        },
+        {
+          "en": "Semantically, each fine-tuned CL-MFAP is a binary classifier for one antibiotic-related endpoint, so the useful output is a per-molecule score for that endpoint; the paper evaluates all six endpoints with ROC-AUC, which only makes sense for a continuous score. The labels behind those scores are defined by the datasets: for E. coli MIC, active (1) means MIC <= 8 ug/mL; for H. influenzae MIC, active (1) means MIC <= 4 ug/mL; BBBP is penetrating versus non-penetrating; PAMPA is high versus low permeability; BACE is potential beta-secretase 1 inhibitor or not.",
+          "zh": "从语义上看，每个微调后的 CL-MFAP 都是针对单一抗生素相关端点的二分类器，因此真正有用的输出是每个分子在该端点上的分数；论文对全部六个端点都用 ROC-AUC 评价，而 ROC-AUC 只对连续分数才有意义。这些分数背后的标签由各数据集定义：E. coli MIC 中活性（1）指 MIC <= 8 ug/mL；H. influenzae MIC 中活性（1）指 MIC <= 4 ug/mL；BBBP 区分可穿透与不可穿透；PAMPA 区分高渗透与低渗透；BACE 区分是否为 beta-secretase 1 的潜在抑制剂。"
+        },
+        {
+          "en": "The pretrained model also produces three modality embeddings projected into a shared space, and the paper's case study shows how to use the scores downstream: molecules with predicted activity 1 at 100% probability were kept, which gives a sense of how the authors themselves thresholded the output.",
+          "zh": "预训练模型还会给出投影到共享空间的三种模态嵌入。论文的案例研究也展示了分数的下游用法：只保留预测活性为 1 且概率为 100% 的分子——这说明了作者自己是如何对输出取阈值的。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Pretraining uses ChEMBL24 after the cleaning described above, leaving 1,591,020 SMILES; the paper also removed molecules with ECFP4 similarity above 0.323 to a holdout set of ten marketed drugs (celecoxib, aripiprazole, cobimetinib, osimertinib, troglitazone, ranolazine, thiothixene, albuterol, fexofenadine, mestranol). Both the pretraining corpus and every downstream dataset are split 80% / 10% / 10%.",
+          "zh": "预训练使用经上述清洗后的 ChEMBL24，最终得到 1,591,020 条 SMILES；论文还剔除了与十种上市药物组成的留出集（celecoxib、aripiprazole、cobimetinib、osimertinib、troglitazone、ranolazine、thiothixene、albuterol、fexofenadine、mestranol）ECFP4 相似度高于 0.323 的分子。预训练语料与每个下游数据集均按 80% / 10% / 10% 划分。"
+        },
+        {
+          "en": "Two of the six downstream sets carry the antibiotic signal (the MIC sets); the other four are standard ADMET-style benchmarks from MoleculeNet and Therapeutics Data Commons, used because they are commonly used to benchmark drug-discovery models. Note that the paper gives the downstream split as 80% train / 10% test / 10% validation in Section 4.2 and as 80% / 10% / 10% train / validation / test in Appendix A.2 - the proportions agree, the ordering of the words does not.",
+          "zh": "六个下游数据集中有两个承载抗生素信号（两个 MIC 数据集）；另外四个是来自 MoleculeNet 与 Therapeutics Data Commons 的标准 ADMET 类基准，选用它们是因为这些数据集常被用来评测药物发现模型。需注意：论文 4.2 节把下游划分写成 80% 训练 / 10% 测试 / 10% 验证，而附录 A.2 写成 80% / 10% / 10% 的训练 / 验证 / 测试——比例一致，词序不一致。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          },
+          {
+            "en": "Size (as stated)",
+            "zh": "规模（原文）"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          }
+        ],
+        "rows": [
+          [
+            "ChEMBL24",
+            "ChEMBL",
+            {
+              "en": "1,591,020 SMILES after processing",
+              "zh": "处理后 1,591,020 条 SMILES"
+            },
+            {
+              "en": "Contrastive pretraining",
+              "zh": "对比学习预训练"
+            }
+          ],
+          [
+            "E. coli MIC",
+            "COADD",
+            {
+              "en": "~100,000 compounds",
+              "zh": "约 100,000 个化合物"
+            },
+            {
+              "en": "Downstream task; also the case study",
+              "zh": "下游任务；同时用于案例研究"
+            }
+          ],
+          [
+            "H. influenzae MIC",
+            "ChEMBL",
+            {
+              "en": "3,341 compounds",
+              "zh": "3,341 个化合物"
+            },
+            {
+              "en": "Downstream task (low-data strain)",
+              "zh": "下游任务（数据量小的菌株）"
+            }
+          ],
+          [
+            "BACE",
+            "MoleculeNet",
+            {
+              "en": "1,512 compounds",
+              "zh": "1,512 个化合物"
+            },
+            {
+              "en": "Downstream task",
+              "zh": "下游任务"
+            }
+          ],
+          [
+            "BBBP",
+            "MoleculeNet",
+            {
+              "en": "2,038 compounds",
+              "zh": "2,038 个化合物"
+            },
+            {
+              "en": "Downstream task",
+              "zh": "下游任务"
+            }
+          ],
+          [
+            "PAMPA",
+            "NCATS / TDC",
+            {
+              "en": "NCATS set 2,035 compounds; approved-drug set 142 drugs",
+              "zh": "NCATS 集 2,035 个化合物；上市药物集 142 个药物"
+            },
+            {
+              "en": "Downstream task",
+              "zh": "下游任务"
+            }
+          ],
+          [
+            "Bioavailability",
+            "TDC",
+            {
+              "en": "640 compounds",
+              "zh": "640 个化合物"
+            },
+            {
+              "en": "Downstream task",
+              "zh": "下游任务"
+            }
+          ],
+          [
+            "ESOL",
+            "MoleculeNet",
+            {
+              "en": "902 compounds with measured log solubility (mol/L)",
+              "zh": "902 个化合物，含实测 log 溶解度（mol/L）"
+            },
+            {
+              "en": "RePRA representation-quality analysis",
+              "zh": "RePRA 表示质量分析"
+            }
+          ],
+          [
+            "ZINC250k",
+            "ZINC subset",
+            {
+              "en": "250,000 compounds (subset of ZINC's 230M+)",
+              "zh": "250,000 个化合物（ZINC 2.3 亿以上化合物的子集）"
+            },
+            {
+              "en": "Virtual screening in the case study",
+              "zh": "案例研究中的虚拟筛选"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 2 of the paper reports ROC-AUC against five baselines (MoLFormer, MolBERT, ChemBERTa-2, MolCLR, FP-GNN). CL-MFAP is best on E. coli MIC and second on H. influenzae MIC, where the gap to MoLFormer is within the error bars; it is never the best on BBBP or Bioavailability. The authors' own framing is that CL-MFAP ranks in the top 2 or 3 on the remaining datasets while baselines excel on only one or two, and that by mean reciprocal rank over all six tasks it comes out ahead (Figure 2).",
+          "zh": "论文表 2 给出了与五个基线（MoLFormer、MolBERT、ChemBERTa-2、MolCLR、FP-GNN）对比的 ROC-AUC。CL-MFAP 在 E. coli MIC 上最优，在 H. influenzae MIC 上第二，与 MoLFormer 的差距在误差范围内；它在 BBBP 与 Bioavailability 上都不是最优。作者的说法是：CL-MFAP 在其余数据集上均排在前 2 至前 3，而基线通常只在一两个数据集上突出；按六个任务的平均倒数排名（MRR）它整体领先（图 2）。"
+        },
+        {
+          "en": "Two numbers worth keeping in mind when reading the table. First, the Bioavailability column is where CL-MFAP is clearly weakest (0.60 against MolBERT's 0.75). Second, the headline E. coli MIC figure in the text is 0.854 +/- 0.037, which Table 2 rounds to 0.85 +/- 0.04.",
+          "zh": "读表时有两个数字值得记住。第一，Bioavailability 一列是 CL-MFAP 明显最弱处（0.60，而 MolBERT 为 0.75）。第二，正文中 E. coli MIC 的代表数值是 0.854 +/- 0.037，表 2 四舍五入为 0.85 +/- 0.04。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Model",
+            "zh": "模型"
+          },
+          "E. coli MIC",
+          "H. influenzae MIC",
+          "BBBP",
+          "PAMPA",
+          {
+            "en": "Bioavailability",
+            "zh": "Bioavailability"
+          },
+          "BACE"
+        ],
+        "rows": [
+          [
+            "CL-MFAP",
+            "0.85 +/- 0.04",
+            "0.87 +/- 0.02",
+            "0.93 +/- 0.01",
+            "0.76 +/- 0.03",
+            "0.60 +/- 0.03",
+            "0.88 +/- 0.01"
+          ],
+          [
+            "MoLFormer",
+            "0.71 +/- 0.01",
+            "0.88 +/- 0.02",
+            "0.93 +/- 0.01",
+            "0.72 +/- 0.03",
+            "0.72 +/- 0.06",
+            "0.87 +/- 0.02"
+          ],
+          [
+            "MolBERT",
+            "0.77 +/- 0.00",
+            "0.87 +/- 0.03",
+            "0.97 +/- 0.01",
+            "0.73 +/- 0.05",
+            "0.75 +/- 0.08",
+            "0.89 +/- 0.02"
+          ],
+          [
+            "ChemBERTa-2",
+            "0.74 +/- 0.03",
+            "0.86 +/- 0.02",
+            "0.97 +/- 0.01",
+            "0.67 +/- 0.03",
+            "0.70 +/- 0.07",
+            "0.81 +/- 0.01"
+          ],
+          [
+            "MolCLR",
+            "0.71 +/- 0.01",
+            "0.86 +/- 0.02",
+            "0.93 +/- 0.01",
+            "0.76 +/- 0.02",
+            "0.63 +/- 0.16",
+            "0.86 +/- 0.01"
+          ],
+          [
+            "FP-GNN",
+            "0.75 +/- 0.02",
+            "0.87 +/- 0.02",
+            "0.94 +/- 0.01",
+            "0.75 +/- 0.01",
+            "0.75 +/- 0.04",
+            "0.87 +/- 0.01"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Source of the table: Table 2, ROC-AUC on the six downstream property prediction datasets.",
+          "zh": "上表来源：表 2，六个下游性质预测数据集上的 ROC-AUC。"
+        },
+        {
+          "en": "Ablation on the graph path (Table 3, Table A5): CL-MFAP (GTE + BRA) ranks first in 5 of 6 tasks against its four variants. Adding an MPNN branch in parallel with the GTE weakened the model and was dropped; replacing GTE by MPNN alone was clearly worse.",
+          "zh": "图通路消融（表 3、表 A5）：CL-MFAP（GTE + BRA）在 6 个任务中有 5 个优于其四个变体。与 GTE 并行加一条 MPNN 通路会削弱模型，故未采用；仅用 MPNN 替代 GTE 则明显更差。"
+        },
+        {
+          "en": "Modality ablation (Table A2): removing graphs is catastrophic (E. coli MIC 0.875 -> 0.541, BBBP 0.941 -> 0.656); removing SMILES or fingerprints costs a few points each.",
+          "zh": "模态消融（表 A2）：去掉分子图影响最严重（E. coli MIC 0.875 -> 0.541，BBBP 0.941 -> 0.656）；去掉 SMILES 或指纹各损失数个百分点。"
+        },
+        {
+          "en": "ChEMBL pretraining helps but is not decisive (Table A4): dropping it lowers ROC-AUC in 5 of 6 tasks, for example E. coli MIC 0.854 -> 0.824 and BBBP 0.933 -> 0.900.",
+          "zh": "ChEMBL 预训练有帮助但非决定性（表 A4）：去掉预训练后 6 个任务中有 5 个 ROC-AUC 下降，例如 E. coli MIC 0.854 -> 0.824、BBBP 0.933 -> 0.900。"
+        },
+        {
+          "en": "Representation quality by RePRA (Table A6): CL-MFAP has the lowest S_AD (0.008) among the pretrained language models and the lowest S_IR (1.317); lower is better on both. FP-GNN has a lower S_AD (0.007) but a higher S_IR (1.434).",
+          "zh": "RePRA 表示质量（表 A6）：在各预训练语言模型中 CL-MFAP 的 S_AD 最低（0.008），S_IR 也最低（1.317）；两项均越低越好。FP-GNN 的 S_AD 更低（0.007），但 S_IR 更高（1.434）。"
+        },
+        {
+          "en": "Case study (Appendix A.5): after fine-tuning on E. coli MIC, screening ZINC250k gave 9,389 compounds predicted active with 100% probability; ADMET-SAR filtering plus Lipinski (at most one violation), TPSA 20-130 square angstrom and log solubility between -1 and -5 left 7,358; from the top 1,000 by probability and ADMET score, two candidates (ZINC20591249, ZINC8758881) showed high MACCS but low MAP4C similarity to levofloxacin and ciprofloxacin, i.e. functional similarity with structural novelty.",
+          "zh": "案例研究（附录 A.5）：在 E. coli MIC 上微调后筛选 ZINC250k，得到 9,389 个以 100% 概率预测为活性的化合物；经 ADMET-SAR 过滤并施加 Lipinski 规则（最多违反 1 条）、TPSA 20-130 平方埃、log 溶解度在 -1 至 -5 之间，剩余 7,358 个；在按概率与 ADMET 分数排序的前 1,000 个中，有两个候选（ZINC20591249、ZINC8758881）对 levofloxacin 与 ciprofloxacin 表现为 MACCS 相似度高而 MAP4C 相似度低，即功能相似而结构新颖。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the CL-MFAP model page and use the Demo tab to see the request format, then use Export request JSON to take that payload away. The preview output on this site is an illustrative placeholder, not a CL-MFAP prediction. Research models run separately on your own machine.",
+          "zh": "在本平台上：打开 CL-MFAP 模型页，在 Demo 标签页查看请求格式，再用 Export request JSON 导出该请求体。本站的预览输出是示意性的占位内容，并非 CL-MFAP 的真实预测。研究模型需在自己的机器上单独运行。"
+        },
+        {
+          "en": "Locally: the README gives a pip-based environment plus two platform-specific package lists, local_pip_list.txt for a local desktop and canada_pip_list.txt for Compute Canada. Three installs need care: apex must be built from the 22.04-dev branch with CUDA_HOME and TORCH_CUDA_ARCH_LIST set and a one-line patch to apex/amp/_initialize.py; pytorch-fast-transformers is installed per the linked upstream issue; the Visualizer package is installed from source. Note the README's package list contains a typo, pip install orch-sparse, where torch-sparse is meant.",
+          "zh": "本地运行：README 给出基于 pip 的环境，以及两份平台专用包清单——本地桌面用 local_pip_list.txt，Compute Canada 用 canada_pip_list.txt。三处安装需留意：apex 需从 22.04-dev 分支源码编译，并设置 CUDA_HOME 与 TORCH_CUDA_ARCH_LIST，还要对 apex/amp/_initialize.py 做一行修改；pytorch-fast-transformers 按其上游 issue 的说明安装；Visualizer 需从源码安装。另注意 README 的包清单有一处拼写错误：pip install orch-sparse 实应为 torch-sparse。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# 1.3.1 main packages (verbatim from README; note the 'orch-sparse' typo for torch-sparse)\npip install transformers\npip install rdkit\npip install torch-scatter\npip install orch-sparse\npip install torch-cluster\npip install torch-spline-conv\npip install torch-geometric \npip install pytorch_lightning\npip install pytorch-fast-transformers\n\n# 1.3.2 install apex\ngit clone https://github.com/NVIDIA/apex\ncd apex\ngit checkout 22.04-dev\nexport CUDA_HOME=/usr/local/cuda-11.7 # Change to your cuda path\nexport TORCH_CUDA_ARCH_LIST=\"7.0\" # Depend on cuda version\n# then edit apex/amp/_initialize.py line 2:\n#   #from torch._six import string_classes\n#   string_classes = str\npython -m pip install -v --disable-pip-version-check --no-cache-dir --no-build-isolation --global-option=\"--cpp_ext\" --global-option=\"--cuda_ext\" ./\n\n# 1.3.4 install visualizer\ngit clone https://github.com/luo3300612/Visualizer.git\ncd Visualizer\npip install bytecode\npython setup.py install\n\n# 2. prepare dataset: test.csv with head \"smiles\" -> data/zinc/\n\n# 3. predict\n./run_prediction.sh          # local desktop\n./run_prediction_remote.sh   # Compute Canada\n# result: result/test_result/results_test.csv"
+      },
+      "bullets": [
+        {
+          "en": "The README for this repository is served from the master branch, not main; the raw file is at https://raw.githubusercontent.com/CLMFAP/CLMFAP_Ver.1/master/README.md.",
+          "zh": "本仓库的 README 位于 master 分支而非 main；raw 文件地址为 https://raw.githubusercontent.com/CLMFAP/CLMFAP_Ver.1/master/README.md 。"
+        },
+        {
+          "en": "The paper's own code link points to https://github.com/CLMFAP/CLMFAP, while the catalog entry and the README read here point to https://github.com/CLMFAP/CLMFAP_Ver.1.",
+          "zh": "论文给出的代码链接是 https://github.com/CLMFAP/CLMFAP ，而本平台目录条目与这里读到的 README 对应的是 https://github.com/CLMFAP/CLMFAP_Ver.1 。"
+        },
+        {
+          "en": "Fine-tuning requires a pretrained checkpoint path (model_path). No checkpoint is published in the README, so a local run starts from pretraining unless the authors share weights.",
+          "zh": "微调需要提供预训练权重路径（model_path）。README 未发布任何权重，因此除非作者提供权重，本地运行只能从预训练开始。"
+        }
+      ]
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "paragraphs": [
+        {
+          "en": "The paper has no separate limitations section; its conclusion states only the forward-looking plan to integrate cross-domain modules and further refine the multimodal contrastive learning algorithm to improve generalisation. What the results themselves show is narrower competence than the summary suggests: on BBBP and Bioavailability CL-MFAP is beaten by MolBERT and others, and Bioavailability (640 compounds) is its weakest column by a wide margin. The claim it supports is antibiotic-related property prediction, not general ADMET prediction.",
+          "zh": "论文没有单独的局限性章节，结论部分只给出前瞻性计划：整合跨领域模块、进一步改进多模态对比学习算法以提升泛化能力。而结果本身显示的能力范围比概述更窄：在 BBBP 与 Bioavailability 上 CL-MFAP 不如 MolBERT 等模型，其中 Bioavailability（640 个化合物）差距最大。论文能支撑的论断是抗生素相关性质预测，而非通用 ADMET 预测。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "No published weights. Inference needs a pretrained checkpoint, and none ships with the README, so the repository is currently a training recipe rather than a ready predictor.",
+          "zh": "无公开权重。推理需要预训练检查点，而 README 未附带任何权重，因此目前该仓库更像训练配方而非可直接使用的预测器。"
+        },
+        {
+          "en": "GPU and build cost. Pretraining was done on an NVIDIA A100; the environment needs a source build of apex against a matching CUDA version, including a manual patch, which is the most fragile step for a new user.",
+          "zh": "GPU 与编译成本。预训练在 NVIDIA A100 上完成；环境需针对匹配的 CUDA 版本源码编译 apex，还要手工改一行代码，这是新用户最易出错的一步。"
+        },
+        {
+          "en": "Domain scope of the pretraining corpus. ChEMBL bioactive drug-like molecules were chosen deliberately over broader libraries such as PubChem, so behaviour on chemistry far from that distribution is untested in the paper.",
+          "zh": "预训练语料的领域范围。作者刻意选择 ChEMBL 的类药活性分子而非 PubChem 等更广的库，因此论文未检验模型在远离该分布的化学空间上的表现。"
+        },
+        {
+          "en": "Thresholded labels. The two MIC datasets are binarised at 8 ug/mL (E. coli) and 4 ug/mL (H. influenzae); a score near the decision boundary carries whatever ambiguity those cut-offs introduce, and MIC values themselves are assay-dependent.",
+          "zh": "标签经阈值化。两个 MIC 数据集分别以 8 ug/mL（E. coli）和 4 ug/mL（H. influenzae）二分；靠近决策边界的分数会继承这些阈值带来的模糊性，而 MIC 本身又依赖具体实验方法。"
+        },
+        {
+          "en": "The case-study candidates are computational only: virtual screening, ADMET-SAR predictions and fingerprint similarity. The paper reports no experimental validation of them.",
+          "zh": "案例研究中的候选分子完全来自计算：虚拟筛选、ADMET-SAR 预测与指纹相似度。论文未报告对它们的实验验证。"
+        },
+        {
+          "en": "One naming inconsistency to be aware of when reading the paper: Section 3.1 once expands BRA as 'bidirectional relation aggregation', while Section 3.1.2 and the rest of the paper use 'Bi-level Routing Attention'.",
+          "zh": "读论文时需注意一处命名不一致：3.1 节曾把 BRA 展开为 bidirectional relation aggregation，而 3.1.2 节及全文其余部分用的是 Bi-level Routing Attention。"
+        },
+        {
+          "en": "Ablation caveat stated by the authors: the fingerprint-radius evaluations in Table A1 were fine-tuned for 3 epochs rather than the 20 used for the final model, because of time constraints.",
+          "zh": "作者自述的消融说明：表 A1 中指纹半径的评测因时间限制只微调了 3 个 epoch，而最终模型用的是 20 个 epoch。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "ChEMBL24",
+      "description": {
+        "en": "Chemical Database of Bioactive Molecules; bioactive, drug-like compounds.",
+        "zh": "生物活性分子化学数据库，收录具有类药性质的活性化合物。"
+      },
+      "size": "1,591,020 SMILES after processing (from 1.6 million bioactive molecules, as stated in paper)",
+      "role": {
+        "en": "Multimodal contrastive pretraining, split 80/10/10",
+        "zh": "多模态对比预训练，按 80/10/10 划分"
+      }
+    },
+    {
+      "name": "E. coli MIC (COADD)",
+      "description": {
+        "en": "MIC against Escherichia coli, binarised active (1) if MIC <= 8 ug/mL.",
+        "zh": "针对大肠杆菌的 MIC，MIC <= 8 ug/mL 记为活性（1）。"
+      },
+      "size": "~100,000 compounds (as stated in paper)",
+      "role": {
+        "en": "Downstream fine-tuning and the main antibiotic benchmark; also the case study",
+        "zh": "下游微调与主要抗生素基准；并用于案例研究"
+      }
+    },
+    {
+      "name": "H. influenzae MIC (ChEMBL)",
+      "description": {
+        "en": "MIC against Haemophilus influenzae, binarised active (1) if MIC <= 4 ug/mL.",
+        "zh": "针对流感嗜血杆菌的 MIC，MIC <= 4 ug/mL 记为活性（1）。"
+      },
+      "size": "3,341 compounds (as stated in paper)",
+      "role": {
+        "en": "Downstream benchmark for a low-data strain",
+        "zh": "数据量较小菌株的下游基准"
+      }
+    },
+    {
+      "name": "BACE",
+      "description": {
+        "en": "MoleculeNet set of beta-secretase 1 binders; label 1 for a potential inhibitor.",
+        "zh": "MoleculeNet 的 beta-secretase 1 结合数据集，潜在抑制剂记为 1。"
+      },
+      "size": "1,512 compounds (as stated in paper)",
+      "role": {
+        "en": "Downstream benchmark",
+        "zh": "下游基准"
+      }
+    },
+    {
+      "name": "BBBP",
+      "description": {
+        "en": "MoleculeNet blood-brain barrier penetration set, labelled p / np.",
+        "zh": "MoleculeNet 血脑屏障穿透数据集，标签为 p / np。"
+      },
+      "size": "2,038 compounds (as stated in paper)",
+      "role": {
+        "en": "Downstream benchmark",
+        "zh": "下游基准"
+      }
+    },
+    {
+      "name": "PAMPA",
+      "description": {
+        "en": "Parallel artificial membrane permeability assay; 1 for high permeability, 0 for low.",
+        "zh": "平行人工膜渗透性实验；高渗透记为 1，低渗透记为 0。"
+      },
+      "size": "NCATS set 2,035 compounds; approved-drugs set 142 drugs (as stated in paper)",
+      "role": {
+        "en": "Downstream benchmark",
+        "zh": "下游基准"
+      }
+    },
+    {
+      "name": "Bioavailability",
+      "description": {
+        "en": "Oral bioavailability of drugs.",
+        "zh": "药物的口服生物利用度。"
+      },
+      "size": "640 compounds (as stated in paper)",
+      "role": {
+        "en": "Downstream benchmark; CL-MFAP's weakest task",
+        "zh": "下游基准；CL-MFAP 表现最弱的任务"
+      }
+    },
+    {
+      "name": "ESOL",
+      "description": {
+        "en": "Estimated solubility set with measured log solubility in mol/L.",
+        "zh": "溶解度数据集，含以 mol/L 为单位的实测 log 溶解度。"
+      },
+      "size": "902 compounds (as stated in paper)",
+      "role": {
+        "en": "Labels for the RePRA representation-quality analysis",
+        "zh": "RePRA 表示质量分析的标签"
+      }
+    },
+    {
+      "name": "ZINC250k",
+      "description": {
+        "en": "250,000-compound subset of ZINC, used as the screening library.",
+        "zh": "ZINC 的 25 万化合物子集，用作筛选库。"
+      },
+      "size": "250,000 compounds (subset of ZINC, which the paper describes as over 230 million compounds)",
+      "role": {
+        "en": "Virtual screening in the E. coli case study",
+        "zh": "E. coli 案例研究中的虚拟筛选"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, local copy at workbench/science/paper-sources/cl-mfap.pdf, full 19 pages read as text (abstract, Sections 1-5, Appendices A.1-A.5 including Tables 1-3 and A1-A8)",
+    "README at https://github.com/CLMFAP/CLMFAP_Ver.1 (raw file read from the master branch: https://raw.githubusercontent.com/CLMFAP/CLMFAP_Ver.1/master/README.md; the main branch returns 404)",
+    "Teammate-verified method summary for cl-mfap in workbench/design/paper-briefs-representation-screening.json"
+  ]
+}

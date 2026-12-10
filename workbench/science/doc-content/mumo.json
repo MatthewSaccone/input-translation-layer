@@ -1,0 +1,693 @@
+{
+  "id": "mumo",
+  "tagline": {
+    "en": "A multimodal molecular property prediction model that fuses 2D topology and 3D geometry into one structural prior and injects it late into a SMILES state-space backbone, for researchers who need robust ADMET and physico-chemical predictions.",
+    "zh": "面向需要稳健 ADMET 与理化性质预测的研究者：把 2D 拓扑与 3D 几何融合成统一结构先验，并在后半段注入 SMILES 状态空间主干的多模态分子性质预测模型。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES with 2D/3D graph features",
+      "zh": "带图与几何特征的 SMILES"
+    },
+    "outputs": {
+      "en": "Per-molecule property value or probability",
+      "zh": "每个分子的性质值或概率"
+    }
+  },
+  "paper": {
+    "title": "Structure-Aware Fusion with Progressive Injection for Multimodal Molecular Representation Learning",
+    "authors": "Zihao Jing, Yan Sun, Yan Yi Li, Sugitha Janarthanan, Alana Deng, Pingzhao Hu",
+    "venue": "39th Conference on Neural Information Processing Systems (NeurIPS 2025); arXiv:2510.23640v1, 24 Oct 2025",
+    "url": "https://arxiv.org/abs/2510.23640",
+    "bibtex": "@inproceedings{jing2025mumo,\n  title        = {MuMo: Multimodal Molecular Representation Learning via Structural Fusion and Progressive Injection},\n  author       = {Jing, Zihao and Sun, Yan and Li, Yan Yi and Janarthanan, Sugitha and Deng, Alana and Hu, Pingzhao},\n  booktitle    = {Advances in Neural Information Processing Systems (NeurIPS)},\n  year         = {2025}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Molecular property prediction replaces part of experimental screening, and the paper cites a Tufts estimate of over $2.6 billion to develop one drug, much of it spent on inefficient early-stage trials. Recent work therefore combines SMILES strings, 2D graphs and 3D geometries. Sequence models (MolBERT, MoLFormer, ChemBERTa) exploit mature language modelling but lose structural fidelity through serialization; graph models (GCN, HiGNN, FP-GNN) keep 2D connectivity but have no geometric awareness; 3D models (SchNet, DimeNet, Uni-Mol) encode coordinates and bond angles but depend on force-field conformers, which is expensive and fragile for large flexible molecules.",
+          "zh": "分子性质预测可以替代部分实验筛选。论文引用 Tufts 的估计：开发一个新药平均花费超过 26 亿美元，其中很大一部分来自早期试验的低效。因此近期工作开始组合 SMILES、2D 图和 3D 几何。序列模型（MolBERT、MoLFormer、ChemBERTa）能利用成熟的语言建模，但序列化会丢失结构细节；图模型（GCN、HiGNN、FP-GNN）保留 2D 连接性，却缺少几何感知；3D 模型（SchNet、DimeNet、Uni-Mol）编码坐标和键角，但依赖力场生成的构象，对大而柔性的分子既昂贵又不稳定。"
+        },
+        {
+          "en": "The paper names two specific failures. (1) Conformer-dependent fusion is unreliable: RDKit conformers of the same molecule differ clearly in the rotation and orientation of terminal groups (Figure 1a) even though SMILES and 2D topology are identical, which changes surface area, spatial constraints and therefore the predicted property; and chemically distinct drugs such as ibuprofen and ketoprofen have DimeNet conformer embeddings that overlap heavily in PCA space (Figure 1b). (2) Modality collapse comes from naive fusion: early concatenation or token-level attention treats all modalities as equally clean and semantically aligned, so a noisy 3D signal can dominate and distort the others. This motivates asymmetric fusion, where structure is auxiliary guidance delivered at the right time.",
+          "zh": "论文指出两个具体问题。（1）依赖构象的融合不可靠：同一分子的 RDKit 构象在末端基团的旋转与取向上差异明显（Figure 1a），尽管 SMILES 和 2D 拓扑完全相同，但表面积与空间约束随之改变，预测性质也跟着变；而化学上不同的药物（如 ibuprofen 与 ketoprofen）的 DimeNet 构象嵌入在 PCA 空间中大面积重叠（Figure 1b）。（2）朴素融合导致模态塌缩：早期拼接或 token 级注意力把各模态当作同样干净、语义对齐的信号，噪声较大的 3D 信号可能压过并扭曲其他模态。这促使作者转向非对称融合——把结构信息当作辅助引导，并在恰当时机注入。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above (paper Figure 2) shows two pathways. A structural fusion stream turns the 2D graph and 3D geometry into a unified structural prior; a semantic sequence stream tokenizes and embeds the SMILES string and carries it through 16 stacked Attention-Mamba blocks as the main stream. The structural prior is injected into the main stream only in the later layers, through dedicated attention, so the sequence can first build its own context. The final molecular representation is the structurally enhanced sequence output.",
+          "zh": "上方方法图（论文 Figure 2）展示两条通路。结构融合流把 2D 图与 3D 几何转成统一结构先验；语义序列流把 SMILES 分词、嵌入后，作为主干流经 16 层 Attention-Mamba 模块。结构先验只在后半段通过专门的注意力层注入主干，让序列先建立自身语义上下文。最终分子表示即为经结构增强的序列输出。"
+        },
+        {
+          "en": "The two components are the Structured Fusion Pipeline (SFP) and Progressive Injection (PI); the README also calls the injection module Injection-Enhanced Attention (IEA).",
+          "zh": "两个核心组件是 Structured Fusion Pipeline（SFP）与 Progressive Injection（PI）；README 也把注入模块称为 Injection-Enhanced Attention（IEA）。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Unified Graph: T = (V, E, G), where V are atoms with feature vectors, E are bonds with features, and G holds geometric linkages between bond pairs (e_ij, e_jk) sharing a central atom, each a triplet (l_ij, l_jk, theta_ijk) of two bond lengths and the angle between them. Rotational invariance of this representation is proved in Appendix A.1; with a 6 A distance graph, multi-layer message passing can implicitly reconstruct dihedral angles (Appendix A.3).",
+          "zh": "Unified Graph：T = (V, E, G)。V 是带特征向量的原子，E 是带特征的化学键，G 记录共享中心原子的键对 (e_ij, e_jk) 之间的几何连接，每条为三元组 (l_ij, l_jk, theta_ijk)，即两个键长与其夹角。附录 A.1 证明了该表示的旋转不变性；在 6 A 距离图上，多层消息传递可隐式重建二面角（附录 A.3）。"
+        },
+        {
+          "en": "Geometry-aware substructure partitioning (GSP): BRICS rules are extended to the spatial graph by cutting a subset of topological edges, giving a segmented graph of disconnected subgraphs while keeping the remaining connectivity and angular constraints. Message passing runs on both the global graph and the segmented graph, and the two node embeddings are combined by a gated fusion (Equations 6-7) that balances coarse global semantics against fine-grained local features.",
+          "zh": "几何感知子结构划分（GSP）：把 BRICS 规则扩展到空间图，切断部分拓扑边，得到由互不相连子图组成的分割图，同时保留其余连接性与角度约束。全局图与分割图分别做消息传递，两组节点嵌入通过门控融合（公式 6–7）结合，在粗粒度全局语义与细粒度局部特征之间取得平衡。"
+        },
+        {
+          "en": "Injection Enhanced Attention (Algorithm 2), per fusion layer: (1) extract node embeddings from the batched graph and unbatch them into per-molecule structural priors; (2) self-attention over the sequence, then bidirectional cross-attention (structure attends to sequence, sequence attends to structure); (3) global-pool the updated structural prior and add it, scaled by alpha and layer-normalized, into the [GTK] global token of the sequence, then pass the updated graph forward.",
+          "zh": "Injection Enhanced Attention（Algorithm 2），每个融合层执行：（1）从批图取出节点嵌入并解批，得到每个分子的结构先验；（2）先对序列做自注意力，再做双向交叉注意力（结构关注序列、序列关注结构）；（3）对更新后的结构先验做全局池化，乘系数 alpha 后以残差方式加到序列的 [GTK] 全局 token 上并做层归一化，然后把更新后的图继续向前传递。"
+        },
+        {
+          "en": "Structural prior evolution: Mamba blocks are the backbone, so instead of layerwise token-to-token attention the model keeps a recurrent latent state z that evolves across layers, z(t+1) = A z(t) + B_s h_s(t) + B_g g(t) and h_s(t+1) = C z(t+1) + D h_s(t) (Equation 8). The structural prior g therefore persists and keeps influencing later layers without disrupting local token interactions.",
+          "zh": "结构先验演化：主干采用 Mamba 模块，不依赖逐层的 token 间注意力，而是维护一个跨层演化的隐状态 z：z(t+1) = A z(t) + B_s h_s(t) + B_g g(t)，h_s(t+1) = C z(t+1) + D h_s(t)（公式 8）。结构先验 g 因此可以持续存在并影响后续层，而不扰乱局部 token 之间的交互。"
+        },
+        {
+          "en": "Pretraining: masked language modelling (MLM) on ChEMBL-1.6M, followed by task-specific fine-tuning. Hyperparameters (Table 10): hidden size 768, 16 Attention-Mamba layers, 12 attention heads, SILU activation inside Mamba, LayerNorm, attention dropout 0.1, batch size 512, learning rate 1e-4 with a cosine schedule and 2000 warmup steps, 2 epochs, gradient accumulation, bf16 mixed precision, about 5 hours on 4xA100-80GB. A substructure-level SMILES tokenizer keeps notations such as [C@H], [12C] and %10 as single tokens (Table 11).",
+          "zh": "预训练：在 ChEMBL-1.6M 上做掩码语言建模（MLM），随后针对各任务微调。超参数（Table 10）：隐藏维度 768、16 层 Attention-Mamba、12 个注意力头、Mamba 内部用 SILU 激活、LayerNorm、注意力 dropout 0.1、batch size 512、学习率 1e-4 配余弦调度与 2000 步 warmup、训练 2 个 epoch、启用梯度累积、bf16 混合精度，在 4xA100-80GB 上约 5 小时。子结构级 SMILES 分词器把 [C@H]、[12C]、%10 等记号保留为单个 token（Table 11）。"
+        },
+        {
+          "en": "Injection point: the first 8 layers model SMILES alone; injection runs from layer 9 to 16. A UMAP analysis (Figure 7, Appendix C.6) shows scaffold boundaries forming in layers 5-8 and separability staying stable once structure enters at layer 9.",
+          "zh": "注入位置：前 8 层只建模 SMILES，第 9–16 层进行注入。UMAP 分析（Figure 7，附录 C.6）显示第 5–8 层开始出现骨架边界，第 9 层引入结构信息后可分性保持稳定。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "Fine-tuning data starts as a CSV with a SMILES column and a label column. The README binds them with --data_column_name smiles and --label_column_name Y; for QM tasks the label name differs (for example u0_atom in QM7).",
+          "zh": "微调数据最初是带 SMILES 列和标签列的 CSV。README 用 --data_column_name smiles 与 --label_column_name Y 绑定列名；QM 任务的标签列名不同（例如 QM7 用 u0_atom）。"
+        },
+        {
+          "en": "The CSV is then preprocessed into JSONL with graph and geometry features, using preprocess/mol3d_processor.py (main function smiles2GeoGraph(), with batch helpers process_dataset_and_save_multithreaded() and generate_geotest_dataset_dir()). Required graph keys are x (node features), edge_index (2xE indices) and edge_attr (edge features); optional geometry/fragment keys are fra_edge_index, fra_edge_attr, ba_edge_index, ba_edge_attr, bafra_edge_index, bafra_edge_attr and cluster_idx (per-atom fragment membership). BRICS fragmentation and the geometry operations are the switches brics and geo_operation, both False for plain 2D processing. Local files go under ${DATA_DIR}/dataset/${DATATYPE}/${TASK_NAME}/ as train.jsonl, valid.jsonl and test.jsonl, with folder names matching the DATATYPE and TASK_NAME in the scripts (for example DATATYPE=tdc_geo_tox, TASK_NAME=LD50_Zhu). The already-processed datasets on the Hub can be used instead via --dataset_name and --dataset_config_name.",
+          "zh": "随后用 preprocess/mol3d_processor.py 把 CSV 处理成带图与几何特征的 JSONL（核心函数 smiles2GeoGraph()，批处理辅助函数 process_dataset_and_save_multithreaded() 与 generate_geotest_dataset_dir()）。必需的图字段为 x（节点特征）、edge_index（2xE 边索引）、edge_attr（边特征）；可选的几何/片段字段有 fra_edge_index、fra_edge_attr、ba_edge_index、ba_edge_attr、bafra_edge_index、bafra_edge_attr 和 cluster_idx（原子所属片段索引）。BRICS 切分与几何操作由 brics、geo_operation 两个开关控制，纯 2D 处理时都设 False。本地文件放在 ${DATA_DIR}/dataset/${DATATYPE}/${TASK_NAME}/ 下，命名为 train.jsonl、valid.jsonl、test.jsonl，目录名需与脚本中的 DATATYPE、TASK_NAME 一致（如 DATATYPE=tdc_geo_tox、TASK_NAME=LD50_Zhu）。也可直接用 Hub 上已处理好的数据集，通过 --dataset_name 与 --dataset_config_name 指定。"
+        },
+        {
+          "en": "3D coordinates are produced inside the pipeline: the paper generates a conformer from SMILES and optimizes it with the MMFF optimizer (Figure 2b), so no coordinate file is required from the user.",
+          "zh": "3D 坐标在流程内部生成：论文从 SMILES 生成构象并用 MMFF 优化器优化（Figure 2b），用户无需自备坐标文件。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "# before processing (README section 3.2)\nsmiles,Y\nCCO,1\nCC(=O)O,0"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The model produces one molecular representation per molecule (the structurally enhanced sequence output), and a task head turns it into a prediction. For classification the reported quantity is a score ranked by AUROC, so values are class scores in [0, 1] and only their ordering matters for the metric; for regression the output is the property value in the dataset unit (for example MAE in mg/kg-derived LD50 units on TDC LD50, RMSE in log units on ESOL). The paper also uses the pooled embedding directly for molecular similarity: Euclidean distance between two molecules’ embeddings correlates with Tanimoto distance and with MCS atom count (Figure 6, Appendix C.7).",
+          "zh": "模型为每个分子输出一个分子表示（经结构增强的序列输出），再由任务头转为预测。分类任务以 AUROC 评估，输出是 [0, 1] 区间的类别分数，对指标而言只有排序重要；回归任务输出该数据集单位下的性质数值（例如 TDC LD50 以 MAE 衡量，ESOL 以对数单位的 RMSE 衡量）。论文也直接使用池化嵌入做分子相似性分析：两个分子嵌入之间的欧氏距离与 Tanimoto 距离、MCS 原子数相关（Figure 6，附录 C.7）。"
+        },
+        {
+          "en": "Metric conventions follow each benchmark: AUROC for classification, MAE for TDC regression, RMSE for MoleculeNet regression, and all numbers are means with standard deviations over 5 runs or the 5 official TDC folds. Higher AUROC and R2 are better; lower MAE and RMSE are better.",
+          "zh": "指标沿用各基准的惯例：分类用 AUROC，TDC 回归用 MAE，MoleculeNet 回归用 RMSE；所有数值为 5 次运行或 TDC 官方 5 折的均值与标准差。AUROC、R2 越高越好，MAE、RMSE 越低越好。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Pretraining uses ChEMBL-1.6M: 1.6 million curated bioactive molecules with experimentally validated properties. The authors chose it over ZINC (mostly synthetically accessible fragments) and PubChem (very broad and noisy) for chemical quality and biological relevance, and argue from their own ablation (Appendix D.2) that scaling to full PubChem (>10M molecules) gives no consistent downstream gain.",
+          "zh": "预训练使用 ChEMBL-1.6M：160 万条经整理、带实验验证性质的生物活性分子。作者认为相比 ZINC（多为可合成片段）和 PubChem（范围极广且噪声大），ChEMBL 的化学质量与生物相关性更好；其消融（附录 D.2）也表明扩展到完整 PubChem（>1000 万分子）并不能带来一致的下游提升。"
+        },
+        {
+          "en": "Evaluation covers 29 tasks: 14 from Therapeutics Data Commons (TDC, ADMET-focused, official 5-fold scaffold splits and leaderboard baselines), 12 from MoleculeNet, and 3 chemical tasks from Reaxtica (catalytic activity and reaction yield, with their official splits). MoleculeNet single-task classification uses the official scaffold split; multi-task classification and regression use random splits, because scaffold splitting leaves regression sets too small. MoleculeNet runs use 5 generated splits at train:valid:test = 8:1:1. QM7/QM8/QM9 are evaluated separately (Tables 2 and 5); the authors deliberately exclude QM9 from the main MoleculeNet selection because its conformers come from energy optimization and are conformer-noise sensitive, which is the problem the method targets.",
+          "zh": "评测覆盖 29 个任务：14 个来自 Therapeutics Data Commons（TDC，聚焦 ADMET，采用官方 5 折 scaffold 划分与排行榜基线），12 个来自 MoleculeNet，3 个来自 Reaxtica 的化学任务（催化活性与反应产率，沿用其官方划分）。MoleculeNet 的单任务分类用官方 scaffold 划分；多任务分类与回归用随机划分，因为 scaffold 划分会让回归集过小。MoleculeNet 实验生成 5 组划分，比例 train:valid:test = 8:1:1。QM7/QM8/QM9 单独评测（Table 2 与 Table 5）；作者在主 MoleculeNet 选择中特意排除 QM9，因为其构象来自能量优化、对构象噪声敏感，而这正是本方法要解决的问题。"
+        },
+        {
+          "en": "MoleculeNet datasets used (paper Table 12):",
+          "zh": "所用 MoleculeNet 数据集（论文 Table 12）："
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Category",
+            "zh": "类别"
+          },
+          {
+            "en": "Task type",
+            "zh": "任务类型"
+          },
+          {
+            "en": "Molecules",
+            "zh": "分子数"
+          },
+          {
+            "en": "Split",
+            "zh": "划分"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          }
+        ],
+        "rows": [
+          [
+            "BACE",
+            {
+              "en": "Biophysics",
+              "zh": "生物物理"
+            },
+            {
+              "en": "Classification (1 task)",
+              "zh": "分类（1 个任务）"
+            },
+            "1513",
+            {
+              "en": "Scaffold",
+              "zh": "Scaffold"
+            },
+            "AUROC"
+          ],
+          [
+            "BBBP",
+            {
+              "en": "Physiology",
+              "zh": "生理"
+            },
+            {
+              "en": "Classification (1 task)",
+              "zh": "分类（1 个任务）"
+            },
+            "2039",
+            {
+              "en": "Scaffold",
+              "zh": "Scaffold"
+            },
+            "AUROC"
+          ],
+          [
+            "Tox21",
+            {
+              "en": "Physiology",
+              "zh": "生理"
+            },
+            {
+              "en": "Classification (12 tasks)",
+              "zh": "分类（12 个任务）"
+            },
+            "7831",
+            {
+              "en": "Random",
+              "zh": "随机"
+            },
+            "AUROC"
+          ],
+          [
+            "SIDER",
+            {
+              "en": "Physiology",
+              "zh": "生理"
+            },
+            {
+              "en": "Classification (27 tasks)",
+              "zh": "分类（27 个任务）"
+            },
+            "1427",
+            {
+              "en": "Random",
+              "zh": "随机"
+            },
+            "AUROC"
+          ],
+          [
+            "ClinTox",
+            {
+              "en": "Physiology",
+              "zh": "生理"
+            },
+            {
+              "en": "Classification (2 tasks)",
+              "zh": "分类（2 个任务）"
+            },
+            "1478",
+            {
+              "en": "Random",
+              "zh": "随机"
+            },
+            "AUROC"
+          ],
+          [
+            "ESOL",
+            {
+              "en": "Physical chemistry",
+              "zh": "物理化学"
+            },
+            {
+              "en": "Regression (1 task)",
+              "zh": "回归（1 个任务）"
+            },
+            "1128",
+            {
+              "en": "Random",
+              "zh": "随机"
+            },
+            "RMSE"
+          ],
+          [
+            "Lipophilicity",
+            {
+              "en": "Physical chemistry",
+              "zh": "物理化学"
+            },
+            {
+              "en": "Regression (1 task)",
+              "zh": "回归（1 个任务）"
+            },
+            "4200",
+            {
+              "en": "Random",
+              "zh": "随机"
+            },
+            "RMSE"
+          ],
+          [
+            "FreeSolv",
+            {
+              "en": "Physical chemistry",
+              "zh": "物理化学"
+            },
+            {
+              "en": "Regression (1 task)",
+              "zh": "回归（1 个任务）"
+            },
+            "642",
+            {
+              "en": "Random",
+              "zh": "随机"
+            },
+            "RMSE"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "The released datasets (Hugging Face) are zihaojing/MuMo-Pretraining for pretraining and zihaojing/MuMo-Finetuning for fine-tuning (AMES, BBBP, DILI, LD50_Zhu, Lipophilicity and others), already processed with graph and geometry features and split into train/validation/test per task.",
+          "zh": "公开数据集（Hugging Face）：预训练用 zihaojing/MuMo-Pretraining，微调用 zihaojing/MuMo-Finetuning（含 AMES、BBBP、DILI、LD50_Zhu、Lipophilicity 等），均已处理好图与几何特征，并按任务划分 train/validation/test。"
+        }
+      ]
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Baselines span 3D-aware models (FP-GNN, Uni-Mol), 2D graph models (HiGNN, GCN, D-MPNN, AttentiveFP, AttrMasking, ContextPred, the AutoML pipeline DeepMol) and pretrained sequence models (GROVER, MoLFormer, MolBERT, ChemBERTa-2, TranFoxMol). Note that the numbers reported differ between the paper abstract and the README: the abstract says 29 benchmark tasks from TDC and MoleculeNet with first place on 22 of them, Section 4.2 of the same paper says an average 2.7% gain across 21 TDC and MoleculeNet tasks ranking first on 17, and the README abstract says 22 tasks ranking first on 17. The average improvement of 2.7% over the best baseline per task and the 27% LD50 gain are consistent across all three.",
+          "zh": "基线涵盖 3D 感知模型（FP-GNN、Uni-Mol）、2D 图模型（HiGNN、GCN、D-MPNN、AttentiveFP、AttrMasking、ContextPred，以及 AutoML 流程 DeepMol）和预训练序列模型（GROVER、MoLFormer、MolBERT、ChemBERTa-2、TranFoxMol）。需要注意论文摘要与 README 的计数并不一致：摘要称在 TDC 与 MoleculeNet 的 29 个基准任务上有 22 个排第一；同一篇论文 4.2 节写的是在 21 个 TDC 与 MoleculeNet 任务上平均提升 2.7%、其中 17 个排第一；README 摘要写的是 22 个任务、17 个排第一。三处一致的是“对每个任务的最佳基线平均提升 2.7%”和 LD50 上最高 27% 的提升。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Task",
+            "zh": "任务"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "MuMo",
+            "zh": "MuMo"
+          },
+          {
+            "en": "Best baseline in the table",
+            "zh": "表中最佳基线"
+          },
+          {
+            "en": "Source",
+            "zh": "出处"
+          }
+        ],
+        "rows": [
+          [
+            "LD50 (TDC)",
+            "MAE ↓",
+            "0.426 ± 0.031",
+            {
+              "en": "DeepMol 0.589 ± 0.006",
+              "zh": "DeepMol 0.589 ± 0.006"
+            },
+            {
+              "en": "Table 1; the paper calls this up to 27% better",
+              "zh": "Table 1；论文称提升最高达 27%"
+            }
+          ],
+          [
+            "PPBR (TDC)",
+            "MAE ↓",
+            "7.324 ± 0.323",
+            {
+              "en": "DMPNN 8.158 ± 0.314",
+              "zh": "DMPNN 8.158 ± 0.314"
+            },
+            "Table 1"
+          ],
+          [
+            "Caco-2 (TDC)",
+            "MAE ↓",
+            "0.315 ± 0.055",
+            {
+              "en": "FP-GNN 0.326 ± 0.040",
+              "zh": "FP-GNN 0.326 ± 0.040"
+            },
+            "Table 1"
+          ],
+          [
+            "LIPO (TDC)",
+            "MAE ↓",
+            "0.448 ± 0.007",
+            {
+              "en": "DMPNN 0.448 ± 0.014",
+              "zh": "DMPNN 0.448 ± 0.014"
+            },
+            "Table 1"
+          ],
+          [
+            "BBB (TDC)",
+            "AUROC ↑",
+            "0.899 ± 0.014",
+            {
+              "en": "ContextPred 0.897 ± 0.004",
+              "zh": "ContextPred 0.897 ± 0.004"
+            },
+            "Table 1"
+          ],
+          [
+            "Pgp (TDC)",
+            "AUROC ↑",
+            "0.942 ± 0.019",
+            {
+              "en": "FP-GNN 0.930 ± 0.007",
+              "zh": "FP-GNN 0.930 ± 0.007"
+            },
+            "Table 1"
+          ],
+          [
+            "Bioavailability (TDC)",
+            "AUROC ↑",
+            "0.714 ± 0.021",
+            {
+              "en": "ContextPred 0.671 ± 0.026",
+              "zh": "ContextPred 0.671 ± 0.026"
+            },
+            "Table 1"
+          ],
+          [
+            "CYP-Avg (TDC)",
+            "AUROC ↑",
+            "0.880 ± 0.017",
+            {
+              "en": "FP-GNN 0.866 ± 0.004",
+              "zh": "FP-GNN 0.866 ± 0.004"
+            },
+            "Table 1"
+          ],
+          [
+            "ClinTox (MoleculeNet)",
+            "AUROC ↑",
+            "0.985 ± 0.011",
+            {
+              "en": "ChemBERTa-2 0.933 ± 0.054",
+              "zh": "ChemBERTa-2 0.933 ± 0.054"
+            },
+            "Table 1"
+          ],
+          [
+            "BBBP-scaffold (MoleculeNet)",
+            "AUROC ↑",
+            "0.957 ± 0.011",
+            {
+              "en": "MolBERT 0.949 ± 0.013",
+              "zh": "MolBERT 0.949 ± 0.013"
+            },
+            "Table 1"
+          ],
+          [
+            "ESOL (MoleculeNet)",
+            "RMSE ↓",
+            "0.536 ± 0.061",
+            {
+              "en": "MolBERT / GROVER 0.617",
+              "zh": "MolBERT / GROVER 0.617"
+            },
+            "Table 1"
+          ],
+          [
+            "FreeSolv (MoleculeNet)",
+            "RMSE ↓",
+            "1.082 ± 0.088",
+            {
+              "en": "FP-GNN 1.106 ± 0.195",
+              "zh": "FP-GNN 1.106 ± 0.195"
+            },
+            "Table 1"
+          ],
+          [
+            "QM9 HOMO/LUMO/GAP",
+            "MAE ↓",
+            "0.0030 ± 1e-05",
+            {
+              "en": "Uni-Mol2 1.1B 0.0035 ± 1e-05",
+              "zh": "Uni-Mol2 1.1B 0.0035 ± 1e-05"
+            },
+            {
+              "en": "Table 2 (MuMo 505M)",
+              "zh": "Table 2（MuMo 505M）"
+            }
+          ],
+          [
+            "QM8 (MoleculeNet)",
+            "MAE ↓",
+            "0.0111 ± 0.0001",
+            {
+              "en": "Uni-Mol 0.0156 ± 0.0001",
+              "zh": "Uni-Mol 0.0156 ± 0.0001"
+            },
+            "Table 5"
+          ],
+          [
+            "HTE (Reaxtica, reaction yield)",
+            "R2 ↑",
+            "0.873 ± 0.002",
+            {
+              "en": "Reaxtica 0.87",
+              "zh": "Reaxtica 0.87"
+            },
+            "Table 3"
+          ],
+          [
+            "CPA (Reaxtica, catalytic activity)",
+            "MAE ↓",
+            "0.144 ± 0.000",
+            {
+              "en": "Reaxtica 0.144",
+              "zh": "Reaxtica 0.144"
+            },
+            "Table 3"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "QM7/8/9: best on 7 of 10 tasks (Tables 2 and 5). MuMo 505M beats Uni-Mol2 1.1B on HOMO/LUMO/GAP, alpha and Cv, but is clearly worse on mu (0.400 versus 0.089) and R2 (18.08 versus 4.265), and ties on ZPVE (0.0005). On QM7 it is 42.8 against Uni-Mol 41.8.",
+          "zh": "QM7/8/9：10 个任务中 7 个最优（Table 2、Table 5）。MuMo 505M 在 HOMO/LUMO/GAP、alpha 和 Cv 上优于 Uni-Mol2 1.1B，但在 mu（0.400 对 0.089）和 R2（18.08 对 4.265）上明显更差，ZPVE 持平（0.0005）。QM7 上为 42.8，Uni-Mol 为 41.8。"
+        },
+        {
+          "en": "SFP ablation (Table 4): using sequence alone drops performance by 13.11%; removing 3D geometry (no SUG) drops it 7.46%; removing geometry-aware substructure partitioning (no GSP) drops it 3.00%; removing both drops it 7.29%.",
+          "zh": "SFP 消融（Table 4）：只用序列下降 13.11%；去掉 3D 几何（无 SUG）下降 7.46%；去掉几何感知子结构划分（无 GSP）下降 3.00%；两者都去掉下降 7.29%。"
+        },
+        {
+          "en": "Injection timing (Table 6): MuMo injects at layers 9-16 and is the best setting. Full injection at 1-16 is 1.85% worse, early injection at 1-8 is 2.96% worse, late injection at 13-16 is 4.40% worse, and no injection at all is 18.91% worse. Progressive injection beats a fixed structural prior by 6.28% (Table 7).",
+          "zh": "注入时机（Table 6）：MuMo 在第 9–16 层注入，效果最佳。全程注入（1–16 层）差 1.85%，早期注入（1–8 层）差 2.96%，晚期注入（13–16 层）差 4.40%，完全不注入差 18.91%。渐进式注入比固定结构先验好 6.28%（Table 7）。"
+        },
+        {
+          "en": "Pretraining dynamics (Figure 4): adding the 2D graph to SMILES lowers both training and validation loss and speeds convergence; adding geometry on top gives the lowest loss at every step. Efficiency comparison: MuMo is 505M parameters pretrained on 1.6M molecules in 5 hours on 4xA100-80GB, versus Uni-Mol-v2 at 1.1B parameters on 884M molecules needing an estimated 1-3 weeks on 64xA100-80GB.",
+          "zh": "预训练动态（Figure 4）：在 SMILES 之上加入 2D 图可同时降低训练与验证损失并加快收敛；再加入几何信息则在所有步数上损失最低。效率对比：MuMo 为 505M 参数，在 160 万分子上用 4xA100-80GB 预训练 5 小时；Uni-Mol-v2 为 1.1B 参数、884M 分子，估计需要 64xA100-80GB 训练 1–3 周。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab, which shows the request format for this model; fill it in and use \"Export request JSON\" to save the request. The outputs in the preview are illustrative placeholders, not real predictions - this site does not run inference for MuMo.",
+          "zh": "在本平台：打开模型页面并切换到 Demo 标签页，可以看到该模型的请求格式；填写后用 \"Export request JSON\" 导出请求。预览中的结果只是示意占位，并非真实预测——本站不为 MuMo 运行推理。"
+        },
+        {
+          "en": "Locally (commands verbatim from the README): create the conda environment from environment.yml, matching the cuda-toolkit version in it to your NVIDIA driver and to the CUDA version PyTorch was compiled with. The Mamba backbone needs causal-conv1d and mamba-ssm built from source with --no-deps --no-build-isolation so they do not overwrite your PyTorch, NumPy and Transformers versions; if you prefer a plain Transformer, the repository provides the MuMoFormerPretrain class and scripts/pretrain/mumo_former.sh instead, with the same configs at every training stage. Then edit init_env.sh, set BASE_DIR and DATA_DIR without trailing slashes, and source it in every new shell before any script.",
+          "zh": "本地运行（命令照抄 README）：用 environment.yml 创建 conda 环境，其中 cuda-toolkit 版本要与本机 NVIDIA 驱动以及编译 PyTorch 所用的 CUDA 版本一致。Mamba 主干需要从源码安装 causal-conv1d 和 mamba-ssm，并加 --no-deps --no-build-isolation，以免覆盖已配置好的 PyTorch、NumPy 和 Transformers 版本；如果更倾向使用普通 Transformer，仓库提供 MuMoFormerPretrain 模型类与 scripts/pretrain/mumo_former.sh，各训练阶段的配置需保持一致。随后编辑 init_env.sh，设置 BASE_DIR 与 DATA_DIR（结尾不要带斜杠），并在每个新终端里先 source 再运行脚本。"
+        },
+        {
+          "en": "The pretrained checkpoint zihaojing/MuMo-Pretrained is loaded with a custom loader rather than AutoModel: read the config with AutoConfig.from_pretrained(repo, trust_remote_code=True) and the tokenizer with AutoTokenizer, then call model.load_model.load_model(config, tokenizer, model_args), with model_args.model_class set to \"MuMoPretrain\" for pretraining or inference and \"MuMoFinetune\" for fine-tuning (where task_type must be \"classification\" or \"regression\"). The authors pretrain on 4xA100-80GB and fine-tune on 2xA100-80GB with DeepSpeed, and state the whole reproduction fits in 24 hours on 4xA100-80GB.",
+          "zh": "预训练权重 zihaojing/MuMo-Pretrained 需用自定义加载函数而非 AutoModel：先用 AutoConfig.from_pretrained(repo, trust_remote_code=True) 读配置、AutoTokenizer 读分词器，再调用 model.load_model.load_model(config, tokenizer, model_args)；其中 model_args.model_class 预训练或推理时为 \"MuMoPretrain\"，微调时为 \"MuMoFinetune\"（此时 task_type 需设为 \"classification\" 或 \"regression\"）。作者在 4xA100-80GB 上预训练、2xA100-80GB 上配 DeepSpeed 微调，并称在 4xA100-80GB 上 24 小时内可复现全部结果。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# 1) environment (conda recommended)\nconda env create -f environment.yml\nconda activate mumo\n\n# optional Mamba backbone (otherwise use the MuMoFormerPretrain class\n# and scripts/pretrain/mumo_former.sh)\ngit clone https://github.com/Dao-AILab/causal-conv1d.git\npip install --no-deps --no-build-isolation ./causal-conv1d\ngit clone https://github.com/state-spaces/mamba.git\npip install --no-deps --no-build-isolation ./mamba\n\n# 2) set paths in init_env.sh, then source it in every new shell\nexport BASE_DIR=/path/to/your/MuMo\nexport DATA_DIR=/path/to/your/data\nexport HF_HOME=${DATA_DIR}/hf_cache\nexport PYTHONPATH=${BASE_DIR}:${PYTHONPATH}\nsource init_env.sh\n\n# 3) pretrain from scratch (datasets download automatically)\nbash ./scripts/pretrain/mumo.sh\n\n# 4) fine-tune\nbash scripts/sft_tdc/classfication/AMES.sh\nbash scripts/sft_tdc/regression/LD50.sh\nbash scripts/sft_QM/qm7.sh\n\n# 5) batch inference (virtual screening) with a fine-tuned checkpoint\nbash scripts/infer/infer_ic50.sh\n\n# NOTE: the README's clone URL is https://github.com/selmiss/MuMo.git,\n# while this catalog lists the model under zihao-jing/MuMo."
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "From the paper (Appendix B.3): like most molecular learning frameworks, MuMo needs fine-tuning for every downstream task, which is resource-intensive when data or compute is limited. The authors plan a more general multitask framework; the conclusion likewise calls the current model task-specific rather than a general-purpose backbone.",
+          "zh": "论文自述（附录 B.3）：与多数分子学习框架一样，MuMo 对每个下游任务都需要微调，在数据或算力有限时成本较高。作者计划发展更通用的多任务框架；结论同样指出当前模型是任务专用的，还不是通用主干。"
+        },
+        {
+          "en": "Not uniformly best: Tox-Avg on TDC stays below FP-GNN, and on QM9 the dipole moment mu and R2 are far behind Uni-Mol2 - geometry is auxiliary here, so tasks that genuinely require precise 3D quantities are not its strength.",
+          "zh": "并非全面领先：TDC 的 Tox-Avg 低于 FP-GNN；QM9 上偶极矩 mu 与 R2 明显落后于 Uni-Mol2——这里几何信息只是辅助，因此真正依赖精确 3D 物理量的任务并非其强项。"
+        },
+        {
+          "en": "Compute: fine-tuning needs at least 24 GB of GPU memory and can run on a single RTX 4090; a 1000-molecule dataset takes 10-20 minutes to train (Appendix C.5.2). Pretraining from scratch takes about 5 hours on 4xA100-80GB.",
+          "zh": "算力：微调至少需要 24 GB 显存，可在单张 RTX 4090 上运行；1000 个分子的数据集训练约需 10–20 分钟（附录 C.5.2）。从头预训练在 4xA100-80GB 上约 5 小时。"
+        },
+        {
+          "en": "Only the pretrained checkpoint zihaojing/MuMo-Pretrained is released; no fine-tuned task checkpoint is listed, so reproducing a benchmark number means running the fine-tuning script yourself. Per-task hyperparameters are not enumerated in the paper, which refers to the released code instead.",
+          "zh": "仅公开了预训练权重 zihaojing/MuMo-Pretrained，没有列出任何微调后的任务权重，因此复现某个基准数值需要自行运行微调脚本。论文也没有逐一列出各任务的超参数，而是指向公开代码。"
+        },
+        {
+          "en": "Preprocessing is heavy: the 3D path generates and MMFF-optimizes a conformer per molecule and builds the unified graph with BRICS fragments and geometry links, which is why the repository ships multithreaded converters. Results may shift slightly with a different GPU or batch size (README).",
+          "zh": "预处理较重：3D 路径需为每个分子生成构象并用 MMFF 优化，再构建含 BRICS 片段与几何连接的统一图，这也是仓库提供多线程转换脚本的原因。README 提示换用不同 GPU 或 batch size 时结果会略有变化。"
+        },
+        {
+          "en": "Environment fragility: the conda environment, cuda-toolkit, NVIDIA driver and the CUDA version PyTorch was built with must all line up, and causal-conv1d / mamba-ssm must be installed from source without dependency resolution. The README offers the Transformer variant as a fallback if Mamba cannot be installed.",
+          "zh": "环境较脆弱：conda 环境、cuda-toolkit、NVIDIA 驱动与编译 PyTorch 所用的 CUDA 版本必须互相匹配，causal-conv1d / mamba-ssm 还须从源码安装且不解析依赖。若装不上 Mamba，README 提供 Transformer 变体作为替代。"
+        },
+        {
+          "en": "Inconsistent task counts between the paper abstract (29 tasks, first on 22), the paper body (21 tasks, first on 17) and the README (22 tasks, first on 17); and the two sources give different titles for the same work. Check against the arXiv version before citing a count.",
+          "zh": "任务计数在三处不一致：论文摘要为 29 个任务、22 个第一；论文正文为 21 个任务、17 个第一；README 为 22 个任务、17 个第一。两处来源对同一工作还给出了不同标题。引用具体计数前请先核对 arXiv 版本。"
+        },
+        {
+          "en": "Repository address: the paper and the README point at github.com/selmiss/MuMo, while this catalog lists the model under zihao-jing/MuMo; use the URL that actually resolves for you.",
+          "zh": "仓库地址：论文与 README 指向 github.com/selmiss/MuMo，而本目录把该模型列在 zihao-jing/MuMo 下；请使用实际可访问的地址。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "ChEMBL-1.6M",
+      "description": {
+        "en": "Curated bioactive molecules with experimentally validated properties; chosen over ZINC and PubChem for chemical quality and biological relevance.",
+        "zh": "经整理的生物活性分子，带实验验证的性质；因化学质量与生物相关性优于 ZINC、PubChem 而被选用。"
+      },
+      "size": "1.6 million molecules",
+      "url": "https://www.ebi.ac.uk/chembl/",
+      "role": {
+        "en": "Masked-language-modelling pretraining (2 epochs)",
+        "zh": "掩码语言建模预训练（2 个 epoch）"
+      }
+    },
+    {
+      "name": "Therapeutics Data Commons (TDC)",
+      "description": {
+        "en": "ADMET and therapeutic benchmarks with standardized splits and leaderboards (BBB, HIA, Pgp, Bioavailability, DILI, hERG, Ames, CYP2C9/2D6/3A4 inhibition, LD50, Caco-2, PPBR, Lipophilicity).",
+        "zh": "带标准划分与排行榜的 ADMET 及治疗相关基准（BBB、HIA、Pgp、Bioavailability、DILI、hERG、Ames、CYP2C9/2D6/3A4 抑制、LD50、Caco-2、PPBR、Lipophilicity）。"
+      },
+      "size": "14 tasks",
+      "url": "https://tdcommons.ai/",
+      "role": {
+        "en": "Benchmark; official 5-fold scaffold splits",
+        "zh": "基准测试；官方 5 折 scaffold 划分"
+      }
+    },
+    {
+      "name": "MoleculeNet",
+      "description": {
+        "en": "BACE, BBBP, Tox21, SIDER, ClinTox, ESOL, Lipophilicity, FreeSolv, plus QM7/QM8/QM9 evaluated separately.",
+        "zh": "包含 BACE、BBBP、Tox21、SIDER、ClinTox、ESOL、Lipophilicity、FreeSolv，QM7/QM8/QM9 单独评测。"
+      },
+      "size": "12 tasks; 642-7,831 molecules per dataset (Table 12)",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Benchmark; scaffold split for single-task classification, random otherwise, 5 splits at 8:1:1",
+        "zh": "基准测试；单任务分类用 scaffold 划分，其余用随机划分，生成 5 组 8:1:1 划分"
+      }
+    },
+    {
+      "name": "Reaxtica",
+      "description": {
+        "en": "Reaction-level benchmarks for catalytic activity (CPA) and reaction yield (BHC, HTE), used with their official splits and baselines.",
+        "zh": "反应级基准，涵盖催化活性（CPA）与反应产率（BHC、HTE），沿用其官方划分与基线。"
+      },
+      "size": "3 tasks reported in the main results (4 datasets evaluated)",
+      "role": {
+        "en": "Benchmark for generalization beyond single molecules",
+        "zh": "用于验证跨越单分子范围的泛化能力"
+      }
+    },
+    {
+      "name": "QM9 (Uni-Mol-v2 protocol)",
+      "description": {
+        "en": "Quantum-chemistry properties: HOMO/LUMO/GAP, alpha, Cv, mu, R2, ZPVE.",
+        "zh": "量子化学性质：HOMO/LUMO/GAP、alpha、Cv、mu、R2、ZPVE。"
+      },
+      "size": "10 reported property tasks across QM7/QM8/QM9",
+      "url": "https://moleculenet.org/datasets-1",
+      "role": {
+        "en": "Conformer-sensitivity benchmark (Tables 2 and 5)",
+        "zh": "构象敏感性基准（Table 2 与 Table 5）"
+      }
+    },
+    {
+      "name": "ZINC-250k",
+      "description": {
+        "en": "Used only for the embedding-similarity analysis; neither MuMo nor the baselines were pretrained on it.",
+        "zh": "仅用于嵌入相似性分析；MuMo 与基线都未在其上预训练。"
+      },
+      "size": "20,000 sampled molecules, 10,000 random pairs",
+      "role": {
+        "en": "Molecular similarity analysis (Appendix C.7)",
+        "zh": "分子相似性分析（附录 C.7）"
+      }
+    }
+  ],
+  "sources": [
+    "PDF pp.1-10, 27, 29-33 (arXiv:2510.23640v1: abstract, Sections 1-5, Tables 1-7, Appendix B.3 limitations, C.4 pretraining, C.5 datasets/settings/compute, C.6-C.7 analyses, Tables 10-12)",
+    "README at https://raw.githubusercontent.com/zihao-jing/MuMo/main/README.md (sections 1-8: environment, init_env.sh, dataset layout and schema, preprocessing examples, checkpoint loading, run commands, citation)",
+    "Not read: Appendices A (proofs), B.1-B.2, C.1-C.3, D (extended ablations); figure images; repository source files other than those named in the README"
+  ]
+}

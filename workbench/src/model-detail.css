@@ -1,0 +1,126 @@
+/* Model detail page, laid out like Resources and My repository (marketplace.css):
+   full-width white surface, system font, pill tabs and buttons, blue accent.
+   Older hub/demo styles read the shared tokens below, so they follow light and dark mode. */
+.app.marketplace-mode .model-detail {
+  --md-soft: #f6f7f9;
+  --md-accent-soft: #eef3fc;
+  --text: var(--market-text);
+  --muted: var(--market-muted);
+  --border: var(--market-line);
+  --surface-line: var(--market-line);
+  --surface: var(--market-surface);
+  --panel: var(--market-surface);
+  --panel2: var(--md-soft);
+  --cyan: var(--market-accent);
+}
+html[data-theme=dark] .app.marketplace-mode .model-detail { --md-soft: #15212c; --md-accent-soft: #1b2b45; }
+.app.marketplace-mode .model-detail code,
+.app.marketplace-mode .model-detail pre,
+.app.marketplace-mode .model-detail .model-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.app.marketplace-mode .model-detail :where(h1, h2, h3, h4, strong, b, dd, td, th, label, p) { color: inherit; }
+
+/* Header: icon, name, actions (as an app's product page). */
+.model-detail-head { display: flex; align-items: center; gap: 20px; padding: 18px 0 22px; }
+.app.marketplace-mode .model-detail .model-detail-art { flex: none; width: 112px; height: 112px; border-radius: 24px; border: 1px solid var(--market-line); }
+.model-detail-title { min-width: 0; flex: 1; }
+.model-detail-title h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -.6px; }
+.app.marketplace-mode .model-detail-title p { margin: 0; font-size: 15px; color: var(--market-muted); }
+.model-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.model-detail-actions .market-pill { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; }
+.model-get { display: inline-flex; align-items: center; gap: 8px; }
+.model-get .market-row-actions { gap: 8px; }
+/* The main action is filled, as on a product page; the ring and "…" keep the Resources look. */
+.app.marketplace-mode .model-get > .market-pill:not(:disabled),
+.app.marketplace-mode .model-get .market-row-actions > .market-pill:not(.market-more):not(.market-owned) {
+  min-width: 80px; background: var(--market-accent); color: var(--market-surface);
+}
+.market-owned { display: inline-flex; align-items: center; cursor: default; color: var(--market-muted); }
+.market-owned:hover { box-shadow: none; }
+.model-get .market-ring { width: 34px; height: 34px; }
+
+/* One line of facts under the header. */
+.model-detail-info {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0 0 22px; padding: 14px 0;
+  border-block: 1px solid var(--market-line);
+}
+.model-detail-info > div { min-width: 0; padding: 0 12px; text-align: center; border-left: 1px solid var(--market-line); }
+.model-detail-info > div:first-child { border-left: 0; }
+.model-detail-info dt { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--market-muted); }
+.model-detail-info dd { margin: 5px 0 0; font-size: 14px; font-weight: 650; line-height: 1.35; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.model-detail-info a { color: var(--market-accent); text-decoration: none; }
+.model-detail-info a:hover { text-decoration: underline; }
+.app.marketplace-mode .model-detail .model-detail-tabs { margin: 0 0 24px; }
+
+/* Introduction */
+.app.marketplace-mode .model-detail .model-intro { display: block; margin: 0; }
+.app.marketplace-mode .model-detail .model-intro-main { max-width: none; }
+.app.marketplace-mode .model-detail .model-intro-lead { font-size: 17px; line-height: 1.6; margin: 0 0 18px; }
+.app.marketplace-mode .model-detail .model-intro-io > div { border-color: var(--market-line); border-radius: 16px; background: var(--market-surface); }
+.app.marketplace-mode .model-detail .model-intro-io dt { color: var(--market-muted); }
+.app.marketplace-mode .model-detail .model-intro-io dd { font-size: 14px; }
+.app.marketplace-mode .model-detail .doc-figure { border-color: var(--market-line); border-radius: 18px; overflow: hidden; background: var(--market-surface); }
+.app.marketplace-mode .model-detail .doc-figure figcaption { color: var(--market-muted); }
+.app.marketplace-mode .model-detail .model-intro-method h3 { font-size: 18px; font-weight: 650; margin: 24px 0 8px; }
+.app.marketplace-mode .model-detail .model-intro-method p { color: var(--market-text); font-size: 14px; line-height: 1.75; }
+
+/* Buttons from the shared Button component, shown as pills here. */
+.app.marketplace-mode .model-detail .button {
+  height: 34px; padding: 0 14px; border-radius: 999px; border: 0;
+  background: var(--market-pill); color: var(--market-accent); font-size: 13px; font-weight: 600; box-shadow: none;
+}
+.app.marketplace-mode .model-detail .button.primary { background: var(--market-text); color: var(--market-surface); }
+.app.marketplace-mode .model-detail .button:disabled { opacity: .55; }
+
+/* Demo: the steps and result panel have their own stylesheet (src/model-demo.css).
+   Buttons from the shared component stay pills here, and the tabs follow below. */
+.app.marketplace-mode .model-detail .tabs { display: flex; gap: 8px; padding: 0; border: 0; }
+.app.marketplace-mode .model-detail .tabs > button {
+  height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--market-pill); color: var(--market-muted); font-size: 13px; box-shadow: none;
+}
+.app.marketplace-mode .model-detail .tabs > button.active { background: var(--market-text); color: var(--market-surface); }
+.app.marketplace-mode .model-detail .tabs > button::after { display: none; }
+.app.marketplace-mode .model-detail .empty :is(h2, h3) { color: var(--market-text); }
+.app.marketplace-mode .model-detail .empty p { color: var(--market-muted); }
+.app.marketplace-mode .model-detail :is(textarea, select, input[type=text], input[type=number], .field input) {
+  border: 1px solid var(--market-line); border-radius: 10px; background: var(--market-control); color: var(--market-text);
+}
+.app.marketplace-mode .model-detail :is(textarea, select, input):focus { border-color: var(--market-accent); outline: 0; }
+.app.marketplace-mode .model-detail .field > span { color: var(--market-muted); font-size: 12px; }
+
+/* In the app, running the model on this Mac is the main action, so it is the filled
+   button and Get steps back to a plain pill. */
+.app.marketplace-mode .model-detail .model-detail-run:not(:disabled) { background: var(--market-accent); color: var(--market-surface); }
+.app.marketplace-mode .model-detail .model-detail-actions:has(.model-detail-run) .model-get > .market-pill:not(:disabled),
+.app.marketplace-mode .model-detail .model-detail-actions:has(.model-detail-run) .model-get .market-row-actions > .market-pill:not(.market-more):not(.market-owned) {
+  background: var(--market-pill); color: var(--market-accent);
+}
+
+/* Files */
+.app.marketplace-mode .model-detail .integration-page { padding: 0; max-width: none; }
+.app.marketplace-mode .model-detail .integration-page > h3,
+.app.marketplace-mode .model-detail .dl-model > h3 { margin: 0 0 12px; font-size: 22px; font-weight: 650; }
+.app.marketplace-mode .model-detail .integration-page > h3 { margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--market-line); }
+.app.marketplace-mode .model-detail .integration-page > p { color: var(--market-muted); font-size: 13px; margin: 0 0 14px; }
+.app.marketplace-mode .model-detail :is(.dl-item, .dl-route, .callout) { border: 1px solid var(--market-line); border-radius: 16px; background: var(--market-surface); color: var(--market-text); }
+.app.marketplace-mode .model-detail .callout { margin-top: 20px; background: var(--md-soft); border: 0; font-size: 13px; }
+.app.marketplace-mode .model-detail .dl-state { border: 1px dashed var(--market-line); border-radius: 18px; color: var(--market-muted); }
+.app.marketplace-mode .model-detail :is(.dl-item-main p, .dl-size, .dl-row, .dl-row.head) { color: var(--market-muted); border-color: var(--market-line); }
+.app.marketplace-mode .model-detail .dl-name { color: var(--market-text); }
+.app.marketplace-mode .model-detail .add-mine { border: 0; background: var(--market-pill); color: var(--market-accent); font-weight: 600; font-size: 12px; }
+.app.marketplace-mode .model-detail .dl-command { border-radius: 10px; }
+.app.marketplace-mode .model-detail table { border-color: var(--market-line); }
+.app.marketplace-mode .model-detail :is(th, td) { border-color: var(--market-line); color: var(--market-text); }
+.app.marketplace-mode .model-detail th { background: var(--md-soft); color: var(--market-muted); }
+
+@media (max-width: 900px) {
+  .model-detail-info { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px; }
+  .model-detail-info > div:nth-child(3n+1) { border-left: 0; }
+}
+@media (max-width: 760px) {
+  .model-detail-head { flex-wrap: wrap; gap: 14px; padding-top: 6px; }
+  .app.marketplace-mode .model-detail .model-detail-art { width: 72px; height: 72px; border-radius: 16px; }
+  .model-detail-title h1 { font-size: 24px; }
+  .model-detail-actions { width: 100%; justify-content: flex-start; }
+  .model-detail-info { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .model-detail-info > div { border-left: 0; }
+}

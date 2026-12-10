@@ -1,0 +1,480 @@
+{
+  "id": "mac-amp",
+  "tagline": {
+    "en": "A closed-loop LLM multi-agent system that designs antimicrobial peptide sequences optimised for activity, toxicity, structure and novelty at once.",
+    "zh": "一个闭环的大模型多智能体系统，同时针对活性、毒性、结构与新颖性优化抗菌肽序列。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Target bacterium plus AMP/MIC dataset",
+      "zh": "目标菌名与抗菌肽 MIC 数据集"
+    },
+    "outputs": {
+      "en": "Ranked peptide sequences with scores",
+      "zh": "排序后的肽序列与各项评分"
+    }
+  },
+  "paper": {
+    "title": "MAC-AMP: A Closed-Loop Multi-Agent Collaboration System for Multi-Objective Antimicrobial Peptide Design",
+    "authors": "Gen Zhou, Sugitha Janarthanan, Lianghong Chen, Pingzhao Hu",
+    "venue": "Published as a conference paper at ICLR 2026",
+    "url": "https://arxiv.org/abs/2602.14926",
+    "bibtex": "@inproceedings{zhou2026macamp,\n  title     = {MAC-AMP: A Closed-Loop Multi-Agent Collaboration System for Multi-Objective Antimicrobial Peptide Design},\n  author    = {Zhou, Gen and Janarthanan, Sugitha and Chen, Lianghong and Hu, Pingzhao},\n  booktitle = {International Conference on Learning Representations (ICLR 2026)},\n  year      = {2026},\n  note      = {Gen Zhou and Sugitha Janarthanan contributed equally},\n  eprint    = {2602.14926},\n  archivePrefix = {arXiv},\n  primaryClass  = {cs.AI}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Antimicrobial resistance is the paper's motivating problem, quantified with the figures it cites: bacterial AMR directly caused about 1.14 million deaths in 2021 and was associated with about 4.71 million, and between 2025 and 2050 it is projected to cause over 39 million deaths directly and be associated with 169 million. Antimicrobial peptides are short chains of amino acids from the innate immune system, attractive because of broad-spectrum activity, diverse mechanisms of action and a higher barrier to resistance than conventional antibiotics; their known bottlenecks are toxicity and hemolysis risk, insufficient in vivo stability and bioavailability, and manufacturability and cost.",
+          "zh": "论文的问题背景是抗微生物耐药性（AMR），并引用了具体数字：2021 年仅细菌性 AMR 就直接导致约 114 万人死亡、与约 471 万人死亡相关；预计 2025 至 2050 年间将直接导致超过 3900 万人死亡，并与 1.69 亿人死亡相关。抗菌肽（AMP）是来自先天免疫系统的短氨基酸链，其吸引力在于广谱活性、作用机制多样，以及比传统抗生素更高的耐药门槛；已知瓶颈则是毒性与溶血风险、体内稳定性与生物利用度不足、以及可制造性与成本。"
+        },
+        {
+          "en": "The gap the authors target is in how existing AI designers handle objectives. Most optimise activity alone, which tends to yield peptides with poor molecular properties, limited synthesizability and restricted novelty; those that do attempt multi-objective optimisation use static weighting or thresholding, which the paper says can cause reward hacking or diversity collapse. A second, more structural gap concerns LLM multi-agent systems: they coordinate well internally, but their outputs are natural-language narratives or heterogeneous scores, which are hard to turn into reproducible learning signals, and most are open-loop, depending on human-in-the-loop orchestration and trial-and-error prompting. Eureka had shown that an LLM can write and self-improve its own reward code, but that idea had not been combined with multi-agent consensus. MAC-AMP is positioned as the first fully autonomous closed-loop multi-agent system for AMP design, needing only a task description and an example dataset.",
+          "zh": "作者针对的空白在于现有 AI 设计方法如何处理多个目标。多数方法只优化活性，结果往往是分子性质不佳、可合成性有限、新颖性受限的肽；少数尝试多目标优化的方法采用静态加权或阈值，论文指出这会导致奖励投机（reward hacking）或多样性塌缩。第二个更结构性的空白出现在大模型多智能体系统上：它们内部协同良好，但输出是自然语言叙述或异构分数，难以转化为可复现的学习信号，且大多是开环的，依赖人在回路的编排与试错式提示。Eureka 已证明大模型可以自己编写并迭代改进奖励代码，但这一思路尚未与多智能体共识结合。MAC-AMP 的定位是首个面向抗菌肽设计的全自动闭环多智能体系统，只需一份任务描述与一个示例数据集。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "As the figure above shows, MAC-AMP runs a closed loop through six interconnected modules, from an input module to an output module. The only user input is the name of the target bacterium and an example dataset of AMPs with their MIC values. Four modules do the work: Property Prediction, AI-Simulated Peer Review, RL Refinement, and Peptide Generation. Information travels between them through structured system logs with six fields - stage number (0, 1, 2, or IN for inner-loop sandbox logs), the reward function F, the signals Sa, Sb and Sc, and the meta-review text T - which is also what makes the run auditable.",
+          "zh": "如上方方法图所示，MAC-AMP 通过六个相互连接的模块运行一个闭环，从输入模块开始、到输出模块结束。用户唯一需要提供的是目标菌名和一份含 MIC 值的示例抗菌肽数据集。真正干活的是四个模块：性质预测、AI 模拟同行评审、强化学习精炼、肽生成。模块之间通过结构化系统日志传递信息，日志含六个字段——阶段号（0、1、2，或代表内循环沙盒日志的 IN）、奖励函数 F、信号 Sa、Sb、Sc，以及元评审文本 T——这也是整个流程可审计的基础。"
+        },
+        {
+          "en": "Step 1, Property Prediction. A target-specific MIC predictor is trained automatically for each target from the user's dataset: an LLM-based regressor adapted from BERT AmPEP60 that fine-tunes ProtBERT by transfer learning, using an 8:1:1 train:validation:test split. Its raw MIC output is mapped through a sigmoid-shaped function into an antibacterial activity score in [0, 1], higher meaning lower MIC. Five external tools supply the rest. The module's outputs are then split by access privilege: S, the explicit reward signal, holds the activity score (Sa) and the AMP likelihood score (Sb); V, the auxiliary evidence constraining generation, holds toxicity (Va), structural reliability (Vb), physicochemical summaries (Vc) and template similarity (Vd).",
+          "zh": "第一步，性质预测。系统会用用户的数据集为每个靶标自动训练一个靶标专用 MIC 预测器：这是一个基于大模型的回归器，改自 BERT AmPEP60，通过迁移学习微调 ProtBERT，按 8:1:1 划分训练/验证/测试集。其原始 MIC 输出经一个 sigmoid 型函数映射为 [0, 1] 的抗菌活性分数，分数越高表示 MIC 越低。其余性质由五个外部工具给出。该模块的输出按访问权限分为两类：S 是显式奖励信号，含活性分数（Sa）与 AMP 似然分数（Sb）；V 是约束生成的辅助证据，含毒性（Va）、结构可靠性（Vb）、理化性质摘要（Vc）与模板相似度（Vd）。"
+        },
+        {
+          "en": "Step 2, AI-Simulated Peer Review. Three independent Reviewer agents (GPT-5, Gemini 2.5 and Perplexity) each score a candidate along four dimensions: efficiency (EFF), safety (SAFE), developmental sequence structure (DevStruct) and originality (Orig). To make free text quantifiable, each dimension has a weighted lexicon subtable of Tags written ID(State, Weight), where State is discrete and encoded numerically (for example Low = -1, Medium = 0, High = 1). A Reviewer writes a free-text comment, then self-annotates by selecting up to four IDs, creating a Tag for each and assigning a confidence score p; the dimension score is the sum of weighted Tags scaled by p. An Area Chair agent aggregates the three reviews, drafts a meta-comment per dimension, groups Tags by ID and resolves semantic conflicts, then applies a divergence penalty based on State discrepancies. It emits a four-line delimited meta-review text (T) and the average meta score (Sc). Dimensions, criteria and lexicon weights are fixed in a one-on-one preparatory meeting between a human expert and the agent and registered as injectable knowledge, which is where the task is made domain-specific.",
+          "zh": "第二步，AI 模拟同行评审。三个相互独立的审稿人代理（GPT-5、Gemini 2.5、Perplexity）各自从四个维度给候选肽打分：效能（EFF）、安全性（SAFE）、可开发的序列结构（DevStruct）、原创性（Orig）。为使自由文本可量化，每个维度配一张加权词表子表，其中标签写作 ID(State, Weight)，State 取离散值并数值化编码（例如 Low = -1、Medium = 0、High = 1）。审稿人先写自由文本评语，再自我标注：从词表中选最多四个 ID，为每个生成一个标签，并给出置信度 p；维度分数为加权标签之和再乘以置信度。主席（Area Chair）代理汇总三份评审，为每个维度起草元评语，按 ID 归并标签并消解语义冲突，再依据 State 的分歧施加分歧惩罚。它输出四行分隔的元评审文本（T）与平均元分数（Sc）。维度、评价标准与词表权重在人类专家与代理的一对一准备会议中确定，并注册为可注入知识——任务的领域专一性正是在这里确立的。"
+        },
+        {
+          "en": "Step 3, RL Refinement, is where consensus becomes code. The CS-based Reward Design agent reads the stage index, the current reward function F and the batch-level explicit signals S = (Sa, Sb, Sc), and deliberately ignores the meta-review texts so as to stay on observable signals and their mathematical properties. In parallel the Biomedical-Based Reward Alignment agent reads only the meta-review texts and proposes alignment-oriented revisions. A rule-based validator then filters candidates for executability and constraint compliance, leaving a candidate set of three reward functions. The module clones the Peptide Generation module into a sandbox, runs short simulated training for each candidate, and an RL Reward Decision agent picks the best by Pareto optimisation; the choice and the sandbox logs go back to the CS-Biomedical team. This inner loop runs three times.",
+          "zh": "第三步，强化学习精炼，是把共识变成代码的环节。计算机科学侧的奖励设计代理读取阶段号、当前奖励函数 F 与 batch 级显式信号 S = (Sa, Sb, Sc)，并刻意忽略元评审文本，以便专注于可观测信号及其数学性质。与之并行，生物医学侧的奖励对齐代理只读元评审文本，提出面向对齐的修改建议。随后由基于规则的校验器筛查候选奖励的可执行性与约束合规性，留下三个候选奖励函数。该模块把肽生成模块克隆进沙盒，为每个候选跑一段短模拟训练，再由 RL 奖励决策代理按 Pareto 优化选出最优者；所选结果与沙盒日志返回给计算机科学-生物医学奖励设计团队。该内循环执行三次。"
+        },
+        {
+          "en": "Step 4, Peptide Generation. The selected reward is compiled into a PPO objective. The generator is inherited from the AMP-Designer architecture: a GPT-2 autoregressive model with a trainable soft prompt that injects domain prior knowledge. Generated peptides go back through Property Prediction and Peer Review, producing batch-level meta-review texts and scores that feed the PPO loss and update the generator every epoch. A stage is 15 epochs under one reward function and PPO strategy; at the end of each stage the RL module aggregates the logs and redesigns the reward, and this adaptive redesign happens three times. The PPO objective itself (Equations 1-5) is the standard clipped surrogate with a sequence-level reward: token-wise value estimates are averaged into a sequence baseline, the advantage is batch-standardised, and the total loss adds a value-regression term and subtracts an entropy term, weighted by cv and ce.",
+          "zh": "第四步，肽生成。所选奖励被编译成 PPO 目标。生成器沿用 AMP-Designer 的架构：一个带可训练软提示（soft prompt）的 GPT-2 自回归模型，软提示用于注入领域先验知识。生成的肽再次经过性质预测与同行评审，产生 batch 级的元评审文本与分数，用于计算 PPO 损失并每个 epoch 更新生成器参数。一个 stage 定义为同一奖励函数与 PPO 策略下的 15 个 epoch；每个 stage 结束时，RL 模块汇总日志并重新设计奖励，这种自适应重设共进行三次。PPO 目标本身（式 1-5）是标准的带裁剪替代目标，奖励在序列级别给出：token 级价值估计取平均得到序列基线，优势在 batch 内标准化，总损失再加上价值回归项、减去按 cv 与 ce 加权的熵正则项。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Macrel 1.5: sequence-based AMP classifier, AMP likelihood score in [0, 1], higher means more likely to be an AMP.",
+          "zh": "Macrel 1.5：基于序列的 AMP 分类器，输出 [0, 1] 的 AMP 似然分数，越高表示越可能是抗菌肽。"
+        },
+        {
+          "en": "ToxinPred 3.0: sequence-based general peptide toxicity predictor, probability in [0, 1], higher means higher toxicity risk.",
+          "zh": "ToxinPred 3.0：基于序列的通用肽毒性预测器，输出 [0, 1] 的概率，越高表示毒性风险越大。"
+        },
+        {
+          "en": "OmegaFold v1: predicts 3D structure from sequence and gives a per-residue pLDDT in [0, 1] used as the structural reliability indicator, higher meaning higher confidence.",
+          "zh": "OmegaFold v1：从序列预测三维结构，并给出每个残基 [0, 1] 的 pLDDT，作为结构可靠性指标，越高表示置信度越高。"
+        },
+        {
+          "en": "Biopython 1.85 ProtParam: a concise text summary of physicochemical properties such as length, molecular weight, theoretical isoelectric point and GRAVY.",
+          "zh": "Biopython 1.85 的 ProtParam：输出理化性质的简要文本摘要，如长度、分子量、理论等电点与 GRAVY。"
+        },
+        {
+          "en": "Foldseek 10: structure and sequence alignment giving a normalised similarity in [0, 1]. It selects the 10 best example AMPs from the user's dataset (the lowest MIC values) as structural templates and scores candidates against them.",
+          "zh": "Foldseek 10：结构与序列比对，输出 [0, 1] 的归一化相似度。它从用户数据集中选出 MIC 最低的 10 条示例抗菌肽作为结构模板，并据此为候选打分。"
+        },
+        {
+          "en": "Target-specific MIC predictor: ProtBERT fine-tuned via transfer learning from BERT AmPEP60, retrained per target on the user's dataset with an 8:1:1 split.",
+          "zh": "靶标专用 MIC 预测器：由 BERT AmPEP60 迁移学习微调 ProtBERT 得到，针对每个靶标用用户数据集按 8:1:1 重新训练。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "What the system asks of the user is small and stated plainly in the paper: the target bacterium name, and an example dataset containing AMPs and their associated MIC values. Everything else - the MIC predictor, the reward function, the review criteria weighting - is derived inside the loop.",
+          "zh": "系统对用户的要求很少，论文也写得直白：目标菌名，以及一份含抗菌肽及其对应 MIC 值的示例数据集。其余内容——MIC 预测器、奖励函数、评审标准的权重——都在闭环内部推导得出。"
+        },
+        {
+          "en": "The repository README does not document the file format for that dataset, so the exact column names and file type are not stated by either source. What the paper does specify is the content and preprocessing the authors applied: sequences in IUPAC single-letter codes, standardised by converting to uppercase, removing whitespace and retaining only canonical IUPAC letters; entries with non-standard residues excluded; duplicate sequences removed; replicate MIC measurements for the same sequence aggregated by geometric mean into a single value; MIC in ug/mL, log10-transformed to serve as the label.",
+          "zh": "仓库 README 没有写明该数据集的文件格式，因此两份来源都未给出确切的列名与文件类型。论文明确说明的是其内容与作者所做的预处理：序列用 IUPAC 单字母码表示，统一转为大写、去除空白字符、仅保留标准 IUPAC 字母；含非标准残基的条目被剔除；重复序列被去除；同一序列的重复 MIC 测量按几何平均合并为单值；MIC 单位为 ug/mL，取 log10 变换后作为标签。"
+        },
+        {
+          "en": "The code block below is therefore an illustration (inferred) of the fields the paper describes, not a format copied from the repository. Check it against the repository's own loader before relying on it.",
+          "zh": "因此下面的代码块只是对论文所述字段的示意（推断），并非从仓库照搬的格式。在依赖它之前，请先与仓库自身的数据加载代码核对。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "# illustration only (inferred) - the repository does not document the file format\n# sequence: IUPAC single-letter codes, uppercase, canonical residues only\n# mic_ug_ml: geometric mean over replicate measurements; the model uses log10(MIC) as the label\nsequence,mic_ug_ml\nGIGKFLHSAKKFGKAFVGEIMNS,8.0\nKWKLFKKIGAVLKVL,4.0\nFLPIIAKLLSGLL,16.0"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "Per candidate peptide you get a sequence plus the property record assembled by the Property Prediction module. Four scores carry the paper's headline evaluation, and all four are reported on a 0-1 scale: antibacterial activity (higher is better; it is a sigmoid transform of predicted MIC, so a higher score means a lower MIC), AMP likelihood (higher is better), toxicity (lower is better) and structural reliability (higher is better, being a pLDDT). Alongside them sit the physicochemical summary from ProtParam and the Foldseek template similarity score in [0, 1].",
+          "zh": "每个候选肽会给出序列，以及性质预测模块汇总的性质记录。论文的核心评价由四个分数承担，且四者都在 0-1 量纲上：抗菌活性（越高越好；它是预测 MIC 的 sigmoid 变换，分数越高意味着 MIC 越低）、AMP 似然（越高越好）、毒性（越低越好）、结构可靠性（越高越好，本质是 pLDDT）。与之并列的还有 ProtParam 给出的理化性质摘要，以及 Foldseek 的 [0, 1] 模板相似度分数。"
+        },
+        {
+          "en": "Because the review layer is part of the system rather than a wrapper, each candidate also carries interpretable text: per-dimension free-text Reviewer comments with their Tags and confidence scores, the Area Chair's four-line meta-review text T, and the average meta score Sc. Together with the six-field stage logs and the sandbox replay traces, this is what the paper means by stepwise explainability and auditability, and it is what lets you localise an error instead of only observing it.",
+          "zh": "由于评审层是系统的组成部分而非外包装，每个候选肽还附带可解释的文本：各维度审稿人的自由文本评语及其标签与置信度、主席的四行元评审文本 T、以及平均元分数 Sc。再加上六字段的阶段日志与沙盒重放记录，这就是论文所说的逐步可解释与可审计——也正是它让你能够定位错误，而不只是观察到错误。"
+        },
+        {
+          "en": "How the authors read the output in practice is worth copying: in each target-specific test the generation head produced 1,000 AMP candidates, of which only the top 30 by predicted MIC were kept for analysis, and the procedure was repeated three times for 90 peptides in total. Treat the generator as a proposal engine whose output you rank and truncate, not as a short list.",
+          "zh": "作者在实践中读取输出的方式值得照搬：在每次靶标专用测试中，生成头产生 1,000 条候选抗菌肽，只保留按预测 MIC 排名前 30 的用于分析，并重复三次，合计 90 条肽。应把生成器视为提案引擎——其输出需由你排序并截断，而不是一份现成的短名单。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "All AMP sequences and MIC values come from two public databases, DBAASP v3 and dbAMP 3.0, collected per bacterial target. Five targets were used: E. coli plus four ESKAPE pathogens (S. aureus, P. aeruginosa, K. pneumoniae, E. faecium), chosen because the WHO and the US CDC flag ESKAPE pathogens as major threats and because the set spans both Gram stains - S. aureus and E. faecium are Gram-positive, the rest Gram-negative. Within the system each dataset is split 8:1:1 for training the target-specific MIC predictor.",
+          "zh": "所有抗菌肽序列与 MIC 值来自两个公共数据库 DBAASP v3 与 dbAMP 3.0，按菌种分别收集。共使用五个靶标：E. coli，加上四种 ESKAPE 致病菌（S. aureus、P. aeruginosa、K. pneumoniae、E. faecium）；选择它们的理由是 WHO 与美国 CDC 把 ESKAPE 列为重大威胁，且这组菌覆盖两种革兰染色类型——S. aureus 与 E. faecium 为革兰阳性，其余为革兰阴性。系统内部按 8:1:1 划分每个数据集，用于训练靶标专用 MIC 预测器。"
+        },
+        {
+          "en": "Only E. coli, S. aureus and P. aeruginosa were used for the target-specific design tasks; the K. pneumoniae and E. faecium sets, which are much smaller, served the broad-spectrum test, where a separate MIC predictor per strain was trained and used to score the E. coli-designed peptides. For the chemical-space comparison, MAC-AMP peptides were projected by UMAP alongside the real-world E. coli AMP training set and a UniProt background set of peptide sequences extracted from UniProtKB reference proteomes.",
+          "zh": "靶标专用设计任务只用 E. coli、S. aureus 与 P. aeruginosa；规模小得多的 K. pneumoniae 与 E. faecium 数据集用于广谱性测试——为每个菌株单独训练一个 MIC 预测器，再用它们给面向 E. coli 设计的肽打分。在化学空间比较中，MAC-AMP 的肽与真实世界的 E. coli 抗菌肽训练集，以及从 UniProtKB 参考蛋白组中提取的 UniProt 背景肽序列集，一起用 UMAP 投影。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Target",
+            "zh": "靶标"
+          },
+          {
+            "en": "Gram stain",
+            "zh": "革兰染色"
+          },
+          {
+            "en": "AMP examples (as stated)",
+            "zh": "抗菌肽样本数（原文）"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          }
+        ],
+        "rows": [
+          [
+            "Escherichia coli",
+            {
+              "en": "Gram-negative",
+              "zh": "革兰阴性"
+            },
+            "3,818",
+            {
+              "en": "Target-specific design; source of the peptides used in the broad-spectrum test",
+              "zh": "靶标专用设计；广谱测试所用肽的来源"
+            }
+          ],
+          [
+            "Staphylococcus aureus",
+            {
+              "en": "Gram-positive",
+              "zh": "革兰阳性"
+            },
+            "2,644",
+            {
+              "en": "Target-specific design",
+              "zh": "靶标专用设计"
+            }
+          ],
+          [
+            "Pseudomonas aeruginosa",
+            {
+              "en": "Gram-negative",
+              "zh": "革兰阴性"
+            },
+            "2,458",
+            {
+              "en": "Target-specific design",
+              "zh": "靶标专用设计"
+            }
+          ],
+          [
+            "Klebsiella pneumoniae",
+            {
+              "en": "Gram-negative",
+              "zh": "革兰阴性"
+            },
+            "838",
+            {
+              "en": "Broad-spectrum evaluation only",
+              "zh": "仅用于广谱性评估"
+            }
+          ],
+          [
+            "Enterococcus faecium",
+            {
+              "en": "Gram-positive",
+              "zh": "革兰阳性"
+            },
+            "352",
+            {
+              "en": "Broad-spectrum evaluation only",
+              "zh": "仅用于广谱性评估"
+            }
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Sources: DBAASP v3 and dbAMP 3.0. Preprocessing: uppercase, whitespace stripped, canonical IUPAC letters only, non-standard residues excluded, duplicates removed, replicate MICs aggregated by geometric mean, MIC in ug/mL log10-transformed as the label.",
+          "zh": "数据来源：DBAASP v3 与 dbAMP 3.0。预处理：转大写、去空白、仅保留标准 IUPAC 字母、剔除非标准残基、去重、重复 MIC 按几何平均合并、MIC（ug/mL）取 log10 作为标签。"
+        },
+        {
+          "en": "Baselines: two LLM-based (AMP-Designer, BroadAMP-GPT) and two non-LLM (PepGAN, Diff-AMP), plus a real-world AMP dataset reported as 'Real-World- top K'.",
+          "zh": "基线：两个基于大模型的方法（AMP-Designer、BroadAMP-GPT）与两个非大模型方法（PepGAN、Diff-AMP），另加一组真实世界抗菌肽数据，表中记为 Real-World- top K。"
+        }
+      ]
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 1 of the paper reports the four property scores across the three target-specific tasks. MAC-AMP has the best antibacterial activity, the lowest toxicity and the best structural reliability on all three targets. It does not win AMP likelihood: BroadAMP-GPT is slightly ahead on each target (0.821 vs 0.797 on E. coli, 0.858 vs 0.849 on S. aureus, 0.858 vs 0.851 on P. aeruginosa), but its toxicity is substantially worse, reaching 0.448 and 0.449 on S. aureus and P. aeruginosa against MAC-AMP's 0.137 and 0.110. The authors' reading is that capacity is allocated across objectives rather than spent on one.",
+          "zh": "论文表 1 给出三个靶标专用任务上的四项性质分数。MAC-AMP 在全部三个靶标上都取得最佳抗菌活性、最低毒性与最佳结构可靠性。它在 AMP 似然上并不占优：BroadAMP-GPT 在每个靶标上都略高（E. coli 为 0.821 对 0.797，S. aureus 为 0.858 对 0.849，P. aeruginosa 为 0.858 对 0.851），但其毒性显著更差，在 S. aureus 与 P. aeruginosa 上达到 0.448 与 0.449，而 MAC-AMP 为 0.137 与 0.110。作者的解读是：模型把优化容量分配到多个目标上，而不是集中到单一目标。"
+        },
+        {
+          "en": "Worth noting from the same table: on E. coli the real-world AMP reference set scores 0.894 activity with 0.558 toxicity, so MAC-AMP's 0.943 activity at 0.154 toxicity is the paper's clearest single claim. The broad-spectrum test (Table 2) is more mixed than the summary suggests - MAC-AMP's E. coli peptides lead on E. coli, P. aeruginosa and K. pneumoniae, but on S. aureus Diff-AMP scores 0.91 against MAC-AMP's 0.81, and on E. faecium BroadAMP-GPT scores 0.97 against 0.95. The authors acknowledge the reduced S. aureus activity and attribute transfer across Gram-negative strains to shared outer membrane architecture.",
+          "zh": "同一张表中还值得注意：在 E. coli 上，真实世界抗菌肽参考集的活性为 0.894、毒性为 0.558，因此 MAC-AMP 以 0.154 的毒性取得 0.943 的活性，是论文最清晰的一项结论。广谱性测试（表 2）则比概述所示更为参差——MAC-AMP 的 E. coli 肽在 E. coli、P. aeruginosa 与 K. pneumoniae 上领先，但在 S. aureus 上 Diff-AMP 为 0.91 而 MAC-AMP 为 0.81，在 E. faecium 上 BroadAMP-GPT 为 0.97 而 MAC-AMP 为 0.95。作者承认 S. aureus 活性偏低，并把跨革兰阴性菌株的迁移归因于其共有的外膜结构。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Model (E. coli task)",
+            "zh": "模型（E. coli 任务）"
+          },
+          {
+            "en": "Antibacterial activity (higher better)",
+            "zh": "抗菌活性（越高越好）"
+          },
+          {
+            "en": "AMP likelihood (higher better)",
+            "zh": "AMP 似然（越高越好）"
+          },
+          {
+            "en": "Toxicity (lower better)",
+            "zh": "毒性（越低越好）"
+          },
+          {
+            "en": "Structural reliability (higher better)",
+            "zh": "结构可靠性（越高越好）"
+          }
+        ],
+        "rows": [
+          [
+            "MAC-AMP",
+            "0.943 +/- 0.008",
+            "0.797 +/- 0.012",
+            "0.154 +/- 0.008",
+            "0.873 +/- 0.009"
+          ],
+          [
+            "AMP-Designer",
+            "0.807 +/- 0.021",
+            "0.811 +/- 0.011",
+            "0.251 +/- 0.024",
+            "0.817 +/- 0.017"
+          ],
+          [
+            "BroadAMP-GPT",
+            "0.831 +/- 0.025",
+            "0.821 +/- 0.018",
+            "0.246 +/- 0.033",
+            "0.763 +/- 0.023"
+          ],
+          [
+            "PepGAN",
+            "0.823 +/- 0.023",
+            "0.572 +/- 0.035",
+            "0.247 +/- 0.064",
+            "0.637 +/- 0.026"
+          ],
+          [
+            "Diff-AMP",
+            "0.822 +/- 0.006",
+            "0.554 +/- 0.036",
+            "0.235 +/- 0.072",
+            "0.752 +/- 0.020"
+          ],
+          [
+            {
+              "en": "Real-World - top K",
+              "zh": "真实世界 - top K"
+            },
+            "0.894 +/- 0.014",
+            "0.807 +/- 0.030",
+            "0.558 +/- 0.068",
+            "0.846 +/- 0.022"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Source of the table: Table 1, Escherichia coli block. Table 1 reports the same four columns for S. aureus and P. aeruginosa, where MAC-AMP scores 0.931 and 0.917 activity with 0.137 and 0.110 toxicity.",
+          "zh": "上表来源：表 1 的 Escherichia coli 部分。表 1 对 S. aureus 与 P. aeruginosa 也给出同样四列，MAC-AMP 的活性分别为 0.931 与 0.917，毒性分别为 0.137 与 0.110。"
+        },
+        {
+          "en": "Broad-spectrum transfer of the anti-E. coli peptides (Table 2), MAC-AMP: E. coli 0.94 +/- 0.01, S. aureus 0.81 +/- 0.03, P. aeruginosa 0.94 +/- 0.00, K. pneumoniae 0.98 +/- 0.00, E. faecium 0.95 +/- 0.01.",
+          "zh": "抗 E. coli 肽的广谱迁移（表 2），MAC-AMP：E. coli 0.94 +/- 0.01、S. aureus 0.81 +/- 0.03、P. aeruginosa 0.94 +/- 0.00、K. pneumoniae 0.98 +/- 0.00、E. faecium 0.95 +/- 0.01。"
+        },
+        {
+          "en": "Chemical space (Figure 4a): MAC-AMP candidates cluster within or along the edges of the kernel-density wells defined by real-world AMPs rather than scattering across the UniProt background. The two example peptides in Figures 4b-c show canonical AMP chemistry, Lys/Arg enrichment and aromatic or hydrophobic residues such as Trp, Leu, Ile and Val.",
+          "zh": "化学空间（图 4a）：MAC-AMP 候选肽聚集在真实世界抗菌肽所形成的核密度区域之内或其边缘，而非散布于 UniProt 背景之中。图 4b-c 的两条示例肽呈现典型抗菌肽化学特征：Lys/Arg 富集，以及 Trp、Leu、Ile、Val 等芳香或疏水残基。"
+        },
+        {
+          "en": "Cost of one run, as reported in Section 4.2: 47.61 GPU hours, 853 API calls, 9,106 MB peak memory and 36.56 USD in API tokens.",
+          "zh": "单次运行成本（4.2 节所报）：47.61 GPU 小时、853 次 API 调用、9,106 MB 峰值显存、API token 费用 36.56 美元。"
+        },
+        {
+          "en": "Validation beyond the headline tables, per the paper: ablations on each property-prediction tool (Appendix L.1), on each Reviewer agent (L.2) and on each RL Refinement component (L.3); substitution analyses for ToxinPred 3.0, the MIC predictor, the Reviewer and Area Chair agents, the lexicon weights and the 15-epoch stage length (Appendix M); MD simulations on a subset to justify OmegaFold as a structural reliability proxy (Appendix I); and a cross-domain test on English table-to-text generation (Appendix N), which the paper calls a minimal evaluation under default settings because of time limitations.",
+          "zh": "论文还报告了核心表格之外的验证：对每个性质预测工具（附录 L.1）、每个审稿人代理（L.2）、每个强化学习精炼组件（L.3）的消融；对 ToxinPred 3.0、MIC 预测器、审稿人与主席代理、词表权重以及 15 epoch 阶段长度的替换分析（附录 M）；对部分肽做分子动力学模拟以支持用 OmegaFold 作为结构可靠性代理（附录 I）；以及在英文表格到文本生成任务上的跨领域测试（附录 N）——论文指出受时间限制，该测试只是默认设置下的最小化评估。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the MAC-AMP model page and use the Demo tab to see the request format, then Export request JSON to take the payload away. The preview output here is an illustrative placeholder, not MAC-AMP output. Research models run separately on your own machine.",
+          "zh": "在本平台上：打开 MAC-AMP 模型页，在 Demo 标签页查看请求格式，再用 Export request JSON 导出请求体。此处的预览输出是示意性的占位内容，并非 MAC-AMP 的输出。研究模型需在自己的机器上单独运行。"
+        },
+        {
+          "en": "Locally: the README states that a machine-readable conda environment is provided in the repository, but it does not print an environment-creation command, a training command or an entry-point script name - so the only commands it gives verbatim are the OmegaFold install shown below. The four third-party predictors are not redistributed inside the repository and must be installed under their original licenses: Foldseek via conda (foldseek=10.941cd33), Macrel via conda (macrel=1.5.0), ToxinPred3 via pip (toxinpred3==1.4), and OmegaFold from GitHub. Plan also for API access to the three Reviewer agent models (GPT-5, Gemini 2.5, Perplexity) and for at least one NVIDIA A100-class GPU.",
+          "zh": "本地运行：README 说明仓库中提供了机器可读的 conda 环境，但没有给出创建环境的命令、训练命令或入口脚本名称——因此它逐字给出的命令只有下面的 OmegaFold 安装。四个第三方预测器未在仓库内重新分发，必须按其原始许可自行安装：Foldseek 用 conda（foldseek=10.941cd33）、Macrel 用 conda（macrel=1.5.0）、ToxinPred3 用 pip（toxinpred3==1.4）、OmegaFold 从 GitHub 安装。此外还需准备三个审稿人代理模型（GPT-5、Gemini 2.5、Perplexity）的 API 访问，以及至少一块 NVIDIA A100 级别的 GPU。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# verbatim from the README (the only commands it gives)\ngit clone https://github.com/HeliXonProtein/OmegaFold\ncd OmegaFold\npython setup.py install\n\n# also required, per the README's third-party predictor table:\n#   Foldseek    conda   foldseek=10.941cd33\n#   Macrel      conda   macrel=1.5.0\n#   ToxinPred3  pip     toxinpred3==1.4"
+      },
+      "bullets": [
+        {
+          "en": "Environment details from the paper, useful for reproducing a run: PyTorch on NVIDIA A100 GPUs; generator is GPT-2 small (12 layers, 12 heads, hidden size 768) with a 10-token soft prompt and a BERT-style amino-acid tokenizer; PPO uses a GPT-2 value head with Adam at lr 5e-5 and gradient-norm clipping at 1.0; sampling uses top-k 50, top-p 0.95, temperature 1.0.",
+          "zh": "论文给出的环境细节，便于复现：PyTorch，NVIDIA A100 GPU；生成器为 GPT-2 small（12 层、12 头、隐藏维度 768），配 10 token 的软提示与 BERT 风格的氨基酸分词器；PPO 使用 GPT-2 价值头，Adam 学习率 5e-5，梯度范数裁剪为 1.0；采样用 top-k 50、top-p 0.95、温度 1.0。"
+        },
+        {
+          "en": "The run is not fully hands-off at setup time: the Reviewer dimensions, criteria and lexicon weights are fixed in a preparatory meeting between a human expert and the agent (Appendix C.3), so adapting MAC-AMP to a new objective means doing that step, not editing a config value.",
+          "zh": "在准备阶段这套流程并非完全无人介入：审稿维度、评价标准与词表权重由人类专家与代理在准备会议中确定（附录 C.3），因此把 MAC-AMP 迁移到新目标意味着要走这一步，而不是改一个配置项。"
+        },
+        {
+          "en": "The paper lists the code and data location as https://github.com/CLMFAP/MAC-AMP_v1/ and links the ICLR 2026 submission at https://openreview.net/forum?id=iW1zfncsbc.",
+          "zh": "论文给出的代码与数据位置是 https://github.com/CLMFAP/MAC-AMP_v1/ ，并链接了 ICLR 2026 投稿页 https://openreview.net/forum?id=iW1zfncsbc 。"
+        }
+      ]
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "paragraphs": [
+        {
+          "en": "Appendix O states two limitations in the authors' own terms. The first is sensitivity to evaluators and out-of-distribution drift: the framework remains dependent on the robustness of its upstream evaluators, the generator can explore sequence space beyond the training distribution, and multi-agent consensus can unintentionally imprint systematic biases onto the reward landscape; the planned remedy is OOD-aware reward specification and adaptively calibrated lexicon weights. The second concerns closed-loop incentives and exploration diversity: compiling consensus into executable rewards and updating them in a closed loop stabilises multi-objective progress, but over long horizons it may favour signals that are easiest to optimise and agree upon, narrowing exploratory diversity; the planned remedy is cross-module calibration and diversity-preserving constraints.",
+          "zh": "附录 O 以作者自己的措辞给出两条局限。第一条是对评价器的敏感性与分布外（OOD）漂移：框架仍依赖上游评价器的稳健性，生成器会探索到训练分布之外的序列空间，而多智能体共识可能无意中把系统性偏差烙进奖励地形；计划的对策是面向 OOD 的奖励规格化与自适应校准的词表权重。第二条关于闭环激励与探索多样性：把共识编译成可执行奖励并在闭环中更新，虽能稳定多目标进展，但在长程上可能偏向最易优化且最易达成共识的信号，从而收窄探索多样性；计划的对策是跨模块校准与保持多样性的约束。"
+        },
+        {
+          "en": "Two practical points follow from how the system is built rather than from the paper's own list. Every score reported is a prediction: activity comes from a MIC regressor trained on the user's own data, toxicity from ToxinPred 3.0, structural reliability from an OmegaFold pLDDT. The paper reports no wet-lab validation of MAC-AMP peptides, so these are in silico rankings. And the loop is expensive in a way that is unusual for this catalog: it consumes paid LLM API calls as well as GPU time, 853 calls and 36.56 USD for the reported run.",
+          "zh": "还有两点实际注意事项，源于系统的构造方式而非论文自列的局限。其一，所报的每个分数都是预测值：活性来自在用户自有数据上训练的 MIC 回归器，毒性来自 ToxinPred 3.0，结构可靠性来自 OmegaFold 的 pLDDT。论文未报告对 MAC-AMP 所得肽的湿实验验证，因此这些都是计算机内的排序结果。其二，这个闭环的开销方式在本目录中比较特殊：它既消耗 GPU 时间，也消耗付费的大模型 API 调用——所报运行用了 853 次调用、36.56 美元。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "No published weights, and the README documents no training or inference command, so a local run requires reading the code rather than following the README.",
+          "zh": "没有公开权重，README 也未给出训练或推理命令，因此本地运行需要读代码，而不能照 README 执行。"
+        },
+        {
+          "en": "Heavy external dependencies, each installed separately and each able to break the loop: Foldseek, Macrel, OmegaFold, ToxinPred3, plus API keys for three different commercial LLMs.",
+          "zh": "外部依赖沉重，且每个都需单独安装、每个都可能让闭环中断：Foldseek、Macrel、OmegaFold、ToxinPred3，再加上三个不同商用大模型的 API 密钥。"
+        },
+        {
+          "en": "Results depend on the size of the user's example dataset. The K. pneumoniae (838) and E. faecium (352) sets were not used for target-specific design, only for broad-spectrum scoring, which indicates where the authors drew the line.",
+          "zh": "结果取决于用户示例数据集的规模。K. pneumoniae（838）与 E. faecium（352）两个数据集未用于靶标专用设计，只用于广谱性打分，这说明了作者划定的界线。"
+        },
+        {
+          "en": "Transfer across species is uneven: the anti-E. coli peptides are weaker on S. aureus (0.81) than two of the baselines, so broad-spectrum behaviour should be verified per strain rather than assumed.",
+          "zh": "跨菌种迁移并不均衡：抗 E. coli 的肽在 S. aureus 上（0.81）弱于两个基线，因此广谱性应逐菌株验证，不能默认成立。"
+        },
+        {
+          "en": "Peptides are not small molecules. On this platform MAC-AMP is filed under molecule design for lack of a peptide group, so the usual small-molecule inputs on the model page do not apply to it.",
+          "zh": "肽不是小分子。本平台因暂无多肽分组而把 MAC-AMP 归入分子设计，因此模型页上常见的小分子输入对它并不适用。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "DBAASP v3",
+      "description": {
+        "en": "Public database of antimicrobial peptides with activity data; one of the two sources of AMP sequences and MIC values.",
+        "zh": "抗菌肽及其活性数据的公共数据库；抗菌肽序列与 MIC 值的两个来源之一。"
+      },
+      "size": "Contributes to the per-target sets: 3,818 AMP examples for E. coli, 2,644 for S. aureus, 2,458 for P. aeruginosa, 838 for K. pneumoniae, 352 for E. faecium (combined with dbAMP 3.0, as stated in paper)",
+      "role": {
+        "en": "Source of the example datasets that train the target-specific MIC predictor (8:1:1 split)",
+        "zh": "作为示例数据集的来源，用于训练靶标专用 MIC 预测器（8:1:1 划分）"
+      }
+    },
+    {
+      "name": "dbAMP 3.0",
+      "description": {
+        "en": "Public antimicrobial peptide database; the second source of sequences and MIC values.",
+        "zh": "抗菌肽公共数据库；序列与 MIC 值的第二个来源。"
+      },
+      "size": "Same combined per-target counts as above (as stated in paper)",
+      "role": {
+        "en": "Source of the example datasets, pooled with DBAASP v3",
+        "zh": "与 DBAASP v3 合并后作为示例数据集的来源"
+      }
+    },
+    {
+      "name": "UniProtKB reference proteomes",
+      "description": {
+        "en": "Peptide sequences extracted from UniProtKB reference proteomes, used as a background set representing naturally occurring peptides.",
+        "zh": "从 UniProtKB 参考蛋白组中提取的肽序列，作为代表天然肽的背景集。"
+      },
+      "size": "Not stated in the paper",
+      "role": {
+        "en": "Background for the UMAP chemical-space comparison (Figure 4a)",
+        "zh": "UMAP 化学空间比较的背景集（图 4a）"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, local copy at workbench/science/paper-sources/mac-amp.pdf, 37 pages, read as text: abstract, Sections 1-5 (including Tables 1-2 and Figures 1-4 captions), Appendix A (property prediction tools) and Appendix O (limitations and future work); the remaining appendices (B-N) were read only through their cross-references in the main text",
+    "README at https://github.com/CLMFAP/MAC-AMP_v1 (raw file from the main branch)",
+    "Teammate-verified method summary for mac-amp in workbench/design/paper-briefs-property-design.json"
+  ]
+}
