@@ -11,6 +11,7 @@ import {platformOpenAINotConfigured} from './platformOpenAI';
 import './model-settings.css';
 import {LocalReviewSummary} from './LocalReviewSummary';
 import {OwnerResourceInventory} from './OwnerResourceInventory.jsx';
+import {PersonalProviderKeys} from './PersonalProviderKeys.jsx';
 
 export function ApiKeyField({provider,label,onSaved}) {
   const {t} = useLocale();
@@ -60,6 +61,12 @@ export function ApiKeyField({provider,label,onSaved}) {
 export function ModelSettings({embedded = false}) {
   const {t,language} = useLocale();
   const reviewOnly=import.meta.env.VITE_LOCAL_REVIEW==='true';
+  const ownerMode=import.meta.env.VITE_HULAB_OWNER==='true';
+  if(ownerMode)return <section className={embedded?'model-settings':'page-pad model-settings'} aria-labelledby={embedded?undefined:'model-settings-title'}>
+    {!embedded&&<h1 id="model-settings-title">{t('Model API keys')}</h1>}
+    <PersonalProviderKeys/>
+    <OwnerResourceInventory/>
+  </section>;
   return <section className={embedded?'model-settings':'page-pad model-settings'} aria-labelledby={embedded?undefined:'model-settings-title'}>
     {!embedded&&<h1 id="model-settings-title">{t('Model API keys')}</h1>}
     <p className="muted">{reviewOnly?(language==='zh'?'本地审查预览已禁用提供商密钥。':'Provider keys are disabled in this local review preview.'):t('Claude settings are stored in this app or browser profile.')}</p>

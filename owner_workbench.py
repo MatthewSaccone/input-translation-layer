@@ -197,6 +197,8 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
         return response
     def current(req): return lookup_session(state,req.cookies.get(COOKIE))
     def unauthorized(): return JSONResponse({'error':'Sign in required'},401)
+    from owner_provider_keys import register_personal_key_routes
+    register_personal_key_routes(app, state, current, unauthorized, body_json)
     @app.get('/api/hulab/owner-status')
     def owner_status(req:Request):
         if not current(req):return unauthorized()

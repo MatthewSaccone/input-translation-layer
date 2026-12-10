@@ -1302,3 +1302,12 @@ Fix (2026-12-10): AGENT_ALGORITHMS in owner_research.py now accepts resource-rl-
 - Removed the generation-specific placeholder from the welcome composer and corrected stale direct-draft wording.
 - Presentation-only change; no execution, backend, agent template or authentication changes.
 - Verification: source transformation and syntax checks; browser and production build require local verification.
+
+## Personal provider credential settings (2026-12-10)
+
+- Add local-owner OpenAI and Claude personal key management via the Windows Credential Manager or macOS Keychain; no browser or repository secret persistence.
+- Add authenticated status/save/remove and explicit metadata-only connection checks. The existing same-origin guard remains in effect.
+- Remove obsolete provider diagnostic text from the local resource panel; keep inventory and original preview behavior.
+- Preserve the existing research runtime credential resolver and provider routing. Personal settings do not enable inference or scientific execution. Single local owner only; no shared multi-user account support.
+- Add credential lifecycle regression tests using an in-memory fake vault; real OS vault and frontend build require local verification.
+
