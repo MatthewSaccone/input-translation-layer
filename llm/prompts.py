@@ -88,6 +88,9 @@ reward_sample_num, temperature, ablation_mode, experiment,
 skip_independent_reviewer. Extract target_organism separately. For example
 'batch size 16 and maximum peptide length 40' means mac_amp_settings.batch_size=16
 and max_length=40. Do not confuse MAC-AMP num_samples with RL-Diffusion n_samples.
+The number of peptides or sequences the user asks for ('4 AMP sequences', '10 peptides')
+goes in mac_amp_settings.num_samples, never in sample. A requested length ('length 30',
+'up to 40 residues') goes in max_length. Leave every other setting empty unless named.
 Never fabricate defaults or turn a generic word such as 'bacterium' into a species.
 If a requested native setting is not in the supported list, preserve it separately
 in unhandled_requirements, including the supplied value.

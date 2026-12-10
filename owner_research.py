@@ -24,13 +24,17 @@ from llm.prompts import DEFAULT_ALGORITHM_SPECS
 MAX_TEXT = 4000
 # Only agents whose algorithm has a verified native adapter may run. Chat never trusts a
 # client-supplied algorithm: the agent is read from the saved draft.
-AGENT_ALGORITHMS = {"rl-diffusion-sampling": "rl_diffusion", "resource-rl-diffusion-sampling": "rl_diffusion"}
-ALGORITHM_LABELS = {"rl_diffusion": "RL-Diffusion"}
+AGENT_ALGORITHMS = {"rl-diffusion-sampling": "rl_diffusion", "resource-rl-diffusion-sampling": "rl_diffusion",
+                    "mac-amp-peptides": "mac_amp", "resource-mac-amp-peptides": "mac_amp"}
+ALGORITHM_LABELS = {"rl_diffusion": "RL-Diffusion", "mac_amp": "MAC-AMP"}
 # The bridge validates paths itself; this is an opaque, application-supplied reference.
-MODEL_REFS = {"rl_diffusion": "local-package:rl_diffusion"}
+MODEL_REFS = {"rl_diffusion": "local-package:rl_diffusion", "mac_amp": "local-service:mac_amp"}
 SAMPLE_DESCRIPTIONS = {
     "rl_diffusion": "Sample new 3D small molecules with the supplied RL-Diffusion inference model "
                     "(exact qed / sas / affinity conditioning targets only).",
+    "mac_amp": "Design antimicrobial peptide candidates with MAC-AMP for a named target bacterium. "
+               "Only the number of peptides, the maximum length and the target organism can be set; "
+               "every other MAC-AMP setting is fixed.",
 }
 TERMINAL_RUN_STATES = {"COMPLETE_VERIFIED", "FAILED", "CANCELLED", "LOST"}
 
@@ -71,6 +75,8 @@ def needs_input_reply(lang: str, issues: list[str]) -> str:
 
 
 def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str) -> str:
+    if algorithm == "mac_amp":
+        return mac_plan_reply(lang, mapping, digest)
     label = ALGORITHM_LABELS.get(algorithm, algorithm)
     req = mapping.native_request or {}
     targets = req.get("conditions") or {}
@@ -95,6 +101,8 @@ def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str) -> str:
 
 
 def result_reply(lang: str, record: Mapping[str, Any]) -> str:
+    if record.get("algorithm_id") == "mac_amp":
+        return mac_result_reply(lang, record)
     result = record.get("result") or {}
     prov = record.get("provenance") or {}
     pre = prov.get("preflight") or {}
@@ -145,18 +153,86 @@ def failure_reply(lang: str, message: str, code: str | None = None, run_id: str 
     return "\n".join(out)
 
 
+def mac_plan_reply(lang: str, mapping: Any, digest: str) -> str:
+    task = (mapping.native_request or {}).get("task") or {}
+    rows = [
+        (_t(lang, "Peptides", "肽数量"), task.get("count")),
+        (_t(lang, "Maximum length", "最大长度"), task.get("max_length")),
+        (_t(lang, "Target organism", "目标菌"), task.get("target")),
+        (_t(lang, "Reference data", "参考数据"), _t(lang, "built-in E. coli reference", "内置大肠杆菌参考数据")),
+        (_t(lang, "Other settings", "其他设置"), _t(lang, "fixed by MAC-AMP (not editable here)", "由 MAC-AMP 固定（此处不可修改）")),
+        (_t(lang, "Expected time", "预计耗时"), _t(lang, "at least about an hour (MAC-AMP enforces a minimum); keep the computer awake and plugged in", "至少约一小时（MAC-AMP 设有最短时间）；请保持电脑唤醒并接通电源")),
+        (_t(lang, "Cost", "费用"), _t(lang, "uses your OpenAI key through MAC-AMP; cost is not estimated", "通过 MAC-AMP 使用您的 OpenAI 密钥；不估算费用")),
+        (_t(lang, "Plan digest", "计划摘要"), _short(digest)),
+    ]
+    out = [_t(lang, "**Running MAC-AMP locally.** This request was mapped to the plan below; the run must match it exactly.",
+              "**正在本地运行 MAC-AMP。** 请求已映射为下列计划，运行必须与之完全一致。"),
+           "", "| " + _t(lang, "Setting", "设置") + " | " + _t(lang, "Value", "值") + " |", "|---|---|"]
+    out += [f"| {_cell(k)} | {_cell(v)} |" for k, v in rows]
+    out += ["", _t(lang, "Results appear here only after MAC-AMP finishes and its output has been verified.",
+                   "只有在 MAC-AMP 完成且输出通过验证后，结果才会显示在这里。")]
+    for note in mapping.notes:
+        out.append(f"- {note}")
+    return "\n".join(out)
+
+
+def _hours(seconds: Any) -> str:
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
+        return "—"
+    s = int(seconds)
+    return f"{s // 3600}h {s % 3600 // 60:02d}m {s % 60:02d}s"
+
+
+def mac_result_reply(lang: str, record: Mapping[str, Any]) -> str:
+    result = record.get("result") or {}
+    prov = record.get("provenance") or {}
+    pre = prov.get("preflight") or {}
+    policy = pre.get("score_policy") or {}
+    thr = policy.get("thresholds") or {}
+    out = [_t(lang, "**MAC-AMP run complete. Output verified.**", "**MAC-AMP 运行完成，输出已验证。**"), "",
+           "| # | " + _t(lang, "Sequence", "序列") + " | " + _t(lang, "Length", "长度") + " | activity | AMP | "
+           + _t(lang, "safety risk", "安全风险") + " | " + _t(lang, "structure", "结构") + " |",
+           "|---|---|---|---|---|---|---|"]
+    for r in result.get("rows") or []:
+        s = r.get("scores") or {}
+        out.append("| {} | {} | {} | {} | {} | {} | {} |".format(
+            r.get("index"), _cell(r.get("sequence")), r.get("length"),
+            _fmt(s.get("activity"), 3), _fmt(s.get("amp"), 3), _fmt(s.get("safety"), 3), _fmt(s.get("structure"), 3)))
+    usage = prov.get("api_usage") or {}
+    out += ["", _t(lang, "**Provenance**", "**来源信息**"),
+            f"- {_t(lang, 'Run ID', '运行 ID')}: {record.get('run_id')}",
+            f"- MAC-AMP job: {result.get('job_id')}",
+            f"- {_t(lang, 'Target', '目标')}: {result.get('target')}; {_t(lang, 'requested', '请求')}: {result.get('requested_count')}, "
+            f"{_t(lang, 'maximum length', '最大长度')}: {result.get('max_length')}",
+            f"- {_t(lang, 'Elapsed', '耗时')}: {_hours(prov.get('elapsed_seconds'))}",
+            f"- {_t(lang, 'GPU readiness', 'GPU 就绪检查')}: {pre.get('gpu_probe') or '—'} ({_t(lang, 'device name not reported', '未报告设备名称')})",
+            f"- {_t(lang, 'OpenAI model used by MAC-AMP', 'MAC-AMP 使用的 OpenAI 模型')}: {pre.get('service_model') or '—'}",
+            f"- {_t(lang, 'Checkpoint', '检查点')}: " + (f"{pre.get('checkpoint')} (SHA-256 {_short(pre.get('checkpoint_sha256'))}…)" if pre.get("checkpoint_sha256")
+                                                      else _t(lang, "not verified by the app (MAC-AMP checked its own assets)", "应用未验证（由 MAC-AMP 自行检查）")),
+            f"- {_t(lang, 'Acceptance thresholds', '接受阈值')}: " + (", ".join(f"{k} {v}" for k, v in thr.items()) or "—")
+            + (f" ({policy.get('score_contract')})" if policy.get("score_contract") else ""),
+            f"- {_t(lang, 'OpenAI tokens (in / out)', 'OpenAI 令牌（输入 / 输出）')}: {usage.get('input_tokens', '—')} / {usage.get('output_tokens', '—')}",
+            f"- {_t(lang, 'Raw result file', '原始结果文件')}: {result.get('artifact_path')}",
+            "", _t(lang, "**Reading these results**", "**如何解读结果**"),
+            "- " + _t(lang, "These are model-predicted scores, not measurements. No peptide has been synthesised or tested. "
+                     "Lower safety risk is better; the other scores are higher-is-better.",
+                     "这些是模型预测分数，不是实测值。没有任何肽被合成或检测。安全风险越低越好，其余分数越高越好。")]
+    return "\n".join(out)
+
+
 # ---------------------------------------------------------------------------------------------
 class ResearchRuntime:
     """Connects authenticated chat turns to the native execution bridge."""
 
     def __init__(self, bridge: NativeExecutionBridge, provider: Any, connect: Callable[[], Any],
-                 *, enable_numeric_objectives: bool = True) -> None:
+                 *, enable_numeric_objectives: bool = True, macamp_enabled: bool = False) -> None:
         self.bridge = bridge
         self.provider = provider
         self._connect = connect
         # Exact numeric qed/sas/affinity targets are what generate.py conditions on. The mapper
         # still blocks thresholds and ranges. See LLM_SETUP.md for the approval note.
         self.enable_numeric_objectives = enable_numeric_objectives
+        self.macamp_enabled = macamp_enabled
         self._lock = threading.Lock()
         self._active: str | None = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-run")
@@ -169,18 +245,33 @@ class ResearchRuntime:
 
     def status(self) -> dict[str, Any]:
         algorithms: dict[str, Any] = {}
-        for aid in sorted(set(AGENT_ALGORITHMS.values())):
+        for aid in sorted(a for a in set(AGENT_ALGORITHMS.values()) if a != "mac_amp" or self.macamp_enabled):
             adapter = self.bridge.adapters.get(aid)
             try:
                 info = adapter.preflight() if adapter else {"ready": False, "reason": "No adapter registered."}
             except Exception as exc:  # preflight must never break the status route
                 info = {"ready": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}
             algorithms[aid] = {"ready": bool(info.get("ready")), "reason": None if info.get("ready") else info.get("reason")}
-        algorithms.setdefault("mac_amp", {"ready": False, "reason": "No MAC-AMP agent is enabled in this build; its checkpoint and WSL service are unverified."})
+        algorithms.setdefault("mac_amp", {"ready": False, "reason": "MAC-AMP is not enabled (set HULAB_MACAMP=1 to turn it on)."})
         configured = self._provider_configured()
         any_ready = any(v["ready"] for v in algorithms.values())
         return {"chat_available": configured and any_ready, "provider_configured": configured,
                 "native_execution": True, "algorithms": algorithms}
+
+    # -- MAC-AMP connection (link and key live in memory only) ----------------------------------
+    def macamp_credentials(self) -> Any:
+        return getattr(self.bridge.adapters.get("mac_amp"), "credentials", None)
+
+    def macamp_connection(self) -> dict[str, Any]:
+        creds, adapter = self.macamp_credentials(), self.bridge.adapters.get("mac_amp")
+        if not self.macamp_enabled or creds is None or adapter is None:
+            return {"enabled": False}
+        try:
+            info = adapter.preflight()
+        except Exception as exc:
+            info = {"ready": False, "reason": f"{type(exc).__name__}"}
+        return {"enabled": True, **creds.status(), "ready": bool(info.get("ready")),
+                "reason": None if info.get("ready") else creds.scrub(str(info.get("reason") or ""))}
 
     # -- startup recovery ----------------------------------------------------------------------
     def reconcile(self) -> None:
@@ -201,7 +292,9 @@ class ResearchRuntime:
                     self.bridge.store.update_run(run_id, state="LOST", error_code="APP_RESTARTED",
                                                  error_message="The application stopped before this run finished.")
                 state = "interrupted"
-                reply = failure_reply("en", "The application stopped before this run finished. Check the output folder before relying on any partial files.",
+                reply = failure_reply("en", "The application stopped before this run finished. Check the output folder before relying on any partial files."
+                                      + (" MAC-AMP may still be running on the GPU; check its own page before starting another run."
+                                         if record and record.get("algorithm_id") == "mac_amp" else ""),
                                       "APP_RESTARTED", run_id)
             with self._connect() as db:
                 store.finish_turn(db, cid, turn_id, state, reply, run_id)
@@ -234,6 +327,8 @@ class ResearchRuntime:
                 if chat["revision"] != revision:
                     raise store.Conflict("Conversation changed; reload history.")
                 algorithm = AGENT_ALGORITHMS.get(store.draft_agent_id(db, cid) or "")
+                if algorithm == "mac_amp" and not self.macamp_enabled:
+                    algorithm = None
             if algorithm is None:
                 raise ValueError("This agent is not connected to a verified research runtime. Choose the RL-Diffusion Agent.")
 

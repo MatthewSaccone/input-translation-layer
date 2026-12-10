@@ -271,6 +271,27 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
         except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid preference'},400)
         with connect(state) as db:db.execute('INSERT OR REPLACE INTO resource_preferences VALUES(?,?)',(rid,int(data['saved'])))
         return resource_inventory(state,root)
+    @app.get('/api/hulab/macamp-connection')
+    def macamp_connection(req:Request):
+        if not current(req):return unauthorized()
+        return runtime.macamp_connection() if runtime is not None else {'enabled':False}
+    @app.put('/api/hulab/macamp-connection')
+    async def macamp_connect(req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None or not runtime.macamp_enabled:return JSONResponse({'error':'MAC-AMP is not enabled on this server.'},404)
+        try:
+            data=await body_json(req,4096)
+            if not data or set(data)-{'link','api_key'} or any(not isinstance(v,str) for v in data.values()):raise ValueError()
+            runtime.macamp_credentials().set(**data)
+        except (ValueError,UnicodeError,RecursionError) as e:
+            return JSONResponse({'error':str(e) if isinstance(e,ValueError) and str(e) else 'Invalid MAC-AMP connection'},400)
+        return await run_in_threadpool(runtime.macamp_connection)
+    @app.delete('/api/hulab/macamp-connection')
+    async def macamp_disconnect(req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None or not runtime.macamp_enabled:return JSONResponse({'error':'MAC-AMP is not enabled on this server.'},404)
+        runtime.macamp_credentials().clear()
+        return await run_in_threadpool(runtime.macamp_connection)
     @app.get('/api/hulab/owner-chats')
     def chats(req:Request):
         if not current(req):return unauthorized()
@@ -374,6 +395,7 @@ def build_runtime(root,state):
     """Attach the native research runtime: configured packages, local run store, OpenAI interpreter."""
     from dotenv import load_dotenv
     from core.integration_manager import resolve_directory
+    from core.macamp_service import MacAmpCredentials, macamp_enabled
     from core.native_execution import NativeExecutionBridge, NativeSettings
     from llm.interpreter import OpenAIIntentProvider
     from owner_research import ResearchRuntime
@@ -382,10 +404,14 @@ def build_runtime(root,state):
         print('Warning: OPENAI_API_KEY is not configured; research requests cannot be interpreted.')
     runs=root/'data'/'native-runs';runs.mkdir(parents=True,exist_ok=True)
     rl,_=resolve_directory(root,'rl_diffusion');mac,_=resolve_directory(root,'mac_amp')
+    macamp=macamp_enabled()
+    try:hours=max(2.0,float(os.environ.get('HULAB_MACAMP_TIMEOUT_HOURS') or 6))
+    except ValueError:hours=6.0
     bridge=NativeExecutionBridge(NativeSettings(runs_dir=runs,db_path=root/'data'/'native-runs.sqlite3',
-        rl_package_dir=rl,mac_package_dir=mac,mac_port=8766,lock_path=runs/'.gpu.lock'))
+        rl_package_dir=rl,mac_package_dir=mac,mac_port=8766,lock_path=runs/'.gpu.lock',
+        mac_timeout_seconds=hours*3600,mac_config=MacAmpCredentials.from_env() if macamp else None))
     return ResearchRuntime(bridge,OpenAIIntentProvider(os.environ.get('OPENAI_MODEL') or 'gpt-4o-mini'),lambda:connect(state),
-        enable_numeric_objectives=os.environ.get('HULAB_NUMERIC_OBJECTIVES','1')!='0')
+        enable_numeric_objectives=os.environ.get('HULAB_NUMERIC_OBJECTIVES','1')!='0',macamp_enabled=macamp)
 
 
 def main():
