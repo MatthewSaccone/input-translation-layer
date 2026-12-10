@@ -91,7 +91,7 @@ export function AgentChat({desktop=false}){
  });
  useEffect(()=>{if(desktop){try{localStorage.setItem('hu-desktop-chat-history',sideOpen?'open':'closed');}catch{/* Keep the layout in memory. */}}},[desktop,sideOpen]);
  const [searching,setSearching]=useState(false),[query,setQuery]=useState('');
- const [agentsExpanded,setAgentsExpanded]=useState(true),[recentExpanded,setRecentExpanded]=useState(true);
+ const [agentsExpanded,setAgentsExpanded]=useState(true),[recentExpanded,setRecentExpanded]=useState(!ownerMode);
  const [expandedAgents,setExpandedAgents]=useState(()=>new Set(routeAgent&&routeAgent!==DIRECT_CHAT_ID?[routeAgent]:[]));
  const [moreAgents,setMoreAgents]=useState(false),[recentLimit,setRecentLimit]=useState(20);
  const savedChat=routeChat?chats.get(routeChat):null;
@@ -150,7 +150,7 @@ export function AgentChat({desktop=false}){
  };
  const renderChat=c=><ChatHistoryRow key={c.id} chat={c} active={c.id===routeChat} onOpen={()=>open(ownerMode&&c.isDraft?{id:c.agentId}:agents.get(c.agentId),c.id)} onDelete={()=>removeChat(c)} onExportAll={()=>download('hulab-chats.json',{format:'hu-lab.chats',version:1,chats:chats.list})}/>;
  const viewKey=routeChat&&routeChat!==created.current?routeChat:'new'+token;
- const toolbar=desktop&&<DesktopChatToolbar sideOpen={sideOpen} toggleSide={toggleSide} newChat={newChat} title={direct?'HU LAB':agent?.name} subtitle={chat?chatTitle(chat):t('New chat')}/>;
+ const toolbar=desktop&&<DesktopChatToolbar sideOpen={sideOpen} toggleSide={toggleSide} newChat={newChat} title={direct?'HU LAB':agent?.name} subtitle={chat&&!chat.isDraft?chatTitle(chat):t('New chat')}/>;
  if(ownerMode&&(chats.loading||chats.failed))return <div className="hub-page ab-page"><p role="status">{chats.failed?(language==='zh'?'无法加载本地对话。':'Could not load local conversations.'):(language==='zh'?'正在加载对话…':'Loading conversations…')}</p>{chats.failed&&<Button onClick={()=>chats.reload()}>{language==='zh'?'重试':'Retry'}</Button>}</div>;
  if(ownerMode&&routeChat&&!chat)return <div className="hub-page ab-page"><p>{language==='zh'?'找不到本地对话。':'Local conversation not found.'}</p><Button onClick={newChat}>{t('New chat')}</Button></div>;
  if(!direct&&!agent){
@@ -162,9 +162,9 @@ export function AgentChat({desktop=false}){
   {sideOpen&&<aside className="ac-side is-open" id="ac-conversations" aria-label={t('Agents and conversations')}>
    <div className="ac-side-brand"><b>HU LAB</b><IconButton name="Search" label="Search chats" onClick={()=>{setSearching(x=>!x);setQuery('');}}/></div>
    <Button className={'ac-new-chat'+(direct&&!routeChat?' active':'')} icon="MessagePlus" onClick={newChat}>{t('New chat')}</Button>
-   {import.meta.env.VITE_LOCAL_REVIEW==='true'&&<Button className="ac-new-chat" onClick={()=>navigate('settings')}>{ownerMode?(language==='zh'?'本地资源与设置':'Local resources and settings'):(language==='zh'?'旧版对话':'Saved review history')}</Button>}
+   {!ownerMode&&import.meta.env.VITE_LOCAL_REVIEW==='true'&&<Button className="ac-new-chat" onClick={()=>navigate('settings')}>{ownerMode?(language==='zh'?'本地资源与设置':'Local resources and settings'):(language==='zh'?'旧版对话':'Saved review history')}</Button>}
    {searching&&<label className="ac-side-search"><Icon name="Search" size={15}/><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){setQuery('');setSearching(false);}}} placeholder={t('Search chats')} aria-label={t('Search chats')}/></label>}
-   {ownerMode&&<Button className="ac-new-chat" disabled={selecting} onClick={()=>chats.reload()}>{language==='zh'?'重新加载对话':'Reload conversations'}</Button>}
+   {/* Workspace reload is grouped with the other workspace options below. */}
    {chats.saveFailed&&<p className="ac-error" role="alert">{language==='zh'?'最新对话未能保存，请从对话菜单导出备份。':'The latest chats could not be saved. Export a backup from the chat menu.'}</p>}
    <div className="ac-side-heading"><button type="button" className="ac-section-toggle" aria-expanded={agentsExpanded} onClick={()=>setAgentsExpanded(x=>!x)}><h2>{t('Agents')}</h2><Icon name={agentsExpanded?'ChevronDown':'ChevronRight'} size={13}/></button><button type="button" className="ac-add-agent" onClick={()=>navigate('agent-builder/new')}><Icon name="Plus" size={13}/>{language==='zh'?'新 Agent':'New agent'}</button></div>
    {agentsExpanded&&<ul className="ac-agents">{visibleAgents.map(a=>{
@@ -186,6 +186,11 @@ export function AgentChat({desktop=false}){
    </ul>}
    <div className="ac-side-heading ac-recent-heading"><button type="button" className="ac-section-toggle" aria-expanded={recentExpanded} onClick={()=>setRecentExpanded(x=>!x)}><h2>{t('Recent')}</h2><Icon name={recentExpanded?'ChevronDown':'ChevronRight'} size={13}/></button></div>
    {recentExpanded&&<ul className="ac-history">{recent.slice(0,q?recent.length:recentLimit).map(renderChat)}{!q&&recent.length>recentLimit&&<li><button type="button" className="ac-show-more" onClick={()=>setRecentLimit(x=>x+20)}>{t('Show more')}</button></li>}</ul>}
+    {ownerMode&&<details className="ac-workspace-options">
+     <summary>{language==='zh'?'工作区选项':'Workspace options'}</summary>
+     {import.meta.env.VITE_LOCAL_REVIEW==='true'&&<Button className="ac-new-chat" onClick={()=>navigate('settings')}>{language==='zh'?'本地资源与设置':'Local resources and settings'}</Button>}
+     <Button className="ac-new-chat" disabled={selecting} onClick={()=>chats.reload()}>{language==='zh'?'重新加载对话':'Reload conversations'}</Button>
+    </details>}
   </aside>}
   {sideOpen&&!desktop&&<button type="button" className="ac-side-scrim" aria-label={language==='zh'?'关闭对话列表':'Close conversations'} onClick={()=>setSideOpen(false)}/>}
   <ChatView key={identity+'/'+viewKey} direct={direct} desktop={desktop} agent={agent} agents={agents.list} initialDraft={pendingDraft.current} onDraftConsumed={consumeDraft} onSelectAgent={selectAgent} selecting={selecting} chat={chat} chats={chats}
@@ -413,7 +418,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
    }}>
    {tools.some(x=>x.kind==='mcp')&&<p className="ac-notice"><Icon name="InfoCircle" size={15}/>{language==='zh'?'此智能体配置了外部 MCP 服务。为避免未经确认的外部操作，聊天暂不连接这些服务。':'This agent has external MCP servers. Chat does not connect them until individual tool permissions are supported.'}</p>}
    {empty&&<div className="ac-welcome">
-    <h2>{ownerMode?(language==='zh'?'科研算法':'Research algorithms'):direct?t('What would you like to talk about today?'):desktop?(language==='zh'?'今天想从哪里开始？':'Where would you like to start?'):(language==='zh'?'今天想探索什么？':'What would you like to explore?')}</h2>
+    <h2>{ownerMode?t('What would you like to talk about today?'):direct?t('What would you like to talk about today?'):desktop?(language==='zh'?'今天想从哪里开始？':'Where would you like to start?'):(language==='zh'?'今天想探索什么？':'What would you like to explore?')}</h2>
    </div>}
    {displayMessages.map(m=>m.role==='user'?<div key={m.index} className="ac-msg user"><div className="ac-bubble"><ChatAttachments uploads={m.uploads?.map(meta=>({meta}))}/><AttachedNote text={m.content}/>{splitAttachment(m.content).body&&<div>{splitAttachment(m.content).body}</div>}{desktop&&<MessageTime value={current.messageTimes?.[m.index]}/>}</div></div>
     :<div key={m.index} className="ac-msg agent">{assistantParts(m.content).map((b,j)=>b.type==='text'?<Markdown key={j} text={b.text}/>
@@ -432,7 +437,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
       if(id===mosaHandoff?.datasetId)setMosaHandoff(null);
      }}
      onRemoveUpload={uploadBusy?undefined:id=>setUploads(items=>items.filter(item=>item.meta.id!==id))}/>
-    <textarea ref={input} value={draft} rows={1} readOnly={selecting||(ownerMode&&!canEditDraft&&!canResearch)||uploadBusy} placeholder={ownerMode?(canResearch?(language==='zh'?'描述研究请求，例如：生成 4 个 QED 为 0.9 的分子':'Describe a research request, e.g. generate 4 molecules with QED 0.9'):researchActive?(language==='zh'?'研究运行进行中…':'Research run in progress…'):canEditDraft?(researchAvailable?(language==='zh'?'先保存 Agent 选择，再提交研究请求':'Save the agent selection, then submit a research request'):(language==='zh'?'编写研究请求草稿（不会提交）':'Draft a research request (not submitted)')):(language==='zh'?'历史对话':'Historical conversation')):direct?t('Send a message…'):language==='zh'?`问 ${agent.name} 一个问题`:`Ask ${agent.name} a question`} aria-label={t('Message')} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!ownerMode||canSend)send(draft);}}}/>
+    <textarea ref={input} value={draft} rows={1} readOnly={selecting||(ownerMode&&!canEditDraft&&!canResearch)||uploadBusy} placeholder={ownerMode?(canResearch?(t('Send a message…')):researchActive?(language==='zh'?'研究运行进行中…':'Research run in progress…'):canEditDraft?(researchAvailable?(language==='zh'?'先保存 Agent 选择，再提交研究请求':'Save the agent selection, then submit a research request'):(language==='zh'?'编写研究请求草稿（不会提交）':'Draft a research request (not submitted)')):(language==='zh'?'历史对话':'Historical conversation')):direct?t('Send a message…'):language==='zh'?`问 ${agent.name} 一个问题`:`Ask ${agent.name} a question`} aria-label={t('Message')} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!ownerMode||canSend)send(draft);}}}/>
     {!ownerMode&&provider&&!providerReady&&!needsFirstKey&&<p className="ac-key-hint"><Icon name="ShieldLock" size={15}/>{t(provider==='openai'?openAIStatusMessage:'Add your Anthropic API key to start chatting.')} <button type="button" className="text-button accent" onClick={openSettings}>{t(provider==='openai'?'Chat settings':'Add API key')}</button></p>}
     {uploadError&&<p className="ac-error ac-upload-error" role="alert">{uploadError}</p>}
     <div className="ac-input-toolbar">
@@ -452,11 +457,11 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
    {!ownerMode&&!desktop&&provider&&<small>{language==='zh'?`消息和调用结果会发送给 ${providerLabel}。`:`Messages and tool results are sent to ${providerLabel}.`}</small>}
   </footer>
   {empty&&<div className="ac-welcome-actions">
-   {direct&&<><p>{ownerMode?(language==='zh'?'请选择下方 Agent 以建立研究草稿。算法执行尚未连接。':'Choose an agent below to create a research draft. Algorithm execution is not connected.'):t('Start chatting, or choose an agent in the composer.')}</p><small>{ownerMode?(language==='zh'?'旧对话仍保存在本地账户数据库中。':'Existing conversations remain saved in the local account database.'):t('These chats are not filed under an agent.')}</small></>}
+   {direct&&<><p>{ownerMode?(language==='zh'?'请选择 Agent 以建立研究草稿。':'Choose an agent in the composer to create a research draft.'):t('Start chatting, or choose an agent in the composer.')}</p><small>{ownerMode?(language==='zh'?'旧对话仍保存在本地账户数据库中。':'Existing conversations remain saved in the local account database.'):t('These chats are not filed under an agent.')}</small></>}
    {!ownerMode&&!desktop&&!direct&&<p>{language==='zh'?`和 ${agent.name} 一起开始研究。`:`Start your research with ${agent.name}.`}</p>}
    {!desktop&&agent.instructions&&<p>{agent.instructions.split('\n')[0]}</p>}
    {!desktop&&tools.length>0&&<ul className="ac-tool-chips">{tools.map(x=><li key={x.id}><Icon name={x.icon} size={14}/>{x.raw?x.name:t(x.name)}</li>)}</ul>}
-   {ownerMode&&canEditDraft&&!direct&&<><small>{researchAvailable?(language==='zh'?'推荐问题只会填入输入框，不会自动提交。':'Suggested questions only fill the composer; nothing is submitted until you send.'):(language==='zh'?'推荐问题仅填写草稿；算法执行尚未连接。':'Suggested questions fill the draft only; algorithm execution is not connected.')}</small><div className="ac-starters">{researchDraftQuestions(language).map((question,i)=><button key={question} type="button" disabled={selecting} onClick={()=>{setDraft(question);input.current?.focus();}}><Icon name={['Sparkles','ShieldLock','LayersIntersect'][i]} size={16}/><span>{question}</span></button>)}</div></>}
+   {ownerMode&&canEditDraft&&!direct&&<details className="ac-suggestion-options"><summary>{language==='zh'?'推荐问题':'Suggested questions'}</summary><small>{researchAvailable?(language==='zh'?'推荐问题只会填入输入框，不会自动提交。':'Suggested questions only fill the composer; nothing is submitted until you send.'):(language==='zh'?'推荐问题仅填写草稿；算法执行尚未连接。':'Suggested questions fill the draft only; algorithm execution is not connected.')}</small><div className="ac-starters">{researchDraftQuestions(language, agent.name).map((question,i)=><button key={question} type="button" disabled={selecting} onClick={()=>{setDraft(question);input.current?.focus();}}><Icon name={['Sparkles','ShieldLock','LayersIntersect'][i]} size={16}/><span>{question}</span></button>)}</div></details>}
    {!ownerMode&&!direct&&<div className="ac-starters">{starters.map((s,i)=><button key={s} type="button" onClick={()=>send(t(s))}>{desktop&&<Icon name={['Sparkles','Atom','LayersIntersect'][i]} size={16}/>}<span>{t(s)}</span></button>)}</div>}
   </div>}
   </div>

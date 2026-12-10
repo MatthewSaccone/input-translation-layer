@@ -1293,3 +1293,12 @@ Consolidated redundant PowerShell launch wrappers into `start.ps1` and retained 
 
 
 Fix (2026-12-10): AGENT_ALGORITHMS in owner_research.py now accepts resource-rl-diffusion-sampling, the ID the UI saves. First real run through the signed-in UI: 76a816a7-fb16-4931-91a6-2dac073d4baa (cuda:0, 2/2 RDKit-valid, 1 flagged). Known issue: 'QED 0.9' is read as >= and is blocked.
+
+### 2026-12-10 — Chat reference layout refinement
+
+- Shared empty-state heading and composer proportions across direct and agent chat.
+- Moved local workspace utilities into a collapsed sidebar section and defaulted owner-mode Recent to collapsed without deleting any saved conversations.
+- Made suggested draft questions expandable; retained existing controls, selection state and readiness checks.
+- Removed the generation-specific placeholder from the welcome composer and corrected stale direct-draft wording.
+- Presentation-only change; no execution, backend, agent template or authentication changes.
+- Verification: source transformation and syntax checks; browser and production build require local verification.
