@@ -1,0 +1,464 @@
+{
+  "id": "bscl",
+  "tagline": {
+    "en": "A bimodal model that fuses a molecule's SMILES string and its molecular graph with supervised contrastive learning, for researchers predicting toxicity, solubility and similar properties on small labelled datasets.",
+    "zh": "面向在小规模标注数据上预测毒性、溶解度等性质的研究者：用监督对比学习融合 SMILES 字符串与分子图两种模态的性质预测模型。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Pre-split SMILES CSVs with labels",
+      "zh": "已划分的带标签 SMILES CSV"
+    },
+    "outputs": {
+      "en": "AUROC/RMSE scores and best checkpoint",
+      "zh": "测试指标与最佳模型"
+    }
+  },
+  "paper": {
+    "title": "Molecular Property Prediction based on Bimodal Supervised Contrastive Learning",
+    "authors": "Yan Sun, Mohaiminul Islam, Ehsan Zahedi, Mélaine Kuenemann, Hassan Chouaib, Pingzhao Hu",
+    "venue": "2022 IEEE International Conference on Bioinformatics and Biomedicine (BIBM), Dec. 2022, pp. 394–397",
+    "url": "https://doi.org/10.1109/BIBM55620.2022.9995689",
+    "bibtex": "@inproceedings{sun2022molecular,\n  title={Molecular Property Prediction based on Bimodal Supervised Contrastive Learning},\n  author={Sun, Yan and Islam, Mohaiminul and Zahedi, Ehsan and Kuenemann, M{\\'e}laine and Chouaib, Hassan and Hu, Pingzhao},\n  booktitle={2022 IEEE International Conference on Bioinformatics and Biomedicine (BIBM)},\n  pages={394--397},\n  year={2022},\n  organization={IEEE},\n  doi={10.1109/BIBM55620.2022.9995689}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "A molecule can be written as a SMILES string or drawn as a molecular graph. Language models pretrained on SMILES (BERT-style models such as ChemBERTa) may pick up fundamental properties of the molecule, while graph convolutional networks tend to focus on local structure. The two views could help property prediction in different ways, so it is natural to use both.",
+          "zh": "分子既可以写成 SMILES 字符串，也可以表示为分子图。在 SMILES 上预训练的语言模型（如 ChemBERTa 这类 BERT 模型）可能学到分子的基本性质，而图卷积网络更关注局部结构。两种视角对性质预测的帮助方式不同，因此值得同时使用。"
+        },
+        {
+          "en": "Combining modalities is hard because of redundant information and distribution shift between them. Self-supervised contrastive learning on graphs usually creates positive pairs by perturbing nodes or edges, which can break chemical validity. BSCL instead uses labels to define positive pairs. For regression, exact label matches are rare, so the authors add a weighted contrastive loss that keeps similar-but-different labels apart in proportion to their difference.",
+          "zh": "多模态融合的难点在于模态之间的信息冗余和分布差异。图上的自监督对比学习通常通过扰动节点或边来构造正样本对，可能破坏化学合理性。BSCL 改用标签来定义正样本对。回归任务中标签完全相同的样本很少，作者因此提出加权监督对比损失，按标签差距保留相近样本之间的差别。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "As in the figure above, the model has two branches. The SMILES string is encoded by a pretrained RoBERTa (ChemBERTa) and the molecular graph by DeeperGCN. Each encoding is projected into two spaces: a joint embedding space shared by both modalities, and a modality-specific space. This gives four representations (H_S, H_G, H_SJ, H_GJ), which are stacked, fused by a Transformer module, concatenated, and passed to an MLP for prediction.",
+          "zh": "如上方方法图所示，模型有两个分支：SMILES 由预训练的 RoBERTa（ChemBERTa）编码，分子图由 DeeperGCN 编码。每种编码再映射到两个空间：两模态共享的联合嵌入空间，以及模态特有空间，共得到四种表示（H_S、H_G、H_SJ、H_GJ）。它们堆叠后经 Transformer 模块融合、拼接，最后由 MLP 输出预测。"
+        },
+        {
+          "en": "The total loss is L = L_task + w_SCL·L_SCL + w_recon·L_recon.",
+          "zh": "总损失为 L = L_task + w_SCL·L_SCL + w_recon·L_recon。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Supervised contrastive loss (joint space): SMILES and graph embeddings of molecules with the same label are pulled together across modalities; multi-task datasets average the loss over tasks.",
+          "zh": "监督对比损失（联合空间）：同标签分子的 SMILES 嵌入与图嵌入跨模态相互拉近；多任务数据集对各任务的损失取平均。"
+        },
+        {
+          "en": "Weighted version for regression: labels are z-scored; a sample is positive if its label distance to the anchor is below the median distance. Closer positives get larger weights and farther negatives get larger weights, controlled by γ1 and γ2.",
+          "zh": "回归用的加权版本：标签先做 z-score 标准化；与锚点标签距离小于中位距离的样本为正样本。越近的正样本、越远的负样本权重越大，变化速度由 γ1、γ2 控制。"
+        },
+        {
+          "en": "Reconstruction loss: each modality's original encoding is reconstructed from its specific and joint representations, so both spaces stay informative.",
+          "zh": "重构损失：用每种模态的特有表示和联合表示重构其原始编码，保证两个空间都保留有用信息。"
+        },
+        {
+          "en": "Task loss: cross-entropy for classification, MSE for regression.",
+          "zh": "任务损失：分类用交叉熵，回归用均方误差。"
+        },
+        {
+          "en": "Optional global features: MACCS keys and ECFP from RDKit are concatenated with the learned representation (z-scored and L2-normalised first for regression).",
+          "zh": "可选全局特征：把 RDKit 生成的 MACCS keys 与 ECFP 拼接到学到的表示上（回归任务先分别做 z-score 和 L2 归一化）。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "Data must be split into train/validation/test before training (README). The loader (utils/load_dataset.py) reads <phase>_<dataset>.csv with phase = train, valid or test from the dataset's raw folder under --data_dir (datasets/<dataset>/raw/ by PyTorch Geometric convention (inferred)). A smiles column is required; all other columns except mol_id, num and name are used as labels (for example 12 columns for Tox21, 27 for Sider). Classification labels are 0/1; regression labels are raw values. The repository's datasets folder holds examples.",
+          "zh": "训练前须先把数据划分为训练/验证/测试集（README）。加载代码（utils/load_dataset.py）从 --data_dir 下该数据集的 raw 目录读取 <phase>_<dataset>.csv，phase 为 train、valid 或 test（按 PyTorch Geometric 惯例路径为 datasets/<dataset>/raw/（推断））。必须有 smiles 列；除 mol_id、num、name 外的列都作为标签（如 Tox21 为 12 列，Sider 为 27 列）。分类标签为 0/1，回归标签填原始数值。仓库 datasets 目录中有示例。"
+        },
+        {
+          "en": "The example below shows the format only; the SMILES and label values are made up and not taken from the repository.",
+          "zh": "下例仅示意格式，SMILES 与标签数值均为虚构，并非取自仓库。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles,label\nCCO,0.2\nc1ccccc1O,-0.5\nCC(=O)Nc1ccc(O)cc1,-1.0"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The script keeps the model with the best validation score and evaluates it on the test set (README). In main.py the run folder is ./save/SupCon/<dataset>_models/<run name>/ and contains last_<best epoch>.pth (checkpoint) and result.txt with three lines: validation score, test score and best epoch.",
+          "zh": "脚本保存验证集上表现最好的模型，并用它评估测试集（README）。在 main.py 中，运行目录为 ./save/SupCon/<dataset>_models/<运行名>/，包含 last_<最佳 epoch>.pth（模型权重）和 result.txt；后者三行分别为验证分数、测试分数和最佳 epoch。"
+        },
+        {
+          "en": "The score is AUROC (0–1, higher is better) for classification and RMSE in label units (lower is better) for regression. The README does not describe a command that writes per-molecule predictions for new compounds.",
+          "zh": "分类任务的分数为 AUROC（0–1，越高越好），回归任务为与标签同单位的 RMSE（越低越好）。README 没有给出为新分子逐个输出预测值的命令。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Seven MoleculeNet datasets (paper Table 2.1), split 80%:10%:10% using the pre-split data provided by the D-MPNN authors. BACE uses a scaffold split; the others use random splits. Three independent runs per dataset.",
+          "zh": "使用 7 个 MoleculeNet 数据集（论文 Table 2.1），按 80%:10%:10% 划分，直接使用 D-MPNN 作者提供的已划分数据。BACE 为 scaffold 划分，其余为随机划分。每个数据集独立运行 3 次。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Molecules",
+            "zh": "分子数"
+          },
+          {
+            "en": "Properties",
+            "zh": "性质数"
+          },
+          {
+            "en": "Task",
+            "zh": "任务"
+          },
+          {
+            "en": "Split",
+            "zh": "划分"
+          }
+        ],
+        "rows": [
+          [
+            "BACE",
+            "1522",
+            "1",
+            {
+              "en": "Classification",
+              "zh": "分类"
+            },
+            "Scaffold"
+          ],
+          [
+            "ClinTox",
+            "1491",
+            "2",
+            {
+              "en": "Classification",
+              "zh": "分类"
+            },
+            "Random"
+          ],
+          [
+            "Tox21",
+            "8014",
+            "12",
+            {
+              "en": "Classification",
+              "zh": "分类"
+            },
+            "Random"
+          ],
+          [
+            "Sider",
+            "1427",
+            "27",
+            {
+              "en": "Classification",
+              "zh": "分类"
+            },
+            "Random"
+          ],
+          [
+            "FreeSolv",
+            "643",
+            "1",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            "Random"
+          ],
+          [
+            "ESOL",
+            "1128",
+            "1",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            "Random"
+          ],
+          [
+            "Lipophilicity",
+            "4200",
+            "1",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            "Random"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "From paper Table 2.3 (mean ± SD of three runs). The bimodal model beat DeeperGCN and ChemBERTa alone on all seven datasets and gave the best RMSE on all three regression sets. On classification it did not beat GEM without global features; adding MACCS/ECFP helped most on Sider (+4.9%).",
+          "zh": "数据来自论文 Table 2.3（3 次运行的均值 ± 标准差）。双模态模型在全部 7 个数据集上都优于单独的 DeeperGCN 和 ChemBERTa，并在 3 个回归数据集上取得最低 RMSE。分类任务在不加全局特征时没有超过 GEM；加入 MACCS/ECFP 后提升最大的是 Sider（+4.9%）。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset (metric)",
+            "zh": "数据集（指标）"
+          },
+          "DeeperGCN",
+          "ChemBERTa",
+          "GEM",
+          "BSCL",
+          {
+            "en": "BSCL + global feature",
+            "zh": "BSCL + 全局特征"
+          }
+        ],
+        "rows": [
+          [
+            "FreeSolv (RMSE ↓)",
+            "1.153±0.045",
+            "1.528±0.032",
+            "1.141±0.065",
+            "1.044±0.138",
+            "1.084±0.067"
+          ],
+          [
+            "ESOL (RMSE ↓)",
+            "0.566±0.068",
+            "0.719±0.061",
+            "0.554±0.048",
+            "0.548±0.027",
+            "0.542±0.027"
+          ],
+          [
+            "Lipophilicity (RMSE ↓)",
+            "0.555±0.021",
+            "0.693±0.029",
+            "0.551±0.026",
+            "0.547±0.024",
+            "0.563±0.018"
+          ],
+          [
+            "BACE (AUROC ↑)",
+            "0.801±0.006",
+            "0.771±0.003",
+            "0.856±0.011",
+            "0.826±0.015",
+            "0.833±0.009"
+          ],
+          [
+            "ClinTox (AUROC ↑)",
+            "0.844±0.027",
+            "0.943±0.019",
+            "0.862±0.026",
+            "0.962±0.008",
+            "0.975±0.008"
+          ],
+          [
+            "Tox21 (AUROC ↑)",
+            "0.840±0.002",
+            "0.751±0.011",
+            "0.856±0.007",
+            "0.850±0.007",
+            "0.857±0.011"
+          ],
+          [
+            "Sider (AUROC ↑)",
+            "0.644±0.014",
+            "0.622±0.026",
+            "0.678±0.021",
+            "0.663±0.017",
+            "0.696±0.008"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Weighted vs. plain contrastive loss on ESOL: RMSE 0.548 ± 0.027 vs. 0.566 ± 0.035.",
+          "zh": "ESOL 上加权与普通对比损失对比：RMSE 0.548 ± 0.027 vs. 0.566 ± 0.035。"
+        },
+        {
+          "en": "Ablation (Table 2.4): BACE AUROC 0.797 (CE) → 0.807 (+SCL) → 0.826 (+reconstruction); FreeSolv RMSE 1.142 → 1.070 → 1.044. Removing the modality-specific space gave 0.810 on BACE and 1.11 on FreeSolv.",
+          "zh": "消融（Table 2.4）：BACE 的 AUROC 由 0.797（仅交叉熵）→ 0.807（+对比损失）→ 0.826（+重构损失）；FreeSolv 的 RMSE 由 1.142 → 1.070 → 1.044。去掉模态特有空间后，BACE 为 0.810，FreeSolv 为 1.11。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab. It shows the request format for this model; use \"Export request JSON\" to save the request you filled in. The outputs shown in the preview are illustrative placeholders, not real predictions: this site does not run inference for this model.",
+          "zh": "在本平台：打开模型页面，切换到 Demo 标签页即可看到该模型的请求格式；填写后可点击 \"Export request JSON\" 导出请求。预览中显示的结果只是示意占位，并非真实预测——本站不为该模型运行推理。"
+        },
+        {
+          "en": "Locally (from the README, tested on a Linux terminal, run on GPU): install the requirements, then call autorun.sh with one of freesolv, delaney, lipophilicity, bace, sider, tox21 or clintox. requirements.txt pins torch 1.9.1+cu102, torch_geometric 2.0.1, transformers 4.12.2 and tensorflow-gpu 2.9.1. Suggested ranges: wscl and wrecon 0.1–1, gamma1 in [2,3,4], gamma2 in [1,2,3].",
+          "zh": "本地运行（来自 README，在 Linux 终端测试，需 GPU）：安装依赖后，用数据集名作参数运行 autorun.sh，可选 freesolv、delaney、lipophilicity、bace、sider、tox21、clintox。requirements.txt 固定了 torch 1.9.1+cu102、torch_geometric 2.0.1、transformers 4.12.2 和 tensorflow-gpu 2.9.1。建议调参范围：wscl、wrecon 取 0.1–1，gamma1 取 [2,3,4]，gamma2 取 [1,2,3]。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "git clone https://github.com/syan1992/BSCL\ncd BSCL\npip install -r requirements.txt\n\n./autorun.sh freesolv"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "The authors note that the loss design is sensitive to hyperparameter settings (w_SCL, w_recon, γ1, γ2).",
+          "zh": "作者指出损失设计对超参数（w_SCL、w_recon、γ1、γ2）较敏感。"
+        },
+        {
+          "en": "Without global features, classification performance did not surpass the state of the art (GEM on BACE and Tox21).",
+          "zh": "不加全局特征时，分类性能没有超过当时最好的方法（BACE、Tox21 上的 GEM）。"
+        },
+        {
+          "en": "Evaluation covers only seven small MoleculeNet sets with three runs each; standard deviations are sometimes large (FreeSolv ± 0.138).",
+          "zh": "评估只覆盖 7 个小规模 MoleculeNet 数据集，每个运行 3 次；部分结果方差较大（FreeSolv ± 0.138）。"
+        },
+        {
+          "en": "Practical: the dependency stack is old (CUDA 10.2, PyTorch 1.9.1) and may not install on current GPUs or drivers. The code downloads seyonec/ChemBERTa_zinc250k_v2_40k from Hugging Face; the paper describes its ChemBERTa as pretrained on 10M ZINC molecules, so check which checkpoint matches your reproduction. autorun.sh uses gamma1/gamma2 = 4/1 for FreeSolv and Lipophilicity, while paper Table 2.2 lists 2/1 and 4/3. Trained weights are not published (catalog: pending).",
+          "zh": "实际使用：依赖较旧（CUDA 10.2、PyTorch 1.9.1），在新 GPU 或驱动上可能无法安装。代码从 Hugging Face 下载 seyonec/ChemBERTa_zinc250k_v2_40k，而论文称其 ChemBERTa 在 1000 万个 ZINC 分子上预训练，复现时需确认所用权重。autorun.sh 中 FreeSolv 和 Lipophilicity 的 gamma1/gamma2 为 4/1，而论文 Table 2.2 分别为 2/1 和 4/3。训练好的权重未公开（目录标记为待提供）。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "BACE",
+      "description": {
+        "en": "MoleculeNet BACE inhibitor classification set.",
+        "zh": "MoleculeNet 中的 BACE 抑制剂分类数据集。"
+      },
+      "size": "1522 molecules, 1 property",
+      "role": {
+        "en": "Benchmark (scaffold split)",
+        "zh": "基准评估（scaffold 划分）"
+      }
+    },
+    {
+      "name": "ClinTox",
+      "description": {
+        "en": "MoleculeNet clinical toxicity set.",
+        "zh": "MoleculeNet 临床毒性数据集。"
+      },
+      "size": "1491 molecules, 2 properties",
+      "role": {
+        "en": "Benchmark (random split)",
+        "zh": "基准评估（随机划分）"
+      }
+    },
+    {
+      "name": "Tox21",
+      "description": {
+        "en": "MoleculeNet toxicity assays.",
+        "zh": "MoleculeNet 毒性实验数据集。"
+      },
+      "size": "8014 molecules, 12 properties",
+      "role": {
+        "en": "Benchmark (random split)",
+        "zh": "基准评估（随机划分）"
+      }
+    },
+    {
+      "name": "Sider",
+      "description": {
+        "en": "MoleculeNet side-effect classes.",
+        "zh": "MoleculeNet 药物副作用类别数据集。"
+      },
+      "size": "1427 molecules, 27 properties",
+      "role": {
+        "en": "Benchmark (random split)",
+        "zh": "基准评估（随机划分）"
+      }
+    },
+    {
+      "name": "FreeSolv",
+      "description": {
+        "en": "MoleculeNet hydration free energy.",
+        "zh": "MoleculeNet 水合自由能数据集。"
+      },
+      "size": "643 molecules",
+      "role": {
+        "en": "Benchmark (random split)",
+        "zh": "基准评估（随机划分）"
+      }
+    },
+    {
+      "name": "ESOL (delaney)",
+      "description": {
+        "en": "MoleculeNet aqueous solubility.",
+        "zh": "MoleculeNet 水溶解度数据集。"
+      },
+      "size": "1128 molecules",
+      "role": {
+        "en": "Benchmark (random split)",
+        "zh": "基准评估（随机划分）"
+      }
+    },
+    {
+      "name": "Lipophilicity",
+      "description": {
+        "en": "MoleculeNet lipophilicity set.",
+        "zh": "MoleculeNet 亲脂性数据集。"
+      },
+      "size": "4200 molecules",
+      "role": {
+        "en": "Benchmark (random split)",
+        "zh": "基准评估（随机划分）"
+      }
+    }
+  ],
+  "sources": [
+    "bscl-thesis.pdf Chapter 2 (PDF pp.34-49, printed pp.21-36): IEEE BIBM 2022 paper reprinted with permission; table of contents PDF pp.1-12",
+    "README at https://raw.githubusercontent.com/syan1992/BSCL/main/README.md",
+    "Repo files autorun.sh, requirements.txt, main.py, models/smiles_bert.py, utils/load_dataset.py (raw.githubusercontent.com)",
+    "Not read: the IEEE Xplore version itself"
+  ]
+}

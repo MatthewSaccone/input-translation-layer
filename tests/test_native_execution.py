@@ -32,19 +32,6 @@ class NativeExecutionFeatureTests(unittest.TestCase):
         )
         return pkg
 
-    def _make_mac_package(self, base: Path, *, real_weights: bool = True) -> Path:
-        pkg = base / "macamp-ready2use-main"
-        ckpt = pkg / "checkpoints" / "pretrained" / "pytorch_model.bin"
-        ckpt.parent.mkdir(parents=True, exist_ok=True)
-        if real_weights:
-            # Sparse/large file >= MIN_MAC_CHECKPOINT_BYTES
-            with ckpt.open("wb") as f:
-                f.seek(MIN_MAC_CHECKPOINT_BYTES)
-                f.write(b"\x00")
-        else:
-            ckpt.write_bytes(b"version https://git-lfs.github.com/spec/v1\noid sha256:abc\n")
-        return pkg
-
     def test_rl_subprocess_executes_and_verifies_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -115,80 +102,8 @@ class NativeExecutionFeatureTests(unittest.TestCase):
                 self.assertIn("unusual_structure_check_before_use", done["result"]["molecules"][1]["flags"])
                 self.assertEqual(done["historical_reference"]["historical_rl_validity_percent"], 99.22)
 
-    def test_mac_amp_service_executes_and_persists_result(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            mac_pkg = self._make_mac_package(root, real_weights=True)
-            calls: list[tuple[str, str]] = []
-
-            def fake_http(method: str, url: str, body: dict | None, timeout: float) -> dict:
-                calls.append((method, url))
-                if url.endswith("/api/info"):
-                    return {"preview": False, "model": "mac_amp_v1"}
-                if url.endswith("/api/generate"):
-                    return {"job_id": "job_42", "status": "completed"}
-                if url.endswith("/api/jobs/job_42"):
-                    return {
-                        "status": "completed",
-                        "result": {
-                            "preview": False,
-                            "prompt": body.get("prompt") if body else "Generate 2 AMP sequences with maximum length = 40 against E. coli",
-                            "rows": ["KWKLFKKIEKVGQNIRDGIIKAGPAVAVVGQAATFAIRK", "GIGKFLHSAKKFGKAFVGEIMNS"],
-                        },
-                    }
-                if url.endswith("/api/jobs/job_42/result"):
-                    return {
-                        "preview": False,
-                        "prompt": "Generate 2 AMP sequences with maximum length = 40 against E. coli",
-                        "rows": ["KWKLFKKIEKVGQNIRDGIIKAGPAVAVVGQAATFAIRK", "GIGKFLHSAKKFGKAFVGEIMNS"],
-                    }
-                return {}
-
-            settings = NativeSettings(
-                runs_dir=root / "runs",
-                db_path=root / "native.sqlite3",
-                mac_package_dir=mac_pkg,
-                env={"MAC_AMP_DEVICE": "cuda"},
-                http_json=fake_http,
-                is_linux_or_wsl=lambda: True,
-            )
-            req = {"parameters": {"count": 2, "target": "E. coli"}}
-            with NativeExecutionBridge(settings) as bridge:
-                out = execute_native_request(
-                    bridge,
-                    algorithm_id="mac_amp",
-                    request_payload=req,
-                    auto_confirm_digest=True,
-                    headers={"X-Review-Mode": "native"},
-                )
-                self.assertEqual(out["state"], "COMPLETE_VERIFIED")
-                self.assertEqual(out["result"]["result_basis"], "in_silico_prediction")
-                self.assertEqual(len(out["result"]["rows"]), 2)
-                self.assertTrue(Path(out["result"]["artifact_path"]).exists())
-
-    def test_mac_amp_blocks_lfs_pointer(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            mac_pkg = self._make_mac_package(root, real_weights=False)
-            settings = NativeSettings(
-                runs_dir=root / "runs",
-                db_path=root / "native.sqlite3",
-                mac_package_dir=mac_pkg,
-                env={"MAC_AMP_DEVICE": "cuda"},
-                is_linux_or_wsl=lambda: True,
-            )
-            with NativeExecutionBridge(settings) as bridge:
-                with self.assertRaises(NativeValidationError):
-                    execute_native_request(
-                        bridge,
-                        algorithm_id="mac_amp",
-                        request_payload={"parameters": {"count": 4, "target": "E. coli"}},
-                        auto_confirm_digest=True,
-                        native_flag=True,
-                    )
-
-
-
+    # MAC-AMP connector tests live in tests/test_macamp_connector.py (they run against a fake server
+    # that mirrors the real MAC-AMP routes and authentication).
 
     def test_fastapi_native_endpoints_require_mode_and_execute_run(self) -> None:
         try:

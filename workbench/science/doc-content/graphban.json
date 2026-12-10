@@ -1,0 +1,455 @@
+{
+  "id": "graphban",
+  "tagline": {
+    "en": "A knowledge-distillation model that predicts whether a compound and a protein interact, built for the inductive case where neither the compound nor the protein was seen during training.",
+    "zh": "一个基于知识蒸馏的化合物-蛋白相互作用预测模型，专门面向归纳式（inductive）场景：测试时的化合物与蛋白都未在训练中出现过。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "CSV of SMILES, protein sequence",
+      "zh": "CSV：SMILES 与蛋白序列"
+    },
+    "outputs": {
+      "en": "Interaction probability 0-1",
+      "zh": "相互作用概率 0–1"
+    }
+  },
+  "paper": {
+    "title": "GraphBAN: An inductive graph-based approach for enhanced prediction of compound-protein interactions",
+    "authors": "Hamid Hadipour, Yan Yi Li, Yan Sun, Chutong Deng, Leann Lac, Rebecca Davis, et al.",
+    "venue": "Nature Communications 16:2541, 2025",
+    "url": "https://doi.org/10.1038/s41467-025-57536-9",
+    "bibtex": "@article{hadipour2025graphban,\n  title   = {GraphBAN: An inductive graph-based approach for enhanced prediction of compound-protein interactions},\n  author  = {Hadipour, Hamid and Li, Yan Yi and Sun, Yan and Deng, Chutong and Lac, Leann and Davis, Rebecca and Cardona, Silvia T. and Hu, Pingzhao},\n  journal = {Nature Communications},\n  volume  = {16},\n  pages   = {2541},\n  year    = {2025},\n  doi     = {10.1038/s41467-025-57536-9}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Identifying which small molecules bind which protein targets is the starting point of early drug discovery, and doing it experimentally is costly and slow. The paper's introduction surveys the two in-silico alternatives it is positioned against. Molecular docking estimates binding affinity for a compound-protein pair, and molecular dynamics simulations model molecular movement over time; both are resource-intensive when screening large compound libraries, and both need high-quality molecular structures as input, which often do not exist for less-studied molecules. Machine learning and deep learning offer a complementary route that can filter thousands of irrelevant compounds cheaply.",
+          "zh": "判断哪些小分子能结合哪些蛋白靶点，是早期药物发现的起点，而用实验手段做这件事既贵又慢。论文引言梳理了它所对标的两条计算路线：分子对接估计化合物-蛋白对的结合亲和力，分子动力学模拟则刻画分子随时间的运动。两者在大规模化合物库筛选时都很耗资源，且都需要高质量的分子结构作为输入——对研究较少的分子，这类结构常常并不存在。机器学习与深度学习提供了一条互补路径，可以低成本地滤掉成千上万个无关化合物。"
+        },
+        {
+          "en": "Within that literature the authors identify two gaps. First, the input data model: network-based methods such as CGINet and HGDTI use a bi-partite compound-protein network but do not fully address inductive link prediction, while tabular methods such as AI-Bind, DrugBAN, MolTrans, MFR-DTA and CPInformer handle inductive prediction but discard the neighbourhood information a network carries. Second, the evaluation regime: transductive prediction only covers compounds and proteins already seen in training, whereas the realistic case is inductive and cross-domain, where test compounds and proteins come from a different descriptor distribution than the training set. GraphBAN is proposed to do both at once - take a bi-partite network as input and still predict for entirely unseen nodes, under in-domain and cross-domain test sets.",
+          "zh": "在这一脉文献中，作者指出两处空白。第一是输入数据形式：CGINet、HGDTI 等基于网络的方法使用化合物-蛋白二部图，但没有真正解决归纳式链接预测；AI-Bind、DrugBAN、MolTrans、MFR-DTA、CPInformer 等基于表格数据的方法能做归纳式预测，却丢掉了网络所携带的邻接信息。第二是评测方式：转导式（transductive）预测只覆盖训练中已出现的化合物与蛋白，而更贴近现实的情形是归纳式且跨域——测试集中的化合物与蛋白在描述符分布上与训练集明显不同。GraphBAN 的目标就是把这两件事同时做到：以二部图为输入，同时能对完全未见过的节点作预测，并在 in-domain 与 cross-domain 测试集上都成立。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above corresponds to Fig. 1 of the paper. Given compounds as SMILES and proteins as amino-acid sequences, GraphBAN first builds a bi-partite graph in which compounds and proteins are two node types and an active interaction is an edge; each node also carries its own feature vector. Features are produced by a fusion of four extractors - two per entity type. For compounds: a graph convolutional network (GCN) over the molecular graph, and the pre-trained chemical language model ChemBERTa. For proteins: a three-layer 1D CNN over the sequence, and the protein language model ESM.",
+          "zh": "上方方法图对应论文 Fig. 1。输入是 SMILES 形式的化合物与氨基酸序列形式的蛋白，GraphBAN 首先构建一个二部图：化合物与蛋白是两类节点，有活性的相互作用为边，每个节点同时带有自己的特征向量。特征由四个提取器融合而来——每类实体各两个。化合物一侧：在分子图上运行的图卷积网络（GCN），以及预训练化学语言模型 ChemBERTa。蛋白一侧：作用于序列的三层一维 CNN，以及蛋白语言模型 ESM。"
+        },
+        {
+          "en": "The core of the model is a knowledge-distillation (KD) teacher-student pair. The teacher is a graph autoencoder (GAE): an encoder maps the graph with node features into a low-dimensional latent embedding Z and a decoder reconstructs the graph, optimized with binary cross-entropy loss. The teacher therefore learns structural and neighbourhood information from the interaction network - information that is unavailable at test time for unseen nodes. That knowledge is transferred to the student through a KD loss (the paper names mean squared error and cosine similarity), so the student can reproduce the structural signal from node attributes alone. This is what makes the model usable inductively.",
+          "zh": "模型的核心是一对知识蒸馏（KD）的教师-学生模块。教师是一个图自编码器（GAE）：编码器把带节点特征的图映射到低维潜在表示 Z，解码器再重建该图，用二元交叉熵（BCE）损失优化。因此教师从相互作用网络中学到的是结构与邻接信息——而这类信息在测试时对未见过的节点是拿不到的。这部分知识通过 KD 损失（论文提到均方误差与余弦相似度）传递给学生，使学生仅凭节点属性就能复现结构信号。这正是该模型能用于归纳式预测的原因。"
+        },
+        {
+          "en": "The student takes the fused compound and protein features into a bilinear attention network (BAN), the module introduced by DrugBAN, which captures pairwise local interactions between substructures of the compound and residues of the protein rather than simply concatenating the two vectors. A bilinear pooling layer then compresses the interaction map into a joint representation f, which a fully connected layer turns into an active/inactive decision; the training objective is BCE-with-logits loss. Finally a conditional domain adversarial network (CDAN, Fig. 1c) receives source- and target-domain representations from the BAN layer, forms a joint conditional representation with the SoftMax logits, and trains a two-layer discriminator with an adversarial loss weighted by a hyperparameter beta. This is the part that closes the distribution gap between training data and cross-domain test data.",
+          "zh": "学生模块把融合后的化合物与蛋白特征送入双线性注意力网络（BAN，即 DrugBAN 提出的模块）。BAN 不是简单拼接两个向量，而是捕捉化合物子结构与蛋白残基之间的成对局部相互作用。随后双线性池化层把相互作用图压缩为联合表示 f，再由全连接层给出 active/inactive 判定；训练目标是 BCE-with-logits 损失。最后，条件域对抗网络（CDAN，Fig. 1c）从 BAN 层接收源域与目标域的表示，结合 SoftMax logits 构成联合条件表示，并训练一个两层判别器，其对抗损失由超参 beta 加权。这一部分负责弥合训练数据与跨域测试数据之间的分布差异。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Compound atom featurization: each atom gets a 128-dimensional vector encoding atom type, degree, number of implicit hydrogens, hybridization, radical electrons, formal charge, total hydrogens and aromaticity.",
+          "zh": "化合物原子特征化：每个原子得到一个 128 维向量，编码原子类型、度（直接共价键数）、隐式氢数、杂化方式、自由基电子、形式电荷、总氢原子数与芳香性。"
+        },
+        {
+          "en": "Protein featurization: a learnable embedding matrix initialized for all 23 amino acids; the CNN treats the sequence as overlapping 3-mers; sequences longer than the maximum allowed length are truncated and shorter ones zero-padded.",
+          "zh": "蛋白特征化：为全部 23 种氨基酸初始化一个可学习的嵌入矩阵；CNN 把序列视为重叠的 3-mer；超过最大允许长度的序列被截断，较短的用零填充。"
+        },
+        {
+          "en": "Feature fusion (Fig. 1b, Eq. 2): Fc = Fg + dout(t(Fg) t(Fp)^T) Fp. The ChemBERTa fingerprint arrives as 1x384 and is reduced to 1x128 by three fully connected layers (384x512, 512x256, 256x128); the ESM embedding is 1280-dimensional and is fused with the 128-dimensional CNN features down to 128.",
+          "zh": "特征融合（Fig. 1b、式 2）：Fc = Fg + dout(t(Fg) t(Fp)^T) Fp。ChemBERTa 指纹原始形状为 1×384，经三层全连接（384×512、512×256、256×128）降到 1×128；ESM 嵌入为 1280 维，与 128 维 CNN 特征融合后同样降为 128 维。"
+        },
+        {
+          "en": "Cross-domain splitting: single-linkage clustering on ECFP features for compounds and k-mer frequency features for proteins; 60% of clusters become the source domain, the remaining 40% the target domain. Training uses all labelled source data plus 80% of the unlabelled target data; the remaining 20% labelled target data is the fully inductive test set.",
+          "zh": "跨域划分：对化合物用 ECFP 特征、对蛋白用 k-mer 频率特征做单连接（single-linkage）聚类；60% 的簇作为源域，其余 40% 作为目标域。训练使用全部有标签的源域数据，加上 80% 无标签的目标域数据；剩下 20% 有标签的目标域数据构成完全归纳式的测试集。"
+        },
+        {
+          "en": "Training setup (Experimental setting): Python 3.8, PyTorch 1.7.1, DGL 0.7.1, scikit-learn 1.0.2, NumPy 1.20.2, pandas 1.2.4, RDKit 2021.03.2; batch size 32, Adam in both submodules; learning rate 1e-3 for the teacher GAE and 1e-4 for the student; up to 250 epochs for the teacher and 50 for the student. Hyperparameters were set by random search plus experimental analysis.",
+          "zh": "训练配置（Experimental setting）：Python 3.8、PyTorch 1.7.1、DGL 0.7.1、scikit-learn 1.0.2、NumPy 1.20.2、pandas 1.2.4、RDKit 2021.03.2；batch size 32，教师与学生子模块都用 Adam；教师 GAE 学习率 1e-3，学生 1e-4；教师最多训练 250 个 epoch，学生 50 个。超参数由随机搜索结合实验分析确定。"
+        },
+        {
+          "en": "Ablation (Table 2): starting from a baseline (3-layer GCN + 3-layer CNN, plain concatenation, no BAN/CDAN) with AUROC 0.479 on BindingDB and 0.515 on BioSNAP, adding feature fusion gives 0.505/0.517, adding BAN+CDAN gives 0.552/0.670, removing only the teacher gives 0.563/0.708, and the full GraphBAN gives 0.618/0.751.",
+          "zh": "消融实验（Table 2）：从基线（三层 GCN + 三层 CNN、直接拼接、无 BAN/CDAN）出发，BindingDB/BioSNAP 的 AUROC 为 0.479/0.515；仅加特征融合为 0.505/0.517；仅加 BAN+CDAN 为 0.552/0.670；只去掉教师模块为 0.563/0.708；完整 GraphBAN 为 0.618/0.751。"
+        },
+        {
+          "en": "In transductive mode the repository notes a different, smaller architecture: no feature fusion and no student block, only the LLMs for compound and protein features plus a GAE trained on the bi-partite CPI network.",
+          "zh": "在转导模式下，仓库说明使用的是另一套更简单的结构：没有特征融合、也没有学生模块，只用两个语言模型提取化合物与蛋白特征，再加一个在 CPI 二部图上训练的 GAE。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The README is explicit: training data is a CSV file whose header row is 'SMILES', 'Protein', and 'Y', in that order. SMILES is the compound, Protein is the raw amino-acid sequence as a single string, and Y is the binary classification label (0 or 1). The sample file Data/sample_data/df_val.csv in the repository has exactly this header. No 3D structure, docked pose or PDB file is needed, which is the point of the method - the two language models work from SMILES and sequence alone.",
+          "zh": "README 写得很明确：训练数据是一个 CSV 文件，表头依次为 'SMILES'、'Protein'、'Y'。SMILES 是化合物，Protein 是以单一字符串给出的原始氨基酸序列，Y 是二分类标签（0 或 1）。仓库中的示例文件 Data/sample_data/df_val.csv 的表头正是如此。不需要 3D 结构、对接构象或 PDB 文件——这也正是该方法的立意所在：两个语言模型只凭 SMILES 与序列工作。"
+        },
+        {
+          "en": "Three separate CSV files are required for training: train, validation and test. If you bring your own dataset you must first split it with the scripts under preprocessing/clustering/ (inductive_split.py or transductive_split.py), which implement the clustering-based pair split described in the paper. Inductive training additionally needs a teacher-embedding file in Parquet format, produced by teacher_gae.py from the training CSV; the repository already ships teacher embeddings for all five published datasets and five seeds each.",
+          "zh": "训练需要三个独立的 CSV 文件：train、validation、test。若使用自己的数据集，需先用 preprocessing/clustering/ 下的脚本划分（inductive_split.py 或 transductive_split.py），它们实现了论文所述的基于聚类的配对划分。归纳式训练还需要一个 Parquet 格式的教师嵌入文件，由 teacher_gae.py 从训练 CSV 生成；仓库已为论文中五个数据集、每个五种随机种子提供了现成的教师嵌入。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "SMILES,Protein,Y\nNC1=CC=NC=C1,MVLAQGLLSMALLALCWERSLAGAEETIPLQTLRCYNDYTSHITCRWADTQDAQR,1\nCC(=O)Oc1ccccc1C(=O)O,MAEKAPPGLNRKTSRSTLSLPPEPVDIIRSKTCSRRVKINVGGLNHEVLWRTLDRL,0"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "GraphBAN operates in binary prediction mode: for each compound-protein pair it outputs a probability that the interaction is active, between 0 and 1. The README states that training writes into a directory named result/ containing the trained model.pth and the prediction scores as a CSV; predict.py loads a .pth checkpoint and writes predictions for a test CSV to the path given by --save_dir. In transductive mode the scripts take separate --metric_path and --prediction_path arguments, writing metrics and predicted probabilities to two CSV files.",
+          "zh": "GraphBAN 以二分类模式工作：对每个化合物-蛋白对输出一个 0 到 1 之间的概率，表示该相互作用为 active 的可能性。README 说明训练会写入一个名为 result/ 的目录，内含训练好的 model.pth 与以 CSV 保存的预测分数；predict.py 加载 .pth 权重，对测试 CSV 作预测并写到 --save_dir 指定的路径。转导模式的脚本另有 --metric_path 与 --prediction_path 两个参数，分别把指标和预测概率写入两个 CSV 文件。"
+        },
+        {
+          "en": "How to read the number: the paper's own case study treats 0.5 as the cut-off for calling a candidate. Screening about 250,000 ZINC-250K compounds against Pin1 with three separately trained models, it kept the 134 compounds whose probability exceeded 0.5 in all three, then narrowed them by Lipinski's rule-of-five and PAINS filters to 124, and by ADMET-AI predictions to 9. So the probability is a ranking and triage score that must be followed by property filtering, not an affinity. A second readable output is the BAN attention weights: the paper maps them onto residues and atoms (Fig. 2b-g) and reports that most residues in the predicted binding site, and compound atoms forming hydrogen bonds with them, receive medium to high attention. The repository stores the attention-weight files used for compound colouring under case_study/.",
+          "zh": "如何解读这个数字：论文自己的案例研究以 0.5 作为候选判定阈值。他们用三个分别训练的模型，把约 250,000 个 ZINC-250K 化合物与 Pin1 配对预测，保留在三个模型中概率都超过 0.5 的 134 个化合物；再用 Lipinski 五规则与 PAINS 过滤器收窄到 124 个，最后用 ADMET-AI 的预测收窄到 9 个。因此该概率是用于排序与初筛的分数，必须配合性质过滤使用，它不是亲和力。第二类可读输出是 BAN 的注意力权重：论文把它映射到残基与原子上（Fig. 2b–g），并报告预测结合位点中的多数残基、以及与之形成氢键的化合物原子，都获得了中到高的注意力权重。仓库在 case_study/ 下保存了用于化合物着色的注意力权重文件。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Five public CPI collections are used, all pre-existing and all binarized into active/inactive. BindingDB holds over a million experimental CPIs with numerical affinities from papers and US patents; because a low-biased version was needed, the authors reuse the selection of about 50,000 CPIs previously created for MolTrans. BioSNAP contributes 13,741 drug-target pairs derived from DrugBank. KIBA has around 118,000 CPIs mixing IC50, Ki and Kd interaction types. The C. elegans set has around 6,500 positive CPIs from DrugBank 4.1 and Matador, plus highly credible negatives from a published systematic screening framework. PDBbind 2016 consists of 8,107 interactions from curated protein-ligand complexes with measured affinities, binarized with a negative-sampling strategy.",
+          "zh": "论文使用五个公开的 CPI 数据集，均为已有数据集，并都被二值化为 active/inactive。BindingDB 收录了超过一百万条带数值亲和力的实验 CPI，来源为文献与美国专利；由于需要一个低偏倚版本，作者复用了此前为 MolTrans 构建的约 50,000 条 CPI 的子集。BioSNAP 提供 13,741 个来自 DrugBank 的药物-靶点对。KIBA 约有 118,000 条 CPI，混合了 IC50、Ki 与 Kd 几种相互作用类型。C. elegans 数据集含约 6,500 条来自 DrugBank 4.1 与 Matador 的正样本，另有取自已发表系统筛选框架的高可信负样本。PDBbind 2016 由 8,107 条相互作用组成，源自带实测亲和力的精选蛋白-配体复合物，并用负采样策略二值化。"
+        },
+        {
+          "en": "Each dataset is published in the repository under both transductive and inductive split types, each with five different random seeds; the numbers reported in the paper are the average of five runs with distinct seeds, with standard deviations and paired two-sided t-tests (4 degrees of freedom). The cross-domain split itself is the clustering-based 60/40 source-target split described in the method section. The paper notes one caveat about comparability: FusionDTI was run on slightly different data because it requires 3D protein structures that are not available for every pair, so interactions were missing for BioSNAP (6%), BindingDB (4.2%), KIBA (4%), C. elegans (9.4%) and PDBbind (6.1%).",
+          "zh": "每个数据集在仓库中都同时提供 transductive 与 inductive 两种划分，各含五个不同随机种子；论文报告的数值是五次不同种子运行的均值，并给出标准差与配对双侧 t 检验（自由度 4）。跨域划分本身即方法部分所述的基于聚类的 60/40 源域-目标域划分。论文还提示了一处可比性上的注意点：FusionDTI 使用的数据略有不同，因为它需要 3D 蛋白结构，而并非每个配对都有，导致缺失的相互作用比例为 BioSNAP 6%、BindingDB 4.2%、KIBA 4%、C. elegans 9.4%、PDBbind 6.1%。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Size as stated in paper",
+            "zh": "论文给出的规模"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          }
+        ],
+        "rows": [
+          [
+            "BindingDB (low-biased selection)",
+            "~50,000 CPIs (from a selection previously created for MolTrans)",
+            {
+              "en": "Benchmark; also one of three training sets for the Pin1 case study",
+              "zh": "基准数据集；同时是 Pin1 案例研究的三个训练集之一"
+            }
+          ],
+          [
+            "BioSNAP",
+            "13,741 drug-target pairs from DrugBank",
+            {
+              "en": "Benchmark and ablation study; also a case-study training set",
+              "zh": "基准与消融实验；同时是案例研究的训练集之一"
+            }
+          ],
+          [
+            "KIBA",
+            "~118,000 CPIs (IC50, Ki, Kd)",
+            {
+              "en": "Benchmark; also a case-study training set",
+              "zh": "基准数据集；同时是案例研究的训练集之一"
+            }
+          ],
+          [
+            "C. elegans",
+            "~6,500 positive CPIs plus credible negatives",
+            {
+              "en": "Benchmark only - excluded from case-study training as too small (underfitting risk)",
+              "zh": "仅作基准——因规模过小（欠拟合风险）而未用于案例研究训练"
+            }
+          ],
+          [
+            "PDBbind 2016",
+            "8,107 interactions",
+            {
+              "en": "Benchmark only - also excluded from case-study training",
+              "zh": "仅作基准——同样未用于案例研究训练"
+            }
+          ],
+          [
+            "ZINC-250K with Pin1",
+            "~250,000 compounds paired with the Pin1 protein; no CPI labels available",
+            {
+              "en": "Unsupervised case study; 134 candidates above probability 0.5, narrowed to 9",
+              "zh": "无监督案例研究；概率高于 0.5 的候选 134 个，最终收窄到 9 个"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 1 of the paper reports the inductive comparison against ten baselines (RF with ECFP and k-mer features, MolTrans, DeepConv-DTI, SPVec-SGCN-CPI, GraphDTA, GraphsformerCPI, DrugBAN, DSANIB, PocketDTA, FusionDTI), averaged over five seeds. Note a discrepancy between sources: the paper's abstract and discussion say GraphBAN outperforms ten baseline models, while the repository README says six - the paper's Table 1 does list eleven methods including GraphBAN, so ten is the number to trust.",
+          "zh": "论文 Table 1 给出归纳式设置下与十个基线方法的对比（带 ECFP 与 k-mer 特征的 RF、MolTrans、DeepConv-DTI、SPVec-SGCN-CPI、GraphDTA、GraphsformerCPI、DrugBAN、DSANIB、PocketDTA、FusionDTI），结果为五个种子的平均。注意两处来源不一致：论文摘要与讨论称 GraphBAN 优于十个基线模型，而仓库 README 写的是六个——论文 Table 1 确实列出了包含 GraphBAN 在内的十一个方法，因此以十个为准。"
+        },
+        {
+          "en": "GraphBAN wins on AUROC on four of the five datasets, and the paper quantifies its margin over DrugBAN as 9.32% (BioSNAP), 5.46% (BindingDB), 3.32% (KIBA), 2.76% (C. elegans) and 0.72% (PDBbind 2016). It does not win everywhere. On PDBbind 2016 GraphBAN's AUROC of 0.561 is below FusionDTI's 0.598 and GraphDTA's 0.567, and its AUPRC of 0.560 is below FusionDTI's 0.597 and DrugBAN's 0.566; it leads on that dataset only on F1 (0.677). On KIBA its AUPRC of 0.306 is below GraphsformerCPI's 0.379, and its F1 of 0.677 is marginally below DrugBAN's 0.678. The paper attributes the generally low AUPRC on KIBA to the strong imbalance between active and inactive labels, and notes that GraphDTA - a simple GNN on molecular graphs - takes second-best AUROC on BioSNAP and PDBbind 2016.",
+          "zh": "GraphBAN 在五个数据集中的四个上取得最高 AUROC，论文还量化了它相对 DrugBAN 的提升：BioSNAP 9.32%、BindingDB 5.46%、KIBA 3.32%、C. elegans 2.76%、PDBbind 2016 0.72%。但它并非处处胜出。在 PDBbind 2016 上，GraphBAN 的 AUROC 0.561 低于 FusionDTI 的 0.598 与 GraphDTA 的 0.567，AUPRC 0.560 也低于 FusionDTI 的 0.597 与 DrugBAN 的 0.566；在该数据集上它只在 F1（0.677）上领先。在 KIBA 上，其 AUPRC 0.306 低于 GraphsformerCPI 的 0.379，F1 0.677 也略低于 DrugBAN 的 0.678。论文把 KIBA 上整体偏低的 AUPRC 归因于 active/inactive 标签的严重不平衡，并指出 GraphDTA——一个在分子图上运行的简单 GNN——在 BioSNAP 与 PDBbind 2016 上取得第二好的 AUROC。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "GraphBAN AUROC / AUPRC / F1",
+            "zh": "GraphBAN AUROC / AUPRC / F1"
+          },
+          {
+            "en": "Best baseline on AUROC",
+            "zh": "基线中 AUROC 最优者"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          }
+        ],
+        "rows": [
+          [
+            "BioSNAP",
+            "0.751 ± 0.023 / 0.807 ± 0.018 / 0.697 ± 0.017",
+            "GraphDTA 0.694 (DrugBAN AUPRC 0.748)",
+            "Table 1"
+          ],
+          [
+            "BindingDB",
+            "0.618 ± 0.036 / 0.532 ± 0.056 / 0.688 ± 0.018",
+            "DrugBAN 0.586",
+            "Table 1"
+          ],
+          [
+            "KIBA",
+            "0.654 ± 0.017 / 0.306 ± 0.041 / 0.677 ± 0.005",
+            "GraphsformerCPI and DrugBAN 0.633 (GraphsformerCPI AUPRC 0.379 > GraphBAN)",
+            "Table 1"
+          ],
+          [
+            "C. elegans",
+            "0.892 ± 0.022 / 0.854 ± 0.058 / 0.833 ± 0.020",
+            "DrugBAN 0.868",
+            "Table 1"
+          ],
+          [
+            "PDBbind 2016",
+            "0.561 ± 0.055 / 0.560 ± 0.042 / 0.677 ± 0.010",
+            "FusionDTI 0.598 - GraphBAN loses on AUROC and AUPRC here",
+            "Table 1"
+          ],
+          [
+            "Ablation on BindingDB / BioSNAP (AUROC)",
+            "baseline 0.479 / 0.515 → +FF 0.505 / 0.517 → +BAN+CDAN 0.552 / 0.670 → no teacher 0.563 / 0.708 → full 0.618 / 0.751",
+            "-",
+            "Table 2"
+          ],
+          [
+            "Pin1 case study",
+            "134 of ~250,000 ZINC compounds above probability 0.5 across three training sets; 124 after Lipinski + PAINS; 9 after ADMET-AI",
+            {
+              "en": "Tanimoto similarity (MACCS) to the known Pin1 inhibitor BJP-06-005-3: 0.437 and 0.475 for the two top candidates",
+              "zh": "与已知 Pin1 抑制剂 BJP-06-005-3 的 Tanimoto 相似度（MACCS 指纹）：两个首选候选分别为 0.437 与 0.475"
+            },
+            "Fig. 2, Supplementary Data 1-2"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "In HU LAB desktop, open GraphBAN → Run, prepare the environment, and enter small-molecule SMILES to score against human PIN1. The results include a 0–1 interaction score and can be saved as a dataset. The website Demo shows illustrative results.",
+          "zh": "在 HU LAB 桌面应用打开 GraphBAN → 运行，准备环境后输入小分子 SMILES，即可对人类 PIN1 做相互作用评分。结果包含 0–1 分数，可回存为数据集。网页版的演示结果用于示意。"
+        },
+        {
+          "en": "Locally. The repository is https://github.com/HamidHadipour/GraphBAN, released under the MIT license, with the published version archived on Zenodo (https://zenodo.org/records/14984707) and the case-study trained models at https://doi.org/10.5281/zenodo.14813233. The README's own setup and command lines are reproduced verbatim below. Dependencies listed in the README are torch, torch-geometric, torchmetrics, dgl, dgllife, numpy, scikit-learn, pandas, prettytable, rdkit, yacs, pyarrow, transformers and fair-esm; note that these are newer than the versions the paper's Experimental setting section used (Python 3.8 / PyTorch 1.7.1 there, conda python=3.11 in the README). The README says installation normally takes about 10 minutes. Hyperparameters live in config.py, GraphBAN_DA.yaml (inductive) and GraphBAN.yaml (transductive).",
+          "zh": "在本地运行。仓库地址为 https://github.com/HamidHadipour/GraphBAN，以 MIT 协议发布；论文对应版本已存档于 Zenodo（https://zenodo.org/records/14984707），案例研究所用的训练好的模型见 https://doi.org/10.5281/zenodo.14813233。下面逐字照抄 README 自身的安装与命令行。README 列出的依赖为 torch、torch-geometric、torchmetrics、dgl、dgllife、numpy、scikit-learn、pandas、prettytable、rdkit、yacs、pyarrow、transformers、fair-esm；注意这些版本比论文 Experimental setting 中使用的更新（论文为 Python 3.8 / PyTorch 1.7.1，README 则是 conda python=3.11）。README 称安装通常约需 10 分钟。超参数位于 config.py、GraphBAN_DA.yaml（归纳式）与 GraphBAN.yaml（转导式）。"
+        },
+        {
+          "en": "The README also distinguishes two use cases: the commands below reproduce the paper's results or test the model on your own labelled dataset, whereas a genuine real-world screening case should follow the separate instructions in the case_study/ directory. A Google Colab demo is linked from the README and requires the GPU-enabled Colab runtime; the README quotes roughly 5 minutes to install packages, 3 minutes to clone, 8 minutes to train the 200-interaction sample for 50 epochs and 3 minutes to predict with a trained model.",
+          "zh": "README 还区分了两种用法：下面的命令用于复现论文结果或在你自己的有标签数据集上测试模型；而真正的实际筛选场景应当按 case_study/ 目录中另行给出的说明操作。README 还链接了一个 Google Colab 演示，需要启用 GPU 的 Colab 运行时；README 给出的耗时估计为：安装包约 5 分钟、克隆仓库约 3 分钟、在 200 条相互作用的样例数据上训练 50 个 epoch 约 8 分钟、用训练好的模型作预测约 3 分钟。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# --- Installation (verbatim from README) ---\ngit clone https://github.com/HamidHadipour/GraphBAN\ncd GraphBAN\nconda create --name graphban python=3.11\nconda activate graphban\npip install -r requirements.txt\n\n# --- Split your own dataset (verbatim from README) ---\npython preprocessing/clustering/inductive_split.py --path_your_dataset --train <path> --val <path> --test <path> --seed <int>\npython preprocessing/clustering/transductive_split.py --path_your_dataset --train <path> --val <path> --test <path> --seed <int>\n\n# --- Teacher embeddings for your own training set ---\npython teacher_gae.py --train_path Data/sample_data/df_train200.csv --seed 12 --teacher_path Data/sample_data/test.parquet --epoch 10\n\n# --- Inductive training ---\npython run_model.py --train_path Data/sample_data/df_train200.csv --val_path Data/sample_data/df_val.csv --test_path Data/sample_data/df_test.csv --seed 12 --mode inductive --teacher_path Data/sample_data/df_train200_teaqcher_embeddings.parquet\n\n# --- Inductive prediction with a trained checkpoint ---\npython predictions/predict.py --test_path Data/biosnap/inductive/seed12/target_test_biosnap12.csv --trained_model predictions/trained_models/biosnap/inductive/seed12/best_model_epoch_45.pth --save_dir biosnap12_predictions.csv\n\n# --- Transductive training and prediction ---\npython transductive_mode/train_transductive_mode.py --train_path Data/kiba/transductive/seed12/train_kiba12.csv --val_path Data/kiba/transductive/seed12/val_kiba12.csv --test_path Data/kiba/transductive/seed12/test_kiba12.csv --seed 12 --save_model Data/kiba12_model.pth --metric_path Data/kiba12_metric.csv --prediction_path Data/kiba12_preds.csv --h_dimension 256 --epochs 10\npython transductive_mode/predict_transductive.py --test_path Data/kiba/transductive/seed12/test_kiba12.csv --seed 12 --trained_model transductive_mode/trained_models/kiba/kiba_trans_12.pth --metric_path transductive_mode/kiba12_test_pred_metric.csv --pred_probs_path transductive_mode/kiba12_test_pred.csv"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "paragraphs": [
+        {
+          "en": "The paper's discussion is candid about the absolute numbers. It describes GraphBAN's performance as 'acceptable' and says the scores 'reflect some ongoing challenges', attributing them to the cross-domain splits used in dataset preparation together with the natural biological variability of protein targets and the complex chemistry of the compounds, all of which make generalization across diverse biological contexts hard. In practice this means an AUROC of 0.618 on BindingDB and 0.561 on PDBbind 2016 - better than the baselines in most cases, but far from reliable discrimination. Treat the output as a triage ordering for a large library, not as a verdict on any single pair.",
+          "zh": "论文讨论部分对绝对数值相当坦诚。它把 GraphBAN 的表现描述为「acceptable」，并说这些分数「反映了一些尚未解决的挑战」，原因是数据准备中采用的跨域划分，加上蛋白靶点天然的生物学变异与化合物复杂的化学性质，使得跨越不同生物学背景的泛化本身很困难。具体体现为：BindingDB 上 AUROC 0.618、PDBbind 2016 上 0.561——多数情况下优于基线，但距离可靠的判别还很远。应把输出当作对大库的初筛排序，而不是对某一具体配对的结论。"
+        },
+        {
+          "en": "The authors' own list of future work doubles as a list of present limitations: there is no incremental learning, so adapting to new data requires retraining from scratch; the model has not been shown to scale to larger and more varied datasets without transfer learning; and it uses no multi-modal data such as genomic or transcriptomic information. For the case study they also note that the top two candidates have not been tested in any biological screen, so the nine final compounds are computational predictions filtered by further computational predictions (ADMET-AI, AutoDock Vina blind docking), with no wet-lab confirmation in the paper.",
+          "zh": "作者自己列出的未来工作，同时也是当前局限的清单：没有增量学习机制，因此适应新数据需要从头重训；尚未证明在不借助迁移学习的情况下能扩展到更大、更多样的数据集；也没有引入基因组、转录组等多模态数据。关于案例研究，作者亦指出排名前两位的候选化合物尚未经过任何生物学筛选测试，因此最终的 9 个化合物是「由计算预测再经计算预测过滤」（ADMET-AI、AutoDock Vina 盲对接）的结果，论文中没有湿实验验证。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Inductive training requires a teacher-embedding Parquet file. For your own data you must run teacher_gae.py first, which trains a GAE for up to 250 epochs - this is a separate and non-trivial preprocessing cost, not just a featurization step.",
+          "zh": "归纳式训练需要一个 Parquet 格式的教师嵌入文件。对自有数据必须先运行 teacher_gae.py，它要训练一个最多 250 epoch 的 GAE——这是一项独立且不轻的预处理开销，而不仅是一次特征化。"
+        },
+        {
+          "en": "The transductive mode is a different model, not a mode switch: per the README it drops feature fusion and the student block entirely. Results obtained in transductive mode are therefore not comparable to the inductive numbers in Table 1 (the paper reports transductive analysis separately, in Supplementary Section 4).",
+          "zh": "转导模式其实是另一个模型，而不是一个开关：按 README，它完全去掉了特征融合与学生模块。因此转导模式得到的结果与 Table 1 中的归纳式数值不可直接比较（论文把转导式分析单独放在 Supplementary Section 4）。"
+        },
+        {
+          "en": "The README claims no non-standard hardware is required, but the Colab demo note says the GPU-enabled runtime is necessary, and the pipeline loads ChemBERTa plus ESM. Expect to need a GPU for anything beyond the 200-interaction sample.",
+          "zh": "README 声称不需要非标准硬件，但其 Colab 演示说明又指出必须使用启用 GPU 的运行时，且流程需要加载 ChemBERTa 与 ESM。除了那份 200 条相互作用的样例数据以外，基本都应预期需要 GPU。"
+        },
+        {
+          "en": "The paper does not state which ChemBERTa or ESM checkpoint was used - only the model families and the embedding dimensions (384 for the ChemBERTa fingerprint, 1280 for ESM). The exact checkpoints would have to be read off the code.",
+          "zh": "论文未说明具体使用了哪一个 ChemBERTa 或 ESM 权重，只给出了模型族与嵌入维度（ChemBERTa 指纹 384 维，ESM 1280 维）。确切的权重需要从代码中查看。"
+        },
+        {
+          "en": "Protein sequences are truncated at a maximum allowed length, so very long targets lose their C-terminal region; the paper does not print the limit.",
+          "zh": "蛋白序列会在最大允许长度处被截断，因此很长的靶点会丢失 C 端区域；论文没有给出该长度上限的具体数值。"
+        },
+        {
+          "en": "Labels are binary throughout. GraphBAN does not predict affinity, IC50 or Kd, even where the source dataset (BindingDB, KIBA, PDBbind) carried numerical affinities before binarization.",
+          "zh": "全程使用二值标签。GraphBAN 不预测亲和力、IC50 或 Kd——即使源数据集（BindingDB、KIBA、PDBbind）在二值化之前本来带有数值亲和力。"
+        },
+        {
+          "en": "Baseline comparison caveat from Table 1's footnote: FusionDTI was evaluated on slightly different data (4-9.4% of interactions missing, depending on dataset) because it needs 3D protein structures. The FusionDTI numbers that beat GraphBAN on PDBbind 2016 come with that asterisk.",
+          "zh": "Table 1 脚注给出的基线比较注意点：FusionDTI 因需要 3D 蛋白结构，是在略有不同的数据上评测的（视数据集缺失 4%–9.4% 的相互作用）。在 PDBbind 2016 上超过 GraphBAN 的那些 FusionDTI 数值，带有这一限定。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "BindingDB (low-biased selection)",
+      "description": {
+        "en": "A public database of over a million experimental compound-protein interactions with numerical affinities, drawn from scientific articles and US patents. The authors did not use it raw: they reuse a lower-bias selection previously created for MolTrans and binarize it into active/inactive.",
+        "zh": "一个收录超过一百万条带数值亲和力的实验化合物-蛋白相互作用的公开数据库，来源为科研论文与美国专利。作者没有直接使用原始数据，而是复用了此前为 MolTrans 构建的低偏倚子集，并将其二值化为 active/inactive。"
+      },
+      "size": "~50,000 CPIs (as stated in paper)",
+      "url": "http://www.bindingdb.org",
+      "role": {
+        "en": "Inductive and transductive benchmark; ablation study; one of three case-study training sets",
+        "zh": "归纳式与转导式基准；消融实验；案例研究三个训练集之一"
+      }
+    },
+    {
+      "name": "BioSNAP",
+      "description": {
+        "en": "Drug-target pairs derived from DrugBank, forming a network of proteins involved in pharmacological processes. GraphBAN's largest relative gain over DrugBAN (9.32% AUROC) is on this set.",
+        "zh": "源自 DrugBank 的药物-靶点对，构成一个涵盖药理过程相关蛋白的网络。GraphBAN 相对 DrugBAN 的最大相对提升（AUROC 9.32%）出现在该数据集上。"
+      },
+      "size": "13,741 drug-target pairs (as stated in paper)",
+      "url": "https://snap.stanford.edu/biodata/datasets/10015/10015-ChG-TargetDecagon.html",
+      "role": {
+        "en": "Inductive and transductive benchmark; ablation study; case-study training set",
+        "zh": "归纳式与转导式基准；消融实验；案例研究训练集之一"
+      }
+    },
+    {
+      "name": "KIBA",
+      "description": {
+        "en": "A benchmark assembled from several bioactivity types, including IC50, Ki and Kd. The paper notes a strong imbalance between active and inactive labels here, which it blames for the low AUPRC scores of all methods on this set.",
+        "zh": "由多种生物活性类型（IC50、Ki、Kd）汇总而成的基准数据集。论文指出该数据集中 active 与 inactive 标签严重不平衡，并认为这是所有方法在该集上 AUPRC 偏低的原因。"
+      },
+      "size": "~118,000 CPIs (as stated in paper)",
+      "url": "https://researchportal.helsinki.fi/en/datasets/kiba-a-benchmark-dataset-for-drug-target-prediction",
+      "role": {
+        "en": "Inductive and transductive benchmark; case-study training set",
+        "zh": "归纳式与转导式基准；案例研究训练集之一"
+      }
+    },
+    {
+      "name": "C. elegans",
+      "description": {
+        "en": "Positive compound-protein interactions sourced from DrugBank 4.1 and Matador, supplemented with highly credible negative samples from a published systematic screening framework. All methods score highest here; the paper suspects its small size introduces a hidden bias that makes active/inactive patterns easier to recognize.",
+        "zh": "正样本取自 DrugBank 4.1 与 Matador，另补充了来自已发表系统筛选框架的高可信负样本。所有方法在该集上得分最高；论文怀疑其规模较小引入了隐性偏倚，使 active/inactive 的模式更容易被识别。"
+      },
+      "size": "~6,500 CPIs with positive interactions, plus negatives (as stated in paper)",
+      "url": "https://snap.stanford.edu/data/C-elegans-frontal.html",
+      "role": {
+        "en": "Benchmark only; excluded from case-study training to mitigate underfitting risk",
+        "zh": "仅作基准；为降低欠拟合风险未用于案例研究训练"
+      }
+    },
+    {
+      "name": "PDBbind 2016",
+      "description": {
+        "en": "A curated collection of protein-ligand complex structures from the Protein Data Bank annotated with experimentally measured binding affinities, binarized into active and inactive by a negative-sampling strategy. This is the dataset where GraphBAN does not lead on AUROC or AUPRC.",
+        "zh": "来自 Protein Data Bank 的精选蛋白-配体复合物结构集合，带实测结合亲和力，并通过负采样策略二值化为 active 与 inactive。GraphBAN 在该数据集上的 AUROC 与 AUPRC 均非最优。"
+      },
+      "size": "8,107 interactions (as stated in paper)",
+      "url": "http://www.pdbbind.org.cn",
+      "role": {
+        "en": "Benchmark only; excluded from case-study training",
+        "zh": "仅作基准；未用于案例研究训练"
+      }
+    },
+    {
+      "name": "ZINC-250K (paired with Pin1)",
+      "description": {
+        "en": "A virtual screening library of small molecules, paired with the peptidyl-prolyl cis-trans isomerase NIMA-interacting 1 (Pin1) protein for the case study. No CPI labels exist for these pairs, so prediction is fully unsupervised and relies on the CDAN domain-adaptation module.",
+        "zh": "用于虚拟筛选的小分子库，在案例研究中与肽脯氨酰顺反异构酶 Pin1（NIMA-interacting 1）配对。这些配对没有任何 CPI 标签，因此预测完全是无监督的，依赖 CDAN 域适应模块。"
+      },
+      "size": "~250,000 compounds / ~250k CPIs (as stated in paper, Fig. 2a)",
+      "role": {
+        "en": "Unsupervised case study and virtual screening demonstration",
+        "zh": "无监督案例研究与虚拟筛选演示"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF (Nature Communications 16:2541, 2025), text extracted with pdftotext -layout: abstract, introduction, Results (framework overview, evaluation strategies and metrics, performance on public datasets, ablation study, case study), Discussion, Methods (datasets, knowledge distillation architecture, GAE, CNN for protein sequence, GCN, ChemBERTa and ESM, feature fusion module, bilinear attention neural network, bilinear pooling layer, cross-domain adaptation, experimental setting, baselines), Table 1, Table 2, Fig. 1 and Fig. 2 with captions, Data availability and Code availability",
+    "README at https://github.com/HamidHadipour/GraphBAN (raw at https://raw.githubusercontent.com/HamidHadipour/GraphBAN/main/README.md): introduction, system requirements, installation guide, data format, preprocessing, inductive training and prediction, transductive training and prediction, hyperparameters, demo, other folders, citation",
+    "Sample data header checked directly: https://raw.githubusercontent.com/HamidHadipour/GraphBAN/main/Data/sample_data/df_val.csv - first line is 'SMILES,Protein,Y'"
+  ]
+}

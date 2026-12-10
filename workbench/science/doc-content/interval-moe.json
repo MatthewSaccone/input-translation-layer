@@ -1,0 +1,201 @@
+{
+  "id": "interval-moe",
+  "tagline": {
+    "en": "A mixture-of-experts regression head that assigns experts to ranges of the target value, for researchers whose molecular property labels are imbalanced and who care about accuracy in sparse value ranges.",
+    "zh": "面向性质标签分布不均衡、关心稀疏数值区间预测精度的研究者：按目标值区间分配专家的混合专家回归模块。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Molecular feature vectors plus regression labels",
+      "zh": "分子特征向量与回归标签"
+    },
+    "outputs": {
+      "en": "Regression predictions and expert gate weights",
+      "zh": "回归预测与专家门控权重"
+    }
+  },
+  "paper": {
+    "title": "Toward Imbalanced Molecular Property Regression: A Benchmark Study and Interval-Aware Mixture of Experts",
+    "authors": "Not verified: the full text and author list could not be read for this page (repository owner: syan1992)",
+    "venue": "Journal of Chemical Information and Modeling, 2026, 66(17), 10795 (volume/issue/page taken from the ACS article URL; not checked against the article)",
+    "url": "https://doi.org/10.1021/acs.jcim.6c01847",
+    "bibtex": "@article{iamoe2026,\n  title={Toward Imbalanced Molecular Property Regression: A Benchmark Study and Interval-Aware Mixture of Experts},\n  journal={Journal of Chemical Information and Modeling},\n  volume={66},\n  number={17},\n  pages={10795},\n  year={2026},\n  doi={10.1021/acs.jcim.6c01847},\n  note={Author list not verified}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Many molecular property tasks are regressions (binding affinity, solubility, toxicity) whose labels are long-tailed: most compounds sit in a narrow value range, while chemically important outliers are rare. A standard regression model trained on such data fits the dense region and predicts poorly in the sparse ranges, which are often the ones a medicinal chemist cares about most. (This framing is from the README and the authors' earlier thesis chapter on the same problem; see the note below.)",
+          "zh": "许多分子性质任务是回归问题（结合亲和力、溶解度、毒性等），其标签呈长尾分布：大多数化合物集中在较窄的数值范围，而化学上重要的极端值很少。用这类数据训练的普通回归模型会拟合密集区域，在稀疏区间预测较差，而这些区间往往正是药物化学家最关心的。（此背景来自 README 及作者早期论文章节对同一问题的论述，见下方说明。）"
+        },
+        {
+          "en": "Methods for imbalance were developed mainly for classification. IA-MoE addresses imbalance in regression by splitting the target range into ordered intervals and supervising a mixture-of-experts router so that different experts specialise in different intervals. The published paper's full text could not be read for this page (PubMed Central returned a bot check, the ACS site and Europe PMC were blocked from this environment). This page is therefore built from the README, the repository source code and a teammate's verified method summary of the published paper; the paper's benchmark study, datasets and numerical results are not covered.",
+          "zh": "针对不均衡问题的方法大多面向分类任务。IA-MoE 把目标值范围切分为有序区间，并监督混合专家的路由，使不同专家专注于不同区间，以此处理回归中的不均衡。本页撰写时无法读取已发表论文全文（PubMed Central 返回人机验证页面，ACS 官网与 Europe PMC 在当前环境中被拦截）。因此本页依据 README、仓库源码以及同事核对过的已发表论文方法摘要撰写，不涵盖论文中的基准研究、数据集和数值结果。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "As in the figure above, an upstream molecular encoder (not included in the repository) produces a feature vector for each molecule. IA-MoE routes that vector to a few experts according to which interval of the target range the molecule is likely to fall in, and a prediction head maps the mixed expert output to the property value. Training minimises the regression loss plus a gating (routing) loss: loss = loss_task + loss_gate.",
+          "zh": "如上方方法图所示，上游分子编码器（仓库未提供）为每个分子生成特征向量。IA-MoE 根据该分子可能落入的目标值区间，把向量路由给少数几个专家，再由预测头把专家输出映射为性质数值。训练目标为回归损失加门控（路由）损失：loss = loss_task + loss_gate。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Intervals (utils/util.py, calmean): training labels are z-scored and cut at quantiles into equal-count intervals. The code fixes num_experts = 4, so there are four intervals, one per expert, with no overlap.",
+          "zh": "区间划分（utils/util.py 中的 calmean）：训练标签先做 z-score 标准化，再按分位数切成样本数相等的区间。代码中 num_experts 固定为 4，即 4 个区间、每个区间对应一个专家，区间不重叠。"
+        },
+        {
+          "en": "Experts: each expert is a two-layer feed-forward network (Linear–ReLU–Linear). The layer is built as a DeepSeek-style MoE with no shared experts (N_s = 0).",
+          "zh": "专家：每个专家是两层前馈网络（Linear–ReLU–Linear）。该层按 DeepSeek 风格的 MoE 实现，不设共享专家（N_s = 0）。"
+        },
+        {
+          "en": "Routing: the input is compared with learnable ordered centroids (one per expert, dynamic by default) by dot product; a softmax with temperature annealed from 5.0 to 0.5 over the first 40 epochs gives the affinity; the top-2 experts are kept, their weights renormalised, and their outputs summed.",
+          "zh": "路由：输入与可学习的有序中心（每个专家一个，默认为动态中心）做点积；经 softmax 得到亲和度，温度在前 40 个 epoch 内从 5.0 退火到 0.5；只保留 top-2 专家，重新归一化权重后加权求和。"
+        },
+        {
+          "en": "Gating supervision (models/gating_loss.py): for each label, a soft target over experts is built from its distance to each interval (0 inside, distance to the nearest boundary outside, Gaussian kernel with σ = 0.3); the KL divergence between this target and the router's affinity is the gating loss.",
+          "zh": "门控监督（models/gating_loss.py）：对每个标签，按其到各区间的距离（在区间内为 0，区间外为到最近边界的距离）经高斯核（σ = 0.3）构造专家上的软目标分布；路由亲和度与该软目标之间的 KL 散度即门控损失。"
+        },
+        {
+          "en": "The teammate summary of the published version agrees: quantile intervals, one lightweight expert per interval, similarity routing to learnable centroids, top-2 activation, KL routing supervision with soft labels, and a final objective of regression loss plus gating loss. An earlier thesis version (DistRouting) also used physicochemical descriptors and an interval-aware contrastive loss; per that summary these are not part of the final method.",
+          "zh": "同事对已发表版本的摘要与此一致：分位数区间、每区间一个轻量专家、与可学习中心的相似度路由、top-2 激活、基于软标签的 KL 路由监督，最终目标为回归损失加门控损失。作者论文中的早期版本（DistRouting）还使用了理化描述符和区间感知对比损失；据该摘要，这些不属于最终方法。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The repository does not include a data pipeline or encoder, and the README does not document an input file format. What the code expects: calmean(dataset) takes an indexable dataset whose items have a .y label tensor (for example PyTorch Geometric Data objects); IAMoE.forward(x, epoch) takes a batch of feature vectors of size input_feat (256 in the README example) from your own encoder; the gating loss takes the labels and the gate tensor.",
+          "zh": "仓库没有提供数据处理流程或编码器，README 也没有说明输入文件格式。从代码看：calmean(dataset) 需要一个可索引的数据集，每个元素带有 .y 标签张量（例如 PyTorch Geometric 的 Data 对象）；IAMoE.forward(x, epoch) 接收来自你自己编码器的特征向量批次，维度为 input_feat（README 示例为 256）；门控损失接收标签和门控张量。"
+        },
+        {
+          "en": "Labels must be on the same scale as the intervals. calmean builds intervals on z-scored labels, while the README comment calls the gating-loss argument 'denormalized regression labels'; check which scale your code passes (inferred from reading the code). The snippet below is a minimal shape example, not from the README.",
+          "zh": "标签必须与区间处于同一尺度。calmean 在 z-score 标准化后的标签上构建区间，而 README 注释把门控损失的参数称为“denormalized regression labels”；请确认你传入的尺度（据代码推断）。下面是最小的张量形状示例，并非出自 README。"
+        }
+      ],
+      "code": {
+        "lang": "python",
+        "text": "import torch\nfrom models.module import IAMoE\n\nx = torch.randn(32, 256)          # 32 molecules, 256-d features from your encoder\nmodel = IAMoE(input_feat=256, dim_feat=128, num_experts=4)\ngate, output = model(x, epoch=0)  # gate: [32, 1, 4] affinities; output: [32, 128]"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "IAMoE returns two tensors: gate, the router's softmax affinity over all experts (shape [batch, 1, num_experts]; the gating loss is computed on it), and output, the top-2 weighted mixture of expert outputs (size dim_feat). A prediction head you supply turns output into the property value; the README trains it with MSE on standardised targets.",
+          "zh": "IAMoE 返回两个张量：gate 为路由对所有专家的 softmax 亲和度（形状 [batch, 1, num_experts]，门控损失基于它计算）；output 为 top-2 专家输出的加权和（维度 dim_feat）。你需要自行提供预测头把 output 映射为性质数值；README 中用 MSE 在标准化目标上训练。"
+        },
+        {
+          "en": "The gate also shows which interval of the target range the model associates a molecule with, which can be inspected per molecule (inferred). The repository does not save predictions or metrics to files.",
+          "zh": "gate 还能反映模型把某个分子归入目标范围的哪个区间，可逐分子查看（推断）。仓库不会把预测或指标写入文件。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Not covered: The published paper's full text could not be read for this page (PubMed Central returned a bot check, the ACS site and Europe PMC were blocked from this environment). The README and repository name no datasets and ship no data. For reference only, the authors' earlier thesis version of this work (DistRouting, thesis Chapter 4, Table 4.1) evaluated on four TDC regression sets: Caco2 Wang (906 samples, logPapp), PPBR AZ (1,000, %), Lipophilicity AstraZeneca (4,200, logD) and LD50 Zhu (7,385). Whether the published JCIM paper uses the same datasets was not verified.",
+          "zh": "未涵盖：本页撰写时无法读取已发表论文全文（PubMed Central 返回人机验证页面，ACS 官网与 Europe PMC 在当前环境中被拦截）。README 和仓库都没有给出数据集，也不附带数据。仅供参考：作者论文中该工作的早期版本（DistRouting，学位论文第 4 章 Table 4.1）在 4 个 TDC 回归数据集上评估——Caco2 Wang（906 个样本，logPapp）、PPBR AZ（1,000，%）、Lipophilicity AstraZeneca（4,200，logD）和 LD50 Zhu（7,385）。已发表的 JCIM 论文是否使用相同数据集未经核实。"
+        }
+      ]
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Not covered: The published paper's full text could not be read for this page (PubMed Central returned a bot check, the ACS site and Europe PMC were blocked from this environment). The README states no numbers, so this page reports no metrics. The teammate summary notes that the paper has a results section on expert specialisation, but its numbers were not available here. The earlier thesis version's numbers are not reproduced because its method differs from the published one.",
+          "zh": "未涵盖：本页撰写时无法读取已发表论文全文（PubMed Central 返回人机验证页面，ACS 官网与 Europe PMC 在当前环境中被拦截）。README 没有给出任何数值，因此本页不报告指标。同事摘要提到论文结果部分包括专家分工分析，但其数值在此无法获取。早期学位论文版本的方法与发表版本不同，因此不引用其数值。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab. It shows the request format for this model; use \"Export request JSON\" to save the request you filled in. The outputs shown in the preview are illustrative placeholders, not real predictions: this site does not run inference for this model.",
+          "zh": "在本平台：打开模型页面，切换到 Demo 标签页即可看到该模型的请求格式；填写后可点击 \"Export request JSON\" 导出请求。预览中显示的结果只是示意占位，并非真实预测——本站不为该模型运行推理。"
+        },
+        {
+          "en": "Locally: the README gives only an install line and a training-loop sketch, reproduced below verbatim. It is not runnable as is: dataset, x, targets, targets_denorm, predictor and num_epochs are not defined, and there is no encoder, data loader, evaluation or saving code. requirements.txt lists only torch>=2.0.0 and numpy>=1.24.0, but utils/util.py also imports rdkit, scikit-learn, scipy and torch_geometric.",
+          "zh": "本地运行：README 只给了安装命令和一段训练循环示意（下方原样引用），不能直接运行——dataset、x、targets、targets_denorm、predictor、num_epochs 均未定义，也没有编码器、数据加载、评估或保存代码。requirements.txt 只列出 torch>=2.0.0 和 numpy>=1.24.0，但 utils/util.py 还导入了 rdkit、scikit-learn、scipy 和 torch_geometric。"
+        }
+      ],
+      "code": {
+        "lang": "python",
+        "text": "# pip install -r requirements.txt\n\nfrom utils.util import calmean\nfrom models.module import IAMoE\nfrom models.gating_loss import CustomExpertMSELoss\n\nimport torch\nimport torch.nn.functional as F\n\n# Compute label statistics and interval assignments\nmean, std, intervals, group_nums, group_labels, num_experts = calmean(dataset)\n\n# Build IA-MoE\nmodel = IAMoE(\n    input_feat=256,\n    dim_feat=128,\n    num_experts=num_experts,\n)\n\n# Interval-aware routing supervision loss\ncriterion = CustomExpertMSELoss(intervals=intervals)\n\noptimizer = torch.optim.Adam(model.parameters(), lr=1e-3)\n\nfor epoch in range(num_epochs):\n\n    # Forward pass\n    gate, output = model(x, epoch=epoch)\n\n    # Task-specific prediction head\n    predictions = predictor(output)\n\n    # Regression loss\n    loss_task = F.mse_loss(predictions, targets)\n\n    # Interval-aware routing supervision\n    # targets_denorm: denormalized regression labels\n    loss_gate = criterion(targets_denorm, gate)\n\n    # Joint optimization\n    loss = loss_task + loss_gate\n\n    optimizer.zero_grad()\n    loss.backward()\n    optimizer.step()"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "The paper's own limitations could not be read; this list is based on the repository only.",
+          "zh": "无法读取论文自述的局限，以下各条仅基于仓库。"
+        },
+        {
+          "en": "The repository is a module, not a pipeline: you must provide the molecular encoder, data loading, prediction head and evaluation yourself. No trained weights are available (catalog: pending), and no license is stated.",
+          "zh": "仓库只是一个模块而非完整流程：分子编码器、数据加载、预测头和评估都需要自行实现。没有训练好的权重（目录标记为待提供），也未声明许可证。"
+        },
+        {
+          "en": "The number of experts and intervals is hard-coded to 4 in calmean; changing it requires editing the code.",
+          "zh": "calmean 中专家数和区间数写死为 4，修改需要改代码。"
+        },
+        {
+          "en": "Possible bug (inferred from reading the code): CustomExpertMSELoss unpacks two values from gating_supervision_loss, which returns a single tensor, so the README loop may raise an error until this line is fixed.",
+          "zh": "可能的缺陷（据代码推断）：CustomExpertMSELoss 从 gating_supervision_loss 解包两个返回值，但该函数只返回一个张量，因此 README 中的循环在修正前可能会报错。"
+        },
+        {
+          "en": "Quantile intervals are computed on the training labels, so test molecules outside the training range fall into the edge experts; how well the method extrapolates was not checked here.",
+          "zh": "分位数区间基于训练标签计算，超出训练范围的测试分子会落入两端的专家；本页未能核实该方法的外推能力。"
+        }
+      ]
+    }
+  ],
+  "datasets": [],
+  "sources": [
+    "README at https://raw.githubusercontent.com/syan1992/Interval-Aware-Mixture-of-Expert/main/README.md",
+    "Repo files utils/util.py, models/module.py, models/deepseek_moe.py, models/gating_loss.py, models/centroids.py, requirements.txt (raw.githubusercontent.com)",
+    "Teammate method brief for interval-moe in workbench/design/paper-briefs-property-a.json (summary of the JCIM full text)",
+    "Web search result giving the title and the ACS URL (volume 66, issue 17, page 10795)",
+    "bscl-thesis.pdf Chapter 4 opening and Section 4.4.1 / Table 4.1 (earlier DistRouting version), PDF pp.86-96",
+    "NOT read: the published JCIM paper (PMC returned a reCAPTCHA page; pubs.acs.org and Europe PMC blocked or failed)"
+  ]
+}

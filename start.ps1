@@ -1,31 +1,17 @@
-# Launch the local review application with native scientific execution enabled by default.
+# Account workbench is the primary interface. Preview is an explicit fallback.
 [CmdletBinding()]
-param(
-    [switch]$Check,
-    [switch]$Offline,
-    [switch]$NoNative,
-    [string]$NativeRunsDir,
-    [string]$MacAmpDir,
-    [string]$RlDiffusionDir
-)
+param([switch]$Check,[switch]$Preview,[switch]$FrontendOnly,[switch]$Offline,[switch]$NoNative,[switch]$NoResearch,[switch]$CreateOwner)
 $ErrorActionPreference = 'Stop'
-$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-    Write-Error 'Application .venv not found. Set up the application environment first.'
-    exit 1
+if ($CreateOwner -and ($Preview -or $FrontendOnly -or $Check)) { throw '-CreateOwner must be used separately.' }
+$launchArgs = @{}
+if ($Check) { $launchArgs.Check = $true }
+if ($Preview -or $FrontendOnly) {
+    if ($FrontendOnly) { $launchArgs.FrontendOnly = $true }
+    & (Join-Path $PSScriptRoot 'start_workbench.ps1') @launchArgs
+} else {
+    if ($CreateOwner) { $launchArgs.CreateOwner = $true }
+    # In account mode, -NoNative and -NoResearch both start without algorithm execution.
+    if ($NoResearch -or $NoNative) { $launchArgs.NoResearch = $true }
+    & (Join-Path $PSScriptRoot 'start_account_workbench.ps1') @launchArgs
 }
-$launchArgs = @((Join-Path $PSScriptRoot 'launch_local.py'))
-if ($Check) { $launchArgs += '--check' }
-if ($Offline) { $launchArgs += '--offline' }
-if ($NoNative) { $launchArgs += '--no-native' }
-if ($NativeRunsDir) { $launchArgs += @('--native-runs-dir', $NativeRunsDir) }
-if ($MacAmpDir) { $launchArgs += @('--mac-amp-dir', $MacAmpDir) }
-if ($RlDiffusionDir) { $launchArgs += @('--rl-diffusion-dir', $RlDiffusionDir) }
-Push-Location -LiteralPath $PSScriptRoot
-try {
-    & $python @launchArgs
-    $code = $LASTEXITCODE
-} finally {
-    Pop-Location
-}
-exit $code
+exit $LASTEXITCODE

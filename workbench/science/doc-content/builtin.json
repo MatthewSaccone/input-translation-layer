@@ -1,0 +1,280 @@
+{
+ "id": "builtin",
+ "tagline": {
+  "en": "Search a bundled offline snapshot of 1,017 small molecules, 23 proteins and 20 complexes from PubChem, ChEMBL and RCSB PDB, and open any entry directly in the viewer without uploading a file.",
+  "zh": "检索内置离线快照（来自 PubChem、ChEMBL 和 RCSB PDB 的 1,017 个小分子、23 个蛋白质和 20 个复合物），点选即可在查看器中打开，无需上传文件。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "Name, alias, formula or database ID",
+   "zh": "名称、别名、分子式或编号"
+  },
+  "outputs": {
+   "en": "Entry opened in the structure viewer",
+   "zh": "在查看器中打开的结构"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "The Built-in structure library is a searchable catalog shipped with the site. According to its data notes (ATTRIBUTION.md, retrieved 2026-10-08) it holds 1,017 distinct small-molecule graphs, 23 protein entries and 20 molecular complexes. Small molecules come from 42 selected PubChem records and from ChEMBL (the first 1,000 records of a max_phase=4 small-molecule query, 7 excluded for missing name or structure, exact canonical isomeric SMILES duplicates merged). The 43 proteins and complexes are unchanged RCSB PDB coordinate files.",
+     "zh": "「内置结构库」是随网站一起发布的可检索目录。按其数据说明（ATTRIBUTION.md，检索日期 2026-10-08），库中有 1,017 个不重复的小分子结构、23 个蛋白质条目和 20 个分子复合物。小分子来自 42 条精选 PubChem 记录，以及 ChEMBL（max_phase=4 小分子查询返回的前 1,000 条记录，其中 7 条因缺少名称或结构被排除，完全相同的规范异构 SMILES 已合并）。43 个蛋白质与复合物条目是未经改动的 RCSB PDB 坐标文件。"
+    },
+    {
+     "en": "Choosing an entry loads it into the structure page: small molecules are parsed with RDKit from their SMILES and shown in 2D; proteins and complexes are shown in 3D with their deposited coordinates. From there you can validate or save it as with an uploaded file.",
+     "zh": "选中条目后会载入结构页面：小分子用 RDKit 从 SMILES 解析并显示 2D 结构；蛋白质和复合物按 PDB 原始坐标显示 3D 结构。之后可以像上传文件一样进行校验或保存。"
+    },
+    {
+     "en": "The same library dialog is also reachable from the other structure tools (filtered to their structure type) and from the Choose from library button in Tanimoto similarity and Structure format converter (small molecules only).",
+     "zh": "同一个结构库弹窗也可以从其他结构工具中打开（会按该工具的结构类型过滤），在「Tanimoto 分子相似度」和「结构格式转换」中则通过「从结构库选择」按钮打开（仅小分子）。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Built-in structure library. The library dialog opens immediately.",
+     "zh": "1. 进入「应用」→「内置结构库」，结构库弹窗会立即打开。"
+    },
+    {
+     "en": "2. Type in the search box (name, Chinese alias, formula, PDB / CID / ChEMBL ID). Several words are combined with AND.",
+     "zh": "2. 在搜索框中输入关键词（名称、中文别名、分子式或 PDB / CID / ChEMBL 编号）。多个词之间是「且」的关系。"
+    },
+    {
+     "en": "3. Narrow by type with the filter buttons All structures, Small molecule, Protein or Complex; each shows its entry count.",
+     "zh": "3. 用「全部结构」「小分子」「蛋白质」「复合物」按钮按类型筛选，每个按钮上显示条目数。"
+    },
+    {
+     "en": "4. Page through results (12 per page). The source links under each card (for example RCSB PDB · 1IEP) open the original database record in a new tab.",
+     "zh": "4. 翻页浏览结果（每页 12 条）。卡片下方的来源链接（例如 RCSB PDB · 1IEP）会在新标签页打开原始数据库记录。"
+    },
+    {
+     "en": "5. Click a card to open the structure. The page switches to the matching tab (Small molecule, Protein or Complex), shows a Built-in structure box with source links, and parses the entry.",
+     "zh": "5. 点击卡片打开结构。页面会切换到对应标签（小分子、蛋白质或复合物），显示带来源链接的「内置结构」信息框，并自动解析。"
+    },
+    {
+     "en": "6. Continue as in the renderers: Validate, switch 2D/3D view, or save. To reopen the dialog, click Built-in structure library at the top of the page.",
+     "zh": "6. 后续操作与各 Render 工具相同：校验、切换 2D/3D 视图或保存。如需再次打开弹窗，点击页面顶部的「内置结构库」。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "The only input is the search text. It is Unicode-normalized (NFKC), lower-cased and split on whitespace; an entry matches when every word occurs somewhere in its ID, name, title, formula, aliases (including Chinese aliases and synonyms), ligand residue codes, or \"database ID\" source strings. Matching is by substring, so \"imat\" finds imatinib.",
+     "zh": "唯一的输入是搜索文本。文本会做 Unicode 规范化（NFKC）、转小写并按空白拆分；只有当每个词都出现在条目的编号、名称、标题、分子式、别名（含中文别名和同义名）、配体残基代码或「数据库 编号」来源字符串中时才算匹配。匹配方式是子串匹配，所以输入「imat」也能找到 imatinib。"
+    },
+    {
+     "en": "Because matching is by substring, short queries can hit unrelated entries: CHEMBL25 also returns CHEMBL25105 and CHEMBL25202, and a three-letter code such as HEM matches many small molecules whose names contain \"hem\". Add a second word or use the full identifier to narrow results.",
+     "zh": "由于是子串匹配，较短的查询可能命中无关条目：例如 CHEMBL25 还会返回 CHEMBL25105 和 CHEMBL25202；HEM 这样的三字母代码会匹配许多名称中含「hem」的小分子。可以再加一个词或使用完整编号来缩小范围。"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "伊马替尼\n1IEP\nCHEMBL25\nC9H8O4\n血红蛋白\nkinase ATP"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "paragraphs": [
+    {
+     "en": "Each result card shows:",
+     "zh": "每张结果卡片显示："
+    }
+   ],
+   "table": {
+    "head": [
+     {
+      "en": "Item",
+      "zh": "内容"
+     },
+     {
+      "en": "Meaning",
+      "zh": "含义"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "Title",
+       "zh": "标题"
+      },
+      {
+       "en": "English name; in Chinese mode the curated Chinese alias when one exists, with the English name below.",
+       "zh": "英文名称；中文界面下若有整理好的中文别名则显示中文别名，英文名称显示在下方。"
+      }
+     ],
+     [
+      {
+       "en": "Category",
+       "zh": "类别"
+      },
+      {
+       "en": "Shown under the name when no Chinese alias is displayed.",
+       "zh": "未显示中文别名时，名称下方显示类别。"
+      }
+     ],
+     [
+      {
+       "en": "Formula or atom count",
+       "zh": "分子式或原子数"
+      },
+      {
+       "en": "Formula for small molecules; atom count for proteins and complexes (first model, blank/A alternate locations, per ATTRIBUTION.md), plus resolution in Å when reported.",
+       "zh": "小分子显示分子式；蛋白质和复合物显示原子数（按数据说明，统计第一个模型及空白/A 多构象位点），有分辨率时附 Å 值。"
+      }
+     ],
+     [
+      {
+       "en": "2D structure / 3D structure",
+       "zh": "2D 结构 / 3D 结构"
+      },
+      {
+       "en": "How the entry will be displayed.",
+       "zh": "条目打开后的显示方式。"
+      }
+     ],
+     [
+      {
+       "en": "Source links",
+       "zh": "来源链接"
+      },
+      {
+       "en": "Up to two database links (PubChem CID, ChEMBL ID or RCSB PDB ID).",
+       "zh": "最多两个数据库链接（PubChem CID、ChEMBL 编号或 RCSB PDB 编号）。"
+      }
+     ],
+     [
+      {
+       "en": "Footer",
+       "zh": "底部信息"
+      },
+      {
+       "en": "Number of structures found, page number, and a Data sources & licenses link.",
+       "zh": "找到的结构数量、页码，以及「数据来源与许可」链接。"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "paragraphs": [
+    {
+     "en": "The catalog is a static file (structures/catalog.json, version 1, built with RDKit 2026.09.1) fetched from the site itself. Small-molecule entries carry a SMILES string, which is passed to the same RDKit parsing as typed input. Protein and complex entries point to a file pdb/<4-character ID>.pdb on the site; the file must contain ATOM records and is then parsed by 3Dmol.js like an upload.",
+     "zh": "目录是本站自带的静态文件（structures/catalog.json，版本 1，用 RDKit 2026.09.1 构建）。小分子条目保存的是 SMILES，载入后与手动输入走同一套 RDKit 解析流程。蛋白质和复合物条目指向本站的 pdb/<4 位编号>.pdb 文件；文件必须包含 ATOM 记录，然后与上传文件一样由 3Dmol.js 解析。"
+    }
+   ],
+   "bullets": [
+    {
+     "en": "Proteins (23): e.g. 1CRN Crambin, 1UBQ Ubiquitin, 1LYZ Lysozyme, 4HHB Hemoglobin, 1MBN Myoglobin, 1GFL GFP, 4INS Insulin, 1TIM Triosephosphate isomerase, 2CBA Carbonic anhydrase II.",
+     "zh": "蛋白质（23 个）：如 1CRN 克拉宾蛋白、1UBQ 泛素、1LYZ 溶菌酶、4HHB 血红蛋白、1MBN 肌红蛋白、1GFL 绿色荧光蛋白、4INS 胰岛素、1TIM 磷酸丙糖异构酶、2CBA 碳酸酐酶 II。"
+    },
+    {
+     "en": "Complexes (20): 1IEP and 2HYY ABL + imatinib, 1HSG HIV protease + indinavir, 1M17 EGFR + erlotinib, 1STP streptavidin + biotin, 3PTB trypsin + benzamidine, 1A52 estrogen receptor + estradiol, 1FJS factor Xa + ZK-807834, 6LU7 SARS-CoV-2 Mpro + N3, 6M0J SARS-CoV-2 RBD + ACE2, 1ATP protein kinase A + ATP, 2PTC trypsin + inhibitor, 3ERT estrogen receptor + 4-hydroxytamoxifen, 4ERW CDK2 + staurosporine, 3OG7 BRAF V600E + PLX4032, 4EY7 and 1EVE acetylcholinesterase + donepezil, 1KZN DNA gyrase + clorobiocin, 1RX3 DHFR + methotrexate + NADPH, 1D66 GAL4 + DNA.",
+     "zh": "复合物（20 个）：1IEP 与 2HYY ABL + 伊马替尼、1HSG HIV 蛋白酶 + 茚地那韦、1M17 EGFR + 厄洛替尼、1STP 链霉亲和素 + 生物素、3PTB 胰蛋白酶 + 苯甲脒、1A52 雌激素受体 + 雌二醇、1FJS 凝血因子 Xa + ZK-807834、6LU7 新冠主蛋白酶 + N3、6M0J 新冠 RBD + ACE2、1ATP 蛋白激酶 A + ATP、2PTC 胰蛋白酶 + 抑制剂、3ERT 雌激素受体 + 4-羟基他莫昔芬、4ERW CDK2 + 星形孢菌素、3OG7 BRAF V600E + PLX4032（维莫非尼）、4EY7 与 1EVE 乙酰胆碱酯酶 + 多奈哌齐、1KZN DNA 回旋酶 + 氯新生霉素、1RX3 二氢叶酸还原酶 + 甲氨蝶呤 + NADPH、1D66 GAL4 + DNA。"
+    },
+    {
+     "en": "Small molecules (1,017): 993 entries cite ChEMBL and 42 cite PubChem (some cite both).",
+     "zh": "小分子（1,017 个）：993 个条目引用 ChEMBL，42 个引用 PubChem（部分条目同时引用两者）。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "This is an offline snapshot, not a live database: it is not an exhaustive collection and max_phase=4 is a selection criterion, not a statement that a drug is currently approved or marketed.",
+     "zh": "这是离线快照而不是实时数据库：收录并不完整；max_phase=4 只是选取条件，不代表药物目前仍获批或在售。"
+    },
+    {
+     "en": "Small molecules have SMILES and 2D depictions only; the snapshot contains no 3D conformers for them.",
+     "zh": "小分子只有 SMILES 和 2D 结构图，快照中不包含它们的 3D 构象。"
+    },
+    {
+     "en": "ChEMBL-derived salts, tautomers and distinct stereoisomers were not collapsed. All 1,017 records pass RDKit parsing and sanitization, which does not mean every stereocenter is specified.",
+     "zh": "来自 ChEMBL 的盐、互变异构体和不同立体异构体没有被合并。全部 1,017 条记录都能通过 RDKit 解析和 sanitization，但这不代表每个手性中心都已指定。"
+    },
+    {
+     "en": "PDB entries are shown as deposited: no biological assembly is built, no missing residues are repaired, no minimization is done. Non-water hetero residues include ions and cofactors.",
+     "zh": "PDB 条目按原始沉积数据显示：不构建生物学组装体、不修复缺失残基、不做能量最小化。非水异源残基中包含离子和辅因子。"
+    },
+    {
+     "en": "Licenses: the adapted ChEMBL small-molecule collection is CC BY-SA 3.0; PDB coordinate data is CC0. See Data sources & licenses in the dialog.",
+     "zh": "许可：改编自 ChEMBL 的小分子集合采用 CC BY-SA 3.0；PDB 坐标数据为 CC0。详见弹窗中的「数据来源与许可」。"
+    },
+    {
+     "en": "Opening an entry downloads nothing from external databases; files come from this site. Only the source links leave the site.",
+     "zh": "打开条目不会从外部数据库下载数据，文件均来自本站；只有点击来源链接才会离开本站。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: I searched a Chinese drug name and found nothing. A: Chinese aliases are curated labels and do not exist for every entry. Try the English name, a ChEMBL ID or the formula.",
+     "zh": "Q：用中文药名搜不到怎么办？A：中文别名是人工整理的，并非每个条目都有。可以改用英文名、ChEMBL 编号或分子式搜索。"
+    },
+    {
+     "en": "Q: Why do I see only proteins when I open the library from the Protein renderer? A: The renderers lock the library to their own structure type; open Built-in structure library from Applications to see all types.",
+     "zh": "Q：为什么从「蛋白质 Render」打开结构库时只看到蛋白质？A：各 Render 工具会把结构库锁定为自身的结构类型；从「应用」中进入「内置结构库」才能看到全部类型。"
+    },
+    {
+     "en": "Q: Why are there two entries for ABL + imatinib? A: 1IEP and 2HYY are separate PDB depositions of the same complex and are both included.",
+     "zh": "Q：为什么 ABL + 伊马替尼有两个条目？A：1IEP 和 2HYY 是同一复合物的两次独立 PDB 沉积，库中都收录了。"
+    },
+    {
+     "en": "Q: Can I add my own structures to this library? A: Not to this catalog. Use Save to compound library or Save structure asset to keep your own structures in this browser.",
+     "zh": "Q：能把自己的结构加入这个库吗？A：不能加入内置目录。可以用「保存到化合物库」或「保存结构资产」把自己的结构保存在当前浏览器中。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/applicationCatalog.js",
+  "src/ToolPage.jsx",
+  "src/ToolLayout.jsx",
+  "src/StructurePage.jsx",
+  "science/js/chemistry.js (analyzeMolecule, readMoleculeFile)",
+  "src/structureRuntime.js",
+  "src/structureStore.js",
+  "src/StructureCatalog.jsx",
+  "science/js/structureCatalogData.js",
+  "src/translations.js",
+  "science/structures/catalog.json (counts and entries)",
+  "science/structures/ATTRIBUTION.md"
+ ]
+}

@@ -88,6 +88,9 @@ reward_sample_num, temperature, ablation_mode, experiment,
 skip_independent_reviewer. Extract target_organism separately. For example
 'batch size 16 and maximum peptide length 40' means mac_amp_settings.batch_size=16
 and max_length=40. Do not confuse MAC-AMP num_samples with RL-Diffusion n_samples.
+The number of peptides or sequences the user asks for ('4 AMP sequences', '10 peptides')
+goes in mac_amp_settings.num_samples, never in sample. A requested length ('length 30',
+'up to 40 residues') goes in max_length. Leave every other setting empty unless named.
 Never fabricate defaults or turn a generic word such as 'bacterium' into a species.
 If a requested native setting is not in the supported list, preserve it separately
 in unhandled_requirements, including the supplied value.
@@ -99,6 +102,9 @@ Always preserve the intended scientific requirements:
   metric, comparison operator, numeric value, upper_value (null unless a range),
   and unit (null when none specified). DO NOT manufacture numbers, units, or bounds.
   Numerical goals are research intent, NOT confirmed executable native options.
+  A metric followed by a bare number ('QED 0.9', 'QED of 0.9', 'SAS 3') is a
+  target value: use operator '='. Use '>', '>=', '<' or '<=' only when the user
+  states a bound ('at least', 'above', 'under', 'at most', or the symbol).
 - If the user asks for other settings/requirements that this extraction schema cannot
   represent, put brief accurate summaries of EACH in unhandled_requirements.
   Do NOT discard them silently, and do NOT invent arbitrary schema keys.

@@ -1,0 +1,320 @@
+{
+ "id": "complex-render",
+ "tagline": {
+  "en": "View a protein together with its bound ligands, ions or partner chains in one 3D scene, using the coordinates deposited in a PDB or mmCIF file.",
+  "zh": "在同一个 3D 场景中查看蛋白及其结合的配体、离子或伴侣链，坐标直接取自 PDB 或 mmCIF 文件，适合检查晶体结构中的结合位点。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "PDB or mmCIF file, or library entry",
+   "zh": "PDB/mmCIF 或内置结构"
+  },
+  "outputs": {
+   "en": "Protein–ligand 3D scene, residue counts",
+   "zh": "蛋白与配体 3D 视图、残基统计"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "The Complex renderer parses a PDB or mmCIF file with 3Dmol.js and displays it in an interactive WebGL scene. The default representation, \"Ribbon + ligand\", draws the polymer as a cartoon and every non-water hetero residue (ligands, cofactors, ions) as sticks; \"Sticks\" draws all atoms as sticks.",
+     "zh": "「复合物 Render」用 3Dmol.js 解析 PDB 或 mmCIF 文件，并在可交互的 WebGL 场景中显示。默认显示方式「蛋白飘带与配体」把多肽链画成卡通飘带，把所有非水异源残基（配体、辅因子、离子）画成棍棒；「棍棒模型」则把全部原子都画成棍棒。"
+    },
+    {
+     "en": "Below the viewer it reports the total atom count, the chain identifiers of the polymer and the number of distinct non-water hetero residues. The coordinates are shown as they are in the file; nothing is minimized, protonated or repaired.",
+     "zh": "视图下方给出原子总数、多肽链编号以及不同非水异源残基的数量。坐标按文件原样显示，不做能量最小化、加氢或缺失残基修复。"
+    },
+    {
+     "en": "It uses the same viewer as the Protein renderer. The difference is in validation: a complex file with no non-water hetero residue gets a warning, because the scene is expected to contain a ligand. This is a viewer, not a docking tool: it shows the pose stored in the file and computes no binding score.",
+     "zh": "它与「蛋白质 Render」使用同一个查看器，区别在于校验：如果复合物文件中找不到任何非水异源残基，会给出警告，因为复合物场景应包含配体。这是查看器而不是对接工具：它显示文件中已有的结合构象，不计算任何结合打分。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Complex renderer. The page opens empty (no example is preloaded).",
+     "zh": "1. 进入「应用」→「复合物 Render」。页面打开时没有预载示例。"
+    },
+    {
+     "en": "2. Click \"Choose a structure file\" and pick a .pdb, .cif or .mmcif file (up to 10 MB), or click Built-in structure library at the top and choose one of the 20 bundled complex entries.",
+     "zh": "2. 点击「选择结构文件」，选择 .pdb、.cif 或 .mmcif 文件（最大 10 MB）；或点击页面顶部的「内置结构库」，从内置的 20 个复合物条目中选择。"
+    },
+    {
+     "en": "3. The file is parsed as soon as it is chosen; you can re-run with Parse structure. Optionally edit Structure name.",
+     "zh": "3. 选择文件后会立即解析；也可以点击「解析结构」重新解析。可选修改「结构名称」。"
+    },
+    {
+     "en": "4. In the 3D structure tab drag to rotate and scroll to zoom. Use the Molecular representation menu to switch between \"Ribbon + ligand\" and \"Sticks\"; use Zoom in, Zoom out and Fit structure to view.",
+     "zh": "4. 在「3D 结构」标签页中拖动旋转、滚轮缩放。用「分子显示方式」下拉框在「蛋白飘带与配体」和「棍棒模型」之间切换；可用「放大」「缩小」「适应视窗」调整视野。"
+    },
+    {
+     "en": "5. Read Atoms, Chains and Non-water hetero residues below the viewer. Click Validate for the check list.",
+     "zh": "5. 查看视图下方的「原子」「链」「非水异源残基」。点击「校验」查看检查清单。"
+    },
+    {
+     "en": "6. Click Save structure asset to keep it in this browser.",
+     "zh": "6. 点击「保存结构资产」可把结构保存在当前浏览器。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "Accepted files: .pdb (read as PDB) and .cif / .mmcif (read as mmCIF), up to 10 MB. Any other extension is rejected with \"Use a PDB or mmCIF file.\" The page notes \"First model · original coordinates preserved\".",
+     "zh": "接受的文件：.pdb（按 PDB 读取）和 .cif / .mmcif（按 mmCIF 读取），最大 10 MB。其他扩展名会提示「请选择 PDB 或 mmCIF 文件。」页面注明「读取第一个模型 · 保留原始坐标」。"
+    },
+    {
+     "en": "The file must contain polymer ATOM records. A file with only HETATM records (for example a ligand on its own) is rejected with a hint to use the small-molecule tool. Hydrogens in the file are kept.",
+     "zh": "文件必须包含多肽链的 ATOM 记录。只有 HETATM 记录的文件（例如单独的配体）会被拒绝，并提示改用小分子工具。文件中的氢原子会被保留。"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "# PDB records from the bundled 1STP.pdb (streptavidin + biotin)\nATOM ...\nHETATM  903  C11 BTN A 300       9.051   4.576 -14.459  1.00 21.57           C\nHETATM  904  O11 BTN A 300       8.147   5.373 -14.172  1.00 21.65           O"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "table": {
+    "head": [
+     {
+      "en": "Field",
+      "zh": "字段"
+     },
+     {
+      "en": "Meaning",
+      "zh": "含义"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "3D structure",
+       "zh": "3D 结构"
+      },
+      {
+       "en": "3Dmol.js scene on a dark background. Ribbon + ligand: polymer as cartoon, waters (HOH, WAT) hidden, other hetero residues as sticks (cyan carbons). Sticks: all atoms, including waters, as sticks.",
+       "zh": "深色背景下的 3Dmol.js 场景。「蛋白飘带与配体」：多肽链为卡通飘带，水分子（HOH、WAT）隐藏，其余异源残基为棍棒（碳原子青色）。「棍棒模型」：包括水在内的全部原子都画成棍棒。"
+      }
+     ],
+     [
+      {
+       "en": "Atoms",
+       "zh": "原子"
+      },
+      {
+       "en": "All atoms read from the file, including waters, hetero atoms and hydrogens.",
+       "zh": "文件中读入的全部原子数，包括水、异源原子和氢。"
+      }
+     ],
+     [
+      {
+       "en": "Chains",
+       "zh": "链"
+      },
+      {
+       "en": "Distinct chain IDs among polymer (non-HETATM) atoms; a blank chain ID is shown as —.",
+       "zh": "多肽链（非 HETATM）原子中的不同链编号；链编号为空时显示「—」。"
+      }
+     ],
+     [
+      {
+       "en": "Non-water hetero residues",
+       "zh": "非水异源残基"
+      },
+      {
+       "en": "Number of distinct chain:residue-number:residue-name triples among HETATM atoms, excluding HOH, WAT and DOD. Ions and cofactors are counted too, so this is not a count of drug ligands.",
+       "zh": "HETATM 原子中「链:残基号:残基名」组合的去重数量，排除 HOH、WAT 和 DOD。离子和辅因子也计入，所以它不等于药物配体的数量。"
+      }
+     ],
+     [
+      {
+       "en": "Coordinate source",
+       "zh": "坐标来源"
+      },
+      {
+       "en": "\"Coordinates from RCSB PDB\" for a built-in entry, \"Coordinates from uploaded file\" otherwise. Built-in entries also show the PDB ID link, experimental method and resolution.",
+       "zh": "内置条目显示「坐标来源：RCSB PDB」，上传文件显示「坐标来源：上传文件」。内置条目还会显示 PDB 编号链接、实验方法和分辨率。"
+      }
+     ],
+     [
+      {
+       "en": "Validate report",
+       "zh": "校验报告"
+      },
+      {
+       "en": "Rows listed below in How it is calculated.",
+       "zh": "各行含义见「计算方法」。"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "paragraphs": [
+    {
+     "en": "The file text is loaded into a 3Dmol.js GLModel with keepH on. Atoms whose hetflag is false are treated as polymer; atoms with hetflag true and a residue name other than HOH, WAT or DOD are treated as non-water hetero residues. The validation report contains these rows:",
+     "zh": "文件文本以 keepH 开启的方式载入 3Dmol.js GLModel。hetflag 为假的原子视为多肽链原子；hetflag 为真且残基名不是 HOH、WAT、DOD 的原子视为非水异源残基。校验报告包含以下几行："
+    }
+   ],
+   "table": {
+    "head": [
+     {
+      "en": "Check",
+      "zh": "检查项"
+     },
+     {
+      "en": "Rule",
+      "zh": "规则"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "Coordinate parsing",
+       "zh": "坐标解析"
+      },
+      {
+       "en": "Passed when 3Dmol.js reads atoms with finite x, y, z.",
+       "zh": "3Dmol.js 读到坐标均为有限数值的原子即为「通过」。"
+      }
+     ],
+     [
+      {
+       "en": "Protein atoms",
+       "zh": "蛋白质原子"
+      },
+      {
+       "en": "\"Atoms read\" plus the number of non-HETATM atoms.",
+       "zh": "显示「已读取原子」及非 HETATM 原子数。"
+      }
+     ],
+     [
+      {
+       "en": "Non-water hetero residues",
+       "zh": "非水异源残基"
+      },
+      {
+       "en": "\"Present\" or \"None found\"; in the Complex renderer \"None found\" is a warning.",
+       "zh": "显示「已识别」或「未发现」；在复合物 Render 中「未发现」记为警告。"
+      }
+     ],
+     [
+      {
+       "en": "Protein preparation",
+       "zh": "蛋白质准备"
+      },
+      {
+       "en": "Always a warning: \"Missing residues, protonation and clashes have not been assessed\". So the overall status for a protein is always \"Review warnings before use\".",
+       "zh": "始终为警告：「缺失残基、质子化和碰撞尚未评估」。因此蛋白结构的总体状态总是「使用前请检查警告」。"
+      }
+     ]
+    ]
+   },
+   "bullets": [
+    {
+     "en": "Zoom buttons scale the view between 0.5× and 2.5× in steps of 0.2; Fit structure to view resets to 1×.",
+     "zh": "缩放按钮在 0.5× 到 2.5× 之间以 0.2 为步长调整；「适应视窗」恢复到 1×。"
+    },
+    {
+     "en": "No biological assembly is built and alternate locations are not merged by the tool; what you see is what 3Dmol.js reads from the file.",
+     "zh": "工具不构建生物学组装体，也不处理多构象（altloc）合并；看到的就是 3Dmol.js 从文件中读到的内容。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "Parsing and rendering run in your browser with 3Dmol.js; the uploaded file is not sent to a server. Built-in entries are fetched from this site's own bundled files.",
+     "zh": "解析和渲染都由 3Dmol.js 在浏览器中完成，上传的文件不会发送到服务器。内置条目读取的是本站自带的文件。"
+    },
+    {
+     "en": "The non-water hetero residue count includes ions and cofactors (for example ZN, HEM, SO4, NAG). Check residue names before treating any of them as a ligand.",
+     "zh": "非水异源残基计数包括离子和辅因子（例如 ZN、HEM、SO4、NAG）。在把它们当作配体之前请先核对残基名。"
+    },
+    {
+     "en": "Missing residues, protonation states and steric clashes are not assessed. Prepare the protein in a dedicated tool before docking or simulation.",
+     "zh": "工具不评估缺失残基、质子化状态和空间碰撞。用于对接或模拟前，请在专门工具中完成蛋白准备。"
+    },
+    {
+     "en": "Requires WebGL. Large files (close to 10 MB) can be slow to draw on low-end hardware (inferred).",
+     "zh": "需要 WebGL。接近 10 MB 的大文件在性能较弱的设备上可能绘制较慢（推断）。"
+    },
+    {
+     "en": "Saved structure assets are kept in this browser's IndexedDB only.",
+     "zh": "保存的结构资产只存放在当前浏览器的 IndexedDB 中。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: Why is the status always \"Review warnings before use\"? A: The Protein preparation row is always a warning, because the tool does not check missing residues, protonation or clashes.",
+     "zh": "Q：为什么状态总是「使用前请检查警告」？A：「蛋白质准备」一行始终是警告，因为工具不检查缺失残基、质子化和碰撞。"
+    },
+    {
+     "en": "Q: Can I open a ligand-only PDB here? A: No. Files without polymer ATOM records are rejected; use the Small-molecule renderer for ligands.",
+     "zh": "Q：能在这里打开只含配体的 PDB 吗？A：不能。没有多肽链 ATOM 记录的文件会被拒绝；配体请用「小分子 Render」。"
+    },
+    {
+     "en": "Q: Why are waters visible in Sticks but not in Ribbon + ligand? A: The ribbon mode hides residues named HOH and WAT; the sticks mode draws every atom.",
+     "zh": "Q：为什么「棍棒模型」能看到水分子，「蛋白飘带与配体」却看不到？A：飘带模式隐藏残基名为 HOH 和 WAT 的残基；棍棒模式会画出所有原子。"
+    },
+    {
+     "en": "Q: Does the tool compute binding affinity or interactions? A: No. It only displays coordinates and counts residues.",
+     "zh": "Q：工具会计算结合亲和力或相互作用吗？A：不会，它只显示坐标并统计残基。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/applicationCatalog.js",
+  "src/ToolPage.jsx",
+  "src/ToolLayout.jsx",
+  "src/StructurePage.jsx",
+  "science/js/chemistry.js (analyzeMolecule, readMoleculeFile)",
+  "src/structureRuntime.js",
+  "src/structureStore.js",
+  "src/StructureCatalog.jsx",
+  "science/js/structureCatalogData.js",
+  "src/translations.js",
+  "science/structures/catalog.json",
+  "science/structures/ATTRIBUTION.md"
+ ]
+}

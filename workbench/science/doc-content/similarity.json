@@ -1,0 +1,245 @@
+{
+ "id": "similarity",
+ "tagline": {
+  "en": "Compare two molecules by the Tanimoto coefficient of their Morgan fingerprints (radius 2, 2,048 bits), with both structures drawn side by side.",
+  "zh": "用 Morgan 指纹（半径 2、2,048 位）的 Tanimoto 系数比较两个分子，并把两个结构并排绘制，适合快速判断类似物与参比分子的结构接近程度。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "Two SMILES strings (A and B)",
+   "zh": "两个分子的 SMILES"
+  },
+  "outputs": {
+   "en": "Tanimoto score, shared/union bits, 2D views",
+   "zh": "Tanimoto 系数与结构图"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "Tanimoto similarity takes two molecules, Molecule A and Molecule B, computes a 2,048-bit Morgan fingerprint of radius 2 for each with RDKit, and reports the Tanimoto coefficient: the number of bits set in both fingerprints divided by the number of bits set in either.",
+     "zh": "「Tanimoto 分子相似度」接收两个分子（分子 A 和分子 B），用 RDKit 为每个分子计算半径 2、2,048 位的 Morgan 指纹，并给出 Tanimoto 系数，即两个指纹中同时置位的位数除以至少一方置位的位数。"
+    },
+    {
+     "en": "Alongside the score it shows the shared and union bit counts, a 2D depiction of each molecule, and each molecule's formula and molecular weight, so you can see which structures the number refers to.",
+     "zh": "除分数外，还会显示共有置位数和并集置位数、两个分子的 2D 结构图以及各自的分子式和分子量，便于对照这个数值对应的是哪两个结构。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Tanimoto similarity. Aspirin (A) and Salicylic acid (B) are preloaded and compared automatically.",
+     "zh": "1. 进入「应用」→「Tanimoto 分子相似度」。页面已预载阿司匹林（A）和水杨酸（B），并自动完成一次比较。"
+    },
+    {
+     "en": "2. Paste a SMILES into the Molecule A and Molecule B boxes, or click Choose from library above either box to pick a small molecule from the built-in library (its name appears next to the SMILES label).",
+     "zh": "2. 在「分子 A」「分子 B」输入框中粘贴 SMILES；或点击输入框上方的「从结构库选择」，从内置库中选取小分子（名称会显示在 SMILES 标签旁）。"
+    },
+    {
+     "en": "3. Editing either box clears the previous result. Click Compare molecules (disabled while either box is empty).",
+     "zh": "3. 修改任一输入框都会清除上一次结果。点击「比较分子」（任一输入框为空时按钮不可用）。"
+    },
+    {
+     "en": "4. Read the Tanimoto similarity value and bar, the Shared on-bits / Union on-bits line, and the 2D structures with formula and weight under each input.",
+     "zh": "4. 查看 Tanimoto 分数和进度条、「共有置位数 / 并集置位数」一行，以及每个输入下方的 2D 结构、分子式和分子量。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "Each box takes one SMILES string. The structure is first checked with the same RDKit parsing as the validation tool, so an unparseable input, a record over 150,000 characters or a molecule over 1,500 atoms is rejected; the error message is prefixed with Molecule A or Molecule B to show which side failed.",
+     "zh": "每个输入框接收一个 SMILES。结构会先经过与校验工具相同的 RDKit 解析，因此无法解析的输入、超过 150,000 个字符的记录或超过 1,500 个原子的分子都会被拒绝；错误信息前会标明「分子 A」或「分子 B」，指出是哪一侧出错。"
+    },
+    {
+     "en": "There is no file upload and no batch mode in this tool; it compares exactly two molecules.",
+     "zh": "该工具没有文件上传和批量模式，只比较两个分子。"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "Molecule A: CC(=O)Oc1ccccc1C(=O)O     (Aspirin)\nMolecule B: OC(=O)c1ccccc1O           (Salicylic acid)\n-> Tanimoto 0.4483, shared 13 / union 29"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "table": {
+    "head": [
+     {
+      "en": "Field",
+      "zh": "字段"
+     },
+     {
+      "en": "Meaning",
+      "zh": "含义"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "Tanimoto similarity",
+       "zh": "Tanimoto 分子相似度"
+      },
+      {
+       "en": "shared / union, shown with 4 decimals and a 0–1 bar. 1 means identical fingerprints, 0 means no common bits.",
+       "zh": "共有置位数 / 并集置位数，保留 4 位小数，并配 0–1 进度条。1 表示指纹完全相同，0 表示没有共同置位。"
+      }
+     ],
+     [
+      {
+       "en": "Shared on-bits",
+       "zh": "共有置位数"
+      },
+      {
+       "en": "Bits set to 1 in both fingerprints.",
+       "zh": "两个指纹中都为 1 的位数。"
+      }
+     ],
+     [
+      {
+       "en": "Union on-bits",
+       "zh": "并集置位数"
+      },
+      {
+       "en": "Bits set to 1 in at least one fingerprint.",
+       "zh": "至少一个指纹中为 1 的位数。"
+      }
+     ],
+     [
+      {
+       "en": "2D structure",
+       "zh": "2D 结构"
+      },
+      {
+       "en": "RDKit depiction of each input.",
+       "zh": "每个输入的 RDKit 结构图。"
+      }
+     ],
+     [
+      {
+       "en": "Formula / g/mol",
+       "zh": "分子式 / g/mol"
+      },
+      {
+       "en": "Formula counted from the input graph and RDKit average molecular weight (2 decimals).",
+       "zh": "按输入分子图统计的分子式，以及 RDKit 平均分子量（2 位小数）。"
+      }
+     ],
+     [
+      {
+       "en": "Footnote",
+       "zh": "脚注"
+      },
+      {
+       "en": "RDKit version, and \"Original structures retained; no salt stripping or tautomer normalization.\"",
+       "zh": "RDKit 版本号，以及「保留原始结构；未进行去盐或互变异构体归一化。」"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "bullets": [
+    {
+     "en": "Fingerprint: RDKit MinimalLib get_morgan_fp with {radius: 2, nBits: 2048, useChirality: false}, returned as a 2,048-character bit string. The UI states this as \"Morgan fingerprint · radius 2 · 2,048 bits · chirality off\".",
+     "zh": "指纹：调用 RDKit MinimalLib 的 get_morgan_fp，参数为 {radius: 2, nBits: 2048, useChirality: false}，返回 2,048 位的 0/1 字符串。界面上写作「Morgan 指纹 · 半径 2 · 2,048 位 · 不编码手性」。"
+    },
+    {
+     "en": "Score: the tool counts, position by position, shared = bits that are 1 in both, union = bits that are 1 in either, and reports shared / union (Tanimoto, equivalently Jaccard on bit sets).",
+     "zh": "分数：逐位统计 shared（两者都为 1 的位数）和 union（任一方为 1 的位数），结果为 shared / union，即 Tanimoto 系数（等同于置位集合的 Jaccard 系数）。"
+    },
+    {
+     "en": "Inputs are used as written: no salt stripping, neutralization or tautomer normalization. If neither fingerprint has any bit set, the tool reports \"These inputs have no fingerprint bits to compare.\"",
+     "zh": "输入按原样使用：不去盐、不中和电荷、不做互变异构归一化。若两个指纹都没有任何置位，会提示「这些输入没有可比较的指纹置位。」"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "Similarity measures fingerprint overlap, not biological activity or 3D shape. A score of 1 does not prove molecular identity.",
+     "zh": "该分数衡量指纹重合程度，不代表生物活性或 3D 形状相似度。分数为 1 也不能证明分子完全相同。"
+    },
+    {
+     "en": "Chirality is off, so enantiomers give 1.0000 (for example C[C@H](N)C(=O)O vs C[C@@H](N)C(=O)O).",
+     "zh": "指纹不编码手性，因此对映异构体的分数为 1.0000（例如 C[C@H](N)C(=O)O 与 C[C@@H](N)C(=O)O）。"
+    },
+    {
+     "en": "Salts and counter-ions are kept and contribute bits: metformin vs metformin hydrochloride scores 0.9444, not 1.",
+     "zh": "盐和反离子会被保留并产生置位：二甲双胍与二甲双胍盐酸盐的分数是 0.9444，而不是 1。"
+    },
+    {
+     "en": "Scores depend on fingerprint type and parameters; values from other tools using different radius, bit length or feature definitions are not directly comparable.",
+     "zh": "分数依赖于指纹类型和参数；与其他使用不同半径、位长或特征定义的工具得到的数值不能直接比较。"
+    },
+    {
+     "en": "Runs in your browser with RDKit WebAssembly; the two SMILES are not uploaded.",
+     "zh": "计算由浏览器中的 RDKit WebAssembly 完成，两个 SMILES 都不会上传。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: What score counts as \"similar\"? A: The tool sets no threshold. Any cut-off you use is your own choice and depends on the fingerprint settings above.",
+     "zh": "Q：多少分算「相似」？A：工具没有设定阈值。具体用多少作为界限由你决定，且与上面的指纹参数有关。"
+    },
+    {
+     "en": "Q: Why do R and S enantiomers score 1? A: The fingerprint is computed with useChirality = false, so stereo labels do not change any bit.",
+     "zh": "Q：为什么 R/S 对映体得分为 1？A：指纹以 useChirality = false 计算，立体标记不会改变任何位。"
+    },
+    {
+     "en": "Q: Can I compare one molecule against a list? A: Not in this tool; it compares exactly two inputs.",
+     "zh": "Q：能用一个分子对比一整个列表吗？A：本工具不支持，只能比较两个输入。"
+    },
+    {
+     "en": "Q: Why does the score differ from another program? A: Differences in radius, bit length, chirality, feature invariants or salt handling all change the bits. This tool uses radius 2, 2,048 bits, chirality off, original structures.",
+     "zh": "Q：为什么和其他软件算出的分数不一样？A：半径、位长、是否编码手性、原子特征定义或去盐处理的差异都会改变置位。本工具使用半径 2、2,048 位、不编码手性、保留原始结构。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/SimilarityApp.jsx",
+  "science/js/molecularSimilarity.js",
+  "science/js/chemistry.js (analyzeMolecule)",
+  "src/translations.js",
+  "Verified example scores by running compareMolecules with the bundled RDKit 2026.09.1 in Node"
+ ]
+}

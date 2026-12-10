@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
@@ -475,7 +476,9 @@ class RlDiffusionAdapter:
             args.extend([f"--{cond_name}", str(cond_val)])
 
         cmd = [str(python_bin), str(gen_script), *args]
-        env = dict(os.environ)
+        # Research subprocesses never need provider credentials, so do not pass them on.
+        env = {k: v for k, v in os.environ.items()
+               if not k.upper().endswith(("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))}
         if self.settings.env:
             env.update(self.settings.env)
         env["CUDA_VISIBLE_DEVICES"] = env.get("CUDA_VISIBLE_DEVICES", "0")
@@ -594,6 +597,13 @@ class RlDiffusionAdapter:
                 "output_dir": str(out_dir),
                 "validity_definition": data.get("validity_definition") or "RDKit sanitization only",
                 "rdkit_validity_percent": data.get("rdkit_validity_percent"),
+                "num_generated": data.get("num_generated"),
+                "num_valid": data.get("num_valid"),
+                "device": device,
+                "seed": data.get("seed"),
+                "diffusion_steps": data.get("diffusion_steps"),
+                "checkpoint": data.get("checkpoint"),
+                "condition_overrides": dict(data.get("condition_overrides") or {}),
                 "molecules": molecules,
             },
             "historical_reference": historical_ref,
@@ -605,194 +615,216 @@ class RlDiffusionAdapter:
         }
 
 
+_AMINO_ACIDS = re.compile(r"[ACDEFGHIKLMNPQRSTVWY]+")
+_SCORE_NAMES = ("activity", "amp", "safety", "structure")
+
+
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) != float("inf")
+
+
 class MacAmpAdapter:
+    """Runs MAC-AMP through its own authenticated local web service.
+
+    ``submit`` parses the canonical prompt on the real service, checks that MAC-AMP understood it
+    exactly as the app mapped it, starts the job and then waits for it to finish. The bridge holds
+    the cross-algorithm GPU lock for that whole time. A scientific MAC-AMP run takes at least an
+    hour, so ``settings.mac_timeout_seconds`` must be set well above that.
+    """
+
     algorithm_id = "mac_amp"
+    POLL_FAILURE_LIMIT = 10
 
-    def __init__(
-        self,
-        settings: NativeSettings,
-        http_json: HttpJsonFn | None = None,
-    ) -> None:
+    def __init__(self, settings: NativeSettings, *, poll_interval: float = 15.0,
+                 sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        from core.macamp_service import MacAmpClient, MacAmpCredentials
         self.settings = settings
-        self.http_json = http_json or settings.http_json or _default_http_json
-        self._is_linux_or_wsl = settings.is_linux_or_wsl or _default_is_linux_or_wsl
+        creds = settings.mac_config
+        self.credentials = creds if isinstance(creds, MacAmpCredentials) else MacAmpCredentials.from_env(settings.env)
+        self.client = MacAmpClient(self.credentials)
+        self._poll_interval = poll_interval
+        self._sleep = sleep
+        self._clock = clock
         self._handles: dict[str, dict[str, Any]] = {}
+        self._checkpoint_sha: str | None = None
 
-    def _base_url(self) -> str:
-        if self.settings.mac_base_url:
-            return self.settings.mac_base_url.rstrip("/")
-        return f"http://127.0.0.1:{self.settings.mac_port}"
+    # -- helpers -------------------------------------------------------------------------------
+    def _call(self, method: str, path: str, body: Mapping[str, Any] | None = None, timeout: float = 30.0) -> dict[str, Any]:
+        from core.macamp_service import MacAmpServiceError
+        try:
+            return self.client.call(method, path, body, timeout)
+        except MacAmpServiceError as exc:
+            raise NativeValidationError(str(exc)) from None
 
-    def preflight(self) -> dict[str, Any]:
-        if not self._is_linux_or_wsl():
-            return {"ready": False, "reason": "MAC-AMP requires Linux or WSL execution."}
-        pkg = self.settings.mac_package_dir
-        if pkg is None or not pkg.exists():
-            return {"ready": False, "reason": "MAC-AMP package directory is not configured or missing."}
+    def _verify_checkpoint(self) -> dict[str, Any]:
+        """Only when HULAB_MACAMP_DIR names the Windows copy of the install: check the real weights."""
+        pkg = self.credentials.package_dir
+        if pkg is None:
+            return {}
         ckpt = pkg / "checkpoints" / "pretrained" / "pytorch_model.bin"
-        if not ckpt.exists():
-            return {"ready": False, "reason": "Missing checkpoints/pretrained/pytorch_model.bin."}
+        if not ckpt.is_file():
+            raise NativeValidationError(f"Missing {ckpt}.")
         size = ckpt.stat().st_size
-        if size < MIN_MAC_CHECKPOINT_BYTES:
-            return {
-                "ready": False,
-                "reason": (
-                    f"MAC-AMP checkpoint file is {size} bytes (< {MIN_MAC_CHECKPOINT_BYTES} bytes); "
-                    "likely an unpulled Git LFS pointer."
-                ),
-            }
+        if size != MIN_MAC_CHECKPOINT_BYTES:
+            raise NativeValidationError(
+                f"MAC-AMP checkpoint is {size} bytes; expected {MIN_MAC_CHECKPOINT_BYTES} (a small file is an unpulled Git LFS pointer).")
+        if self._checkpoint_sha is None:
+            self._checkpoint_sha = _sha256_file(ckpt)
+        return {"checkpoint": "pytorch_model.bin", "checkpoint_bytes": size, "checkpoint_sha256": self._checkpoint_sha}
 
-        merged_env = dict(os.environ)
-        if self.settings.env:
-            merged_env.update(self.settings.env)
-        mac_device = str(merged_env.get("MAC_AMP_DEVICE") or "").strip().lower()
-        if mac_device != "cuda":
-            return {
-                "ready": False,
-                "reason": f"MAC_AMP_DEVICE must be 'cuda'; found '{mac_device or 'unset'}'.",
-            }
-
-        info = self.http_json("GET", f"{self._base_url()}/api/info", None, 10.0)
-        if info.get("preview") is True:
-            return {
-                "ready": False,
-                "reason": "MAC-AMP service reported preview=true; refusing preview/synthetic server.",
-            }
-
-        return {
-            "ready": True,
-            "checkpoint": "pytorch_model.bin",
-            "checkpoint_bytes": size,
-            "checkpoint_sha256": _sha256_file(ckpt),
-            "device": "cuda",
-            "service_model": info.get("model") or info.get("service_model") or "mac_amp",
-        }
+    # -- adapter protocol ----------------------------------------------------------------------
+    def preflight(self) -> dict[str, Any]:
+        status = self.credentials.status()
+        if not status["link_set"]:
+            return {"ready": False, "reason": "The MAC-AMP link is not set. Start MAC-AMP and enter the link it prints."}
+        if not status["key_set"]:
+            return {"ready": False, "reason": "No OpenAI API key is set for MAC-AMP."}
+        try:
+            info = self._call("GET", "/api/info", None, 10.0)
+            checkpoint = self._verify_checkpoint()
+        except NativeValidationError as exc:
+            return {"ready": False, "reason": str(exc)[:300]}
+        if info.get("preview") is not False:
+            return {"ready": False, "reason": "The MAC-AMP service is not confirmed to be a full (non-preview) server; refusing it."}
+        readiness = info.get("readiness") if isinstance(info.get("readiness"), Mapping) else {}
+        if readiness.get("ready") is not True:
+            missing = readiness.get("missing")
+            detail = ", ".join(str(m) for m in missing)[:200] if isinstance(missing, list) else "unknown"
+            return {"ready": False, "reason": f"MAC-AMP reports it is not ready (missing: {detail})."}
+        active = info.get("active_job")
+        if active:
+            try:
+                if self._call("GET", f"/api/jobs/{urllib.parse.quote(str(active), safe='')}", None, 10.0).get("state") == "running":
+                    return {"ready": False, "reason": "MAC-AMP already has a job running; wait for it or cancel it there."}
+            except NativeValidationError:
+                pass
+        return {"ready": True, "gpu_probe": "passed (checked by MAC-AMP)", "service_model": info.get("model"),
+                "score_policy": info.get("defaults") if isinstance(info.get("defaults"), Mapping) else None, **checkpoint}
 
     def submit(self, run_id: str, mapped_request: Mapping[str, Any]) -> str:
         task = dict(mapped_request.get("task") or {})
-        canonical_prompt = str(mapped_request.get("canonical_prompt") or "")
-        payload = {
-            "count": task.get("count"),
-            "max_length": task.get("max_length"),
-            "target": task.get("target"),
-            "prompt": canonical_prompt,
-            "reference_id": mapped_request.get("reference_id"),
-        }
-        resp = self.http_json("POST", f"{self._base_url()}/api/generate", payload, 30.0)
-        if resp.get("preview") is True:
-            raise NativeValidationError("MAC-AMP /api/generate returned preview=true.")
-        job_id = str(resp.get("job_id") or f"macamp:{run_id[:12]}")
-        self._handles[job_id] = {
-            "run_id": run_id,
-            "job_id": job_id,
-            "task": task,
-            "canonical_prompt": canonical_prompt,
-            "status": str(resp.get("status") or "running"),
-            "persisted_result": None,
-        }
-        return job_id
+        prompt = str(mapped_request.get("canonical_prompt") or "")
+        if mapped_request.get("reference_id") != "builtin" or mapped_request.get("reference_csv_path"):
+            raise NativeValidationError("Only the built-in E. coli reference can be used from chat; uploaded references are not supported.")
+        key = self.credentials.api_key()
+        if not key:
+            raise NativeValidationError("No OpenAI API key is set for MAC-AMP.")
+        started = self._clock()
+
+        parsed = self._call("POST", "/api/parse", {"prompt": prompt, "api_key": key}, 120.0)
+        got = parsed.get("task") if isinstance(parsed.get("task"), Mapping) else {}
+        same = (got.get("count") == task.get("count") and got.get("max_length") == task.get("max_length")
+                and str(got.get("target") or "").strip().lower() == str(task.get("target") or "").strip().lower())
+        if not same or not isinstance(parsed.get("task_id"), str):
+            raise NativeValidationError(
+                f"MAC-AMP understood the request as {dict(got) or 'nothing'}, not {task}. Nothing was started.")
+        job = self._call("POST", "/api/jobs", {"task_id": parsed["task_id"], "reference_id": "builtin", "api_key": key}, 120.0)
+        job_id = job.get("job_id")
+        if not isinstance(job_id, str) or not job_id:
+            raise NativeValidationError("MAC-AMP did not return a job id.")
+        quoted = urllib.parse.quote(job_id, safe="")
+        rec = {"run_id": run_id, "job_id": job_id, "task": task, "prompt": prompt, "status": "running",
+               "result": None, "elapsed": None, "message": None}
+        self._handles[job_id] = rec
+
+        deadline = started + float(self.settings.mac_timeout_seconds)
+        failures = 0
+        while True:
+            try:
+                status = self._call("GET", f"/api/jobs/{quoted}", None, 20.0)
+                failures = 0
+            except NativeValidationError as exc:
+                failures += 1
+                if failures >= self.POLL_FAILURE_LIMIT:
+                    raise NativeValidationError(
+                        f"Lost contact with MAC-AMP while its job {job_id} was running: {exc}") from None
+                status = {}
+            if status.get("preview") is True:
+                raise NativeValidationError("MAC-AMP job reported preview=true; its output is not a real result.")
+            state = str(status.get("state") or "").lower()
+            if state == "complete":
+                rec["status"], rec["elapsed"] = "complete", round(self._clock() - started, 1)
+                return job_id
+            if state in {"failed", "cancelled"}:
+                rec["status"] = state
+                message = " ".join(str(status.get("message") or "").split())[:300]
+                raise NativeValidationError(
+                    f"MAC-AMP job {job_id} {state}" + (f": {message}" if message else "")
+                    + (f" (code {status['error_code']})" if status.get("error_code") else "") + ".")
+            if self._clock() >= deadline:
+                try:
+                    self._call("POST", f"/api/jobs/{quoted}/cancel", {}, 20.0)
+                except NativeValidationError:
+                    pass
+                rec["status"] = "cancelled"
+                raise NativeValidationError(
+                    f"MAC-AMP did not finish within {self.settings.mac_timeout_seconds / 3600:g} hours; the job was cancelled.")
+            self._sleep(self._poll_interval)
 
     def poll(self, handle_ref: str) -> dict[str, Any]:
         rec = self._handles.get(handle_ref)
         if rec is None:
             return {"state": "lost", "job_id": handle_ref}
-        if rec.get("status") == "cancelled":
-            return {"state": "cancelled", "job_id": handle_ref}
-        try:
-            resp = self.http_json(
-                "GET",
-                f"{self._base_url()}/api/jobs/{handle_ref}",
-                None,
-                15.0,
-            )
-        except NativeValidationError:
-            return {"state": "lost", "job_id": handle_ref}
-
-        if resp.get("preview") is True:
-            return {
-                "state": "failed",
-                "job_id": handle_ref,
-                "error_code": "PREVIEW_REJECTED",
-                "error_message": "MAC-AMP job reported preview=true.",
-            }
-        # Immediately persist completed result payload in case volatile server memory evicts it.
-        if "result" in resp and resp["result"] is not None:
-            rec["persisted_result"] = resp["result"]
-        st = str(resp.get("status") or rec.get("status") or "running").lower()
-        rec["status"] = st
-        return {"state": st, "job_id": handle_ref}
+        return {"state": rec["status"], "job_id": handle_ref}
 
     def cancel(self, handle_ref: str) -> dict[str, Any]:
         rec = self._handles.get(handle_ref)
         if rec is not None:
             rec["status"] = "cancelled"
         try:
-            self.http_json(
-                "POST",
-                f"{self._base_url()}/api/jobs/{handle_ref}/cancel",
-                {},
-                15.0,
-            )
+            self._call("POST", f"/api/jobs/{urllib.parse.quote(handle_ref, safe='')}/cancel", {}, 20.0)
         except NativeValidationError:
             pass
         return {"state": "cancelled", "job_id": handle_ref}
 
-    def collect(
-        self,
-        run_id: str,
-        handle_ref: str,
-        mapped_request: Mapping[str, Any],
-    ) -> dict[str, Any]:
+    def collect(self, run_id: str, handle_ref: str, mapped_request: Mapping[str, Any]) -> dict[str, Any]:
         rec = self._handles.get(handle_ref)
-        if rec is None:
+        if rec is None or rec.get("status") != "complete":
             raise NativeValidationError("MAC-AMP job state unavailable or lost after restart.")
+        quoted = urllib.parse.quote(handle_ref, safe="")
+        result = self._call("GET", f"/api/jobs/{quoted}/results", None, 60.0)
+        task = dict(mapped_request.get("task") or {})
 
-        result_obj = rec.get("persisted_result")
-        if result_obj is None:
-            resp = self.http_json(
-                "GET",
-                f"{self._base_url()}/api/jobs/{handle_ref}/result",
-                None,
-                30.0,
-            )
-            if resp.get("preview") is True:
-                raise NativeValidationError("Refusing preview/synthetic MAC-AMP result.")
-            result_obj = resp.get("result") if isinstance(resp.get("result"), Mapping) else resp
-            rec["persisted_result"] = result_obj
-
-        if not isinstance(result_obj, Mapping) or result_obj.get("preview") is True:
-            raise NativeValidationError("MAC-AMP result is missing or marked preview=true.")
-
-        expected_prompt = str(mapped_request.get("canonical_prompt") or "")
-        returned_prompt = str(result_obj.get("prompt") or expected_prompt)
-        if expected_prompt and returned_prompt != expected_prompt:
-            raise NativeValidationError(
-                f"MAC-AMP canonical prompt mismatch: expected '{expected_prompt}', got '{returned_prompt}'."
-            )
-
-        rows = list(result_obj.get("rows") or result_obj.get("sequences") or [])
-        expected_count = int((mapped_request.get("task") or {}).get("count", 0))
-        if len(rows) != expected_count:
-            raise NativeValidationError(
-                f"MAC-AMP result count {len(rows)} does not match requested count {expected_count}."
-            )
-
-        # Persist artifact snapshot on disk under runs_dir/mac_amp
         artifact_dir = self.settings.runs_dir / "mac_amp" / run_id[:8]
         artifact_dir.mkdir(parents=True, exist_ok=True)
         artifact_path = artifact_dir / "result.json"
-        artifact_path.write_text(json.dumps(dict(result_obj), indent=2), encoding="utf-8")
+        artifact_path.write_text(json.dumps(result, indent=2), encoding="utf-8")  # raw copy kept even if checks fail
 
+        if result.get("preview"):
+            raise NativeValidationError("Refusing a MAC-AMP result marked preview.")
+        raw_rows = result.get("rows")
+        if not isinstance(raw_rows, list):
+            raise NativeValidationError("MAC-AMP result has no sequence rows.")
+        if len(raw_rows) != task.get("count"):
+            raise NativeValidationError(
+                f"MAC-AMP returned {len(raw_rows)} sequences but {task.get('count')} were requested. Raw output kept at {artifact_path}.")
+        rows = []
+        for i, row in enumerate(raw_rows):
+            seq = row.get("sequence") if isinstance(row, Mapping) else None
+            scores = row.get("scores") if isinstance(row, Mapping) else None
+            if (not isinstance(seq, str) or not _AMINO_ACIDS.fullmatch(seq) or len(seq) > int(task.get("max_length") or 0)
+                    or not isinstance(scores, Mapping) or not all(_finite_number(scores.get(n)) for n in _SCORE_NAMES)):
+                raise NativeValidationError(f"MAC-AMP row {i} is malformed or exceeds the requested maximum length.")
+            entry = {"index": i, "sequence": seq, "length": len(seq), "scores": {n: float(scores[n]) for n in _SCORE_NAMES}}
+            if _finite_number(row.get("mic_um")):
+                entry["mic_um"] = float(row["mic_um"])
+            rows.append(entry)
+
+        provenance: dict[str, Any] = {"elapsed_seconds": rec.get("elapsed"), "job_id": handle_ref, "mac_amp_prompt": rec["prompt"]}
+        try:
+            usage = self._call("GET", f"/api/jobs/{quoted}/usage", None, 30.0)
+            provenance["api_usage"] = {k: usage.get(k) for k in ("input_tokens", "output_tokens", "cached_input_tokens") if _finite_number(usage.get(k))}
+        except NativeValidationError:
+            pass
         return {
             "presentable_result": {
-                "algorithm_id": "mac_amp",
-                "run_id": run_id,
-                "result_basis": "in_silico_prediction",
-                "target": (mapped_request.get("task") or {}).get("target"),
-                "artifact_path": str(artifact_path),
-                "rows": rows,
+                "algorithm_id": "mac_amp", "run_id": run_id, "result_basis": "in_silico_prediction",
+                "target": task.get("target"), "requested_count": task.get("count"), "max_length": task.get("max_length"),
+                "artifact_path": str(artifact_path), "job_id": handle_ref, "rows": rows,
             },
             "historical_reference": None,
+            "provenance_patch": provenance,
         }
 
 
@@ -855,6 +887,7 @@ class NativeExecutionBridge:
         confirmed_plan_digest: str,
         conversation_id: str | None = None,
         turn_id: str | None = None,
+        run_id: str | None = None,
     ) -> dict[str, Any]:
         mapping = self.map_request(algorithm_id, request_payload)
         if not mapping.runnable or mapping.native_request is None:
@@ -872,7 +905,7 @@ class NativeExecutionBridge:
                 preflight_info.get("reason") or f"Preflight failed for '{algorithm_id}'."
             )
 
-        run_id = str(uuid.uuid4())
+        run_id = run_id or str(uuid.uuid4())
         self.store.create_run(
             run_id=run_id,
             algorithm_id=algorithm_id,
@@ -885,13 +918,23 @@ class NativeExecutionBridge:
             turn_id=turn_id,
         )
 
-        with cross_algorithm_gpu_lock(self.settings.lock_path):
-            handle_ref = adapter.submit(run_id, mapping.native_request)
-            return self.store.update_run(
+        try:
+            with cross_algorithm_gpu_lock(self.settings.lock_path):
+                handle_ref = adapter.submit(run_id, mapping.native_request)
+                return self.store.update_run(
+                    run_id,
+                    state="RUNNING",
+                    external_ref=handle_ref,
+                )
+        except Exception as exc:
+            # Never leave a created run stranded in READY_CHECKED (timeout, lock failure, crash).
+            self.store.update_run(
                 run_id,
-                state="RUNNING",
-                external_ref=handle_ref,
+                state="FAILED",
+                error_code="NATIVE_SUBMIT_FAILED",
+                error_message=f"{type(exc).__name__}: {exc}"[:500],
             )
+            raise
 
     def poll_run(self, run_id: str) -> dict[str, Any]:
         record = self.store.get_run(run_id)

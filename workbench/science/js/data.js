@@ -1,0 +1,3 @@
+import {researchModels} from './modelCatalog.js';
+export const compounds=[{id:'CMP-0042',score:-10.2,sol:12.4,confidence:.92,status:'Selected',scaffold:'Quinoline'},{id:'CMP-0108',score:-9.8,sol:8.1,confidence:.86,status:'Selected',scaffold:'Quinoline'},{id:'CMP-0186',score:-9.6,sol:25.7,confidence:.84,status:'Review',scaffold:'Pyridine'},{id:'CMP-0221',score:-9.4,sol:6.3,confidence:.78,status:'Review',scaffold:'Pyridine'},{id:'CMP-0317',score:-9.1,sol:18.9,confidence:.76,status:'New',scaffold:'Benzamide'},{id:'CMP-0375',score:-8.9,sol:42.1,confidence:.72,status:'New',scaffold:'Benzamide'}];
+export const modelRows=researchModels.filter(m=>!m.local).map(m=>[m.name,m.author,m.publication,m.task,m.weights==='released'?'Ready':'Setup needed']);

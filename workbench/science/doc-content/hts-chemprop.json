@@ -1,0 +1,403 @@
+{
+  "id": "hts-chemprop",
+  "tagline": {
+    "en": "A Chemprop D-MPNN trained on a 29,537-compound whole-cell screen against Burkholderia cenocepacia, used to rank virtual libraries before any plate is touched.",
+    "zh": "基于 29,537 个化合物的 B. cenocepacia 整细胞筛选数据训练的 Chemprop D-MPNN，用于在实验上板之前对虚拟化合物库排序。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES CSV with activity label",
+      "zh": "SMILES CSV（含标签）"
+    },
+    "outputs": {
+      "en": "Growth-inhibition probability 0-1",
+      "zh": "抑菌概率 0–1"
+    }
+  },
+  "paper": {
+    "title": "A machine learning model trained on a high-throughput antibacterial screen increases the hit rate of drug discovery",
+    "authors": "A. S. M. Zisanur Rahman, Chengyou Liu, Hunter Sturm, Andrew M. Hogan, Rebecca Davis, Pingzhao Hu, et al.",
+    "venue": "PLoS Computational Biology 18(10): e1010613, 2022",
+    "url": "https://doi.org/10.1371/journal.pcbi.1010613",
+    "bibtex": "@article{rahman2022hts,\n  title   = {A machine learning model trained on a high-throughput antibacterial screen increases the hit rate of drug discovery},\n  author  = {Rahman, A. S. M. Zisanur and Liu, Chengyou and Sturm, Hunter and Hogan, Andrew M. and Davis, Rebecca and Hu, Pingzhao and Cardona, Silvia T.},\n  journal = {PLoS Computational Biology},\n  volume  = {18},\n  number  = {10},\n  pages   = {e1010613},\n  year    = {2022},\n  doi     = {10.1371/journal.pcbi.1010613}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Multidrug-resistant bacterial infections are a standing public-health problem: the paper cites a 2019 CDC report of roughly 3 million MDR infections and about 35,000 deaths per year in the USA. One response is to accelerate early antibiotic discovery, and many programmes do that by screening small-molecule libraries. Target-based high-throughput screens often fail for Gram-negative bacteria because most of the compounds they find do not cross the Gram-negative cell envelope. Whole-cell screens, which simply look for inhibition of bacterial growth, avoid that problem, but the paper notes their high cost and a success rate of only 1-2%, which has discouraged such campaigns.",
+          "zh": "多重耐药（MDR）菌感染是长期存在的公共卫生问题：论文引用 2019 年 CDC 的报告，美国每年约有 300 万例 MDR 感染、约 35,000 例死亡。应对思路之一是加快早期抗生素发现，而多数项目的做法是对小分子库做高通量筛选（HTS）。基于靶点的 HTS 在革兰阴性菌上常常失效，因为筛出的化合物大多无法穿过革兰阴性菌的细胞包膜。整细胞筛选只看细菌生长是否被抑制，可以绕开这一问题，但论文指出其成本高、成功率仅 1–2%，因而让许多研究者望而却步。"
+        },
+        {
+          "en": "The authors' answer is not a new assay but reuse of an assay already paid for. They repurpose a previously published whole-cell HTS of the Canadian Compound Collection against Burkholderia cenocepacia K56-2, a naturally antibiotic-resistant member of the Burkholderia cepacia complex that infects immunocompromised individuals. The screen's own hit rate was 0.87%. Rather than screen more plates, they binarize these 29,537 measurements and train a directed message-passing neural network (D-MPNN) on them, then use the trained model to rank virtual libraries so that only the top-ranked compounds are ever ordered and tested. The paper positions this as an extension of the earlier D-MPNN antibiotic-discovery work of the Collins group, which trained on about 2,300 molecules screened against Escherichia coli; the authors reasoned that training on roughly 30,000 compounds should generalize better, and they also wanted to know whether activity learned on one antibiotic-resistant organism transfers to other pathogens.",
+          "zh": "作者的答案不是新建一套实验，而是重新利用已经付过钱的实验数据。他们复用了此前发表的一次整细胞 HTS：用 Canadian Compound Collection 筛选 Burkholderia cenocepacia K56-2——它属于 Burkholderia cepacia complex，天然耐药，可感染免疫受损人群。该次筛选自身的命中率为 0.87%。作者没有继续上板，而是把这 29,537 条测量结果二值化，用它训练一个有向消息传递神经网络（D-MPNN），再用训练好的模型给虚拟化合物库排序，只订购并测试排名最前的化合物。论文把这项工作定位为 Collins 组早期 D-MPNN 抗生素发现工作的延伸——后者用约 2,300 个针对 Escherichia coli 筛选的分子训练；作者推断用约 30,000 个化合物训练应当有更好的泛化能力，同时也想知道在一种耐药菌上学到的活性能否迁移到其他病原菌。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The model is not a new architecture. It is Chemprop's D-MPNN (Yang et al., JCIM 2019), trained on this particular dataset and supplemented with global molecular features. The figure above (Fig 1 of the paper) shows the three pieces: the binarized screening data on the left, the D-MPNN plus global descriptors in the middle, and the ROC curve of the selected model on the right.",
+          "zh": "这个模型不是新架构，而是 Chemprop 里的 D-MPNN（Yang et al., JCIM 2019），在这份特定数据上训练，并补充了分子级全局特征。上方方法图（论文 Fig 1）展示了三个部分：左侧是二值化后的筛选数据，中间是 D-MPNN 加全局描述符，右侧是最终所选模型的 ROC 曲线。"
+        },
+        {
+          "en": "In the message-passing phase, D-MPNN propagates information along directed bonds rather than atoms. Because messages are tied to directed bonds, the network avoids loops and tottering, which the paper describes as making training more efficient and the featurization less noisy. In the readout phase the hidden states of all atoms are summed into one molecule-level vector, which is fed to a feed-forward network (FFN) for the task-specific prediction. The supplementary molecular features are injected in the first layer of that FFN, because message passing alone extracts molecule-level information poorly, especially for large molecules.",
+          "zh": "在消息传递阶段，D-MPNN 沿有向键而不是原子传递信息。由于消息绑定在有向键上，网络可以避免环路和来回震荡（totter），论文认为这让训练更高效、特征化噪声更低。在读出阶段，所有原子的隐状态被加总为一个分子级向量，送入前馈网络（FFN）做具体任务的预测。补充的分子级特征是在该 FFN 的第一层注入的——因为单靠消息传递提取分子级信息的能力有限，尤其是对大分子。"
+        },
+        {
+          "en": "Training objective and label definition are the substance of this paper. The B-score from the original screen measures relative potency with plate row/column artifacts corrected, and is inversely proportional to potency, so negative values mean stronger inhibition. Using the previously established threshold of average B-score < -17.5, 256 of the 29,537 compounds are labelled 1 (growth inhibitory) and the rest 0. The authors deliberately did not enforce class balance, in order to use all the inactive compounds. Alongside this binary classification, they also trained multi-task regression models on the two continuous potency measures, average B-score and residual growth (RG), together.",
+          "zh": "标签定义与训练目标才是本文的实质内容。原始筛选的 B-score 衡量相对效力，并校正了孔位（行/列）带来的实验假象；它与效力成反比，负值越大表示抑制越强。按此前确立的阈值 average B-score < -17.5，29,537 个化合物中有 256 个被标为 1（抑菌），其余标为 0。作者有意不做类别平衡，以便用上全部非活性化合物。在这一二分类之外，他们还用两个连续效力指标——average B-score 与 residual growth（RG）——一起训练了多任务回归模型。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Global feature options (Table 1 of the paper): no molecule-level features; 200 RDKit descriptors; RDKit descriptors plus count-based Morgan fingerprints; RDKit descriptors plus binary Morgan fingerprints.",
+          "zh": "全局特征的四种组合（论文 Table 1）：不加分子级特征；200 个 RDKit 描述符；RDKit 描述符 + count-based Morgan 指纹；RDKit 描述符 + binary Morgan 指纹。"
+        },
+        {
+          "en": "Feature normalization: min-max scaling for count-based Morgan fingerprints; the 200 RDKit descriptors are normalized by fitting to cumulative density functions.",
+          "zh": "特征归一化：count-based Morgan 指纹用 min-max 缩放；200 个 RDKit 描述符按累积分布函数（CDF）拟合归一化。"
+        },
+        {
+          "en": "Bayesian hyperparameter optimization with Hyperopt, 20 iterations, over four hyperparameters: number of message-passing steps, hidden size, number of FFN layers, dropout probability.",
+          "zh": "用 Hyperopt 做贝叶斯超参优化，迭代 20 次，优化四个超参：消息传递步数、隐藏层维度、FFN 层数、dropout 概率。"
+        },
+        {
+          "en": "Ensembling with ensemble size 5 per model: identically structured models trained independently from different initial weights, predictions averaged with equal weights.",
+          "zh": "每个模型做 size = 5 的集成：结构相同、初始权重不同的模型分别独立训练，预测结果等权平均。"
+        },
+        {
+          "en": "Classification cut-off is not 0.5: for each model it is set by Youden's J statistic (J = sensitivity + specificity - 1) on the validation-set ROC curve.",
+          "zh": "分类阈值不是 0.5：每个模型都用验证集 ROC 曲线上的 Youden's J 统计量（J = sensitivity + specificity − 1）确定最优切点。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The model consumes the Chemprop CSV format: a header row, a SMILES column, and one column per task. For the classification task of this paper the target column is the binary label derived from average B-score < -17.5; for the regression task the targets are the two continuous columns, average B-score and RG. SMILES strings are converted to atom and bond features by Chemprop's own featurizer, so no 3D structure or conformer generation is required. The repository README does not print an example input file, so the example below is a minimal file in the documented format rather than a verbatim copy.",
+          "zh": "模型吃的是 Chemprop 的 CSV 格式：一行表头、一个 SMILES 列，其余每列一个任务。对本文的分类任务，目标列是由 average B-score < -17.5 导出的二值标签；对回归任务，目标是 average B-score 与 RG 两个连续列。SMILES 由 Chemprop 自带的特征化模块转为原子与键特征，因此不需要 3D 结构或构象生成。仓库 README 没有给出示例输入文件，所以下面的示例是按上述已记录格式写的最小文件，而非原文照抄。"
+        },
+        {
+          "en": "If you use global features, they are computed as a separate step: the 200 RDKit descriptors (CDF-normalized) or Morgan fingerprints are generated for the same molecules and passed alongside the CSV. Which combination you supply must match the combination the checkpoint was trained with, otherwise the first FFN layer will not accept the feature vector (inferred).",
+          "zh": "若要使用全局特征，需单独一步计算：对同一批分子生成 200 个 RDKit 描述符（CDF 归一化）或 Morgan 指纹，与 CSV 一同传入。所提供的组合必须与该权重训练时使用的组合一致，否则 FFN 第一层无法接受该特征向量（推断）。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles,active\nCC(=O)Oc1ccccc1C(=O)O,0\nCN1C=NC2=C1C(=O)N(C)C(=O)N2C,0\nCc1ccc2c(c1)nc(N)n2CCO,1"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The classification model returns a single value between 0 and 1 for each molecule: the probability that the compound is growth inhibitory against B. cenocepacia K56-2, with 1 the highest probability. The number is a ranking score, not a potency: the paper's own workflow sorts the library by this score, filters the top compounds by hand (removing duplicates, and in the natural-product run also compounds with previously reported antimicrobial activity or toxicity), and only then orders what is commercially available.",
+          "zh": "分类模型为每个分子输出一个 0 到 1 之间的值：该化合物对 B. cenocepacia K56-2 具有抑菌活性的概率，1 表示概率最高。这个数字是排序分数，不是效力值：论文自己的流程是按该分数排序、人工筛选靠前的化合物（去重；在天然产物那一轮还剔除已有抗菌活性或毒性报道的化合物），之后才去订购其中市售可得的部分。"
+        },
+        {
+          "en": "Two calibration facts from the paper are worth keeping in mind when reading a score. First, probabilities need not be large to be useful: PHAR261659 and its stereoisomer STL529920 scored only 0.49 and 0.48 and both turned out to be active, while the most potent hit STL558147 scored 0.833. Second, rank correlates with measured bioactivity but loosely - Pearson R = 0.54 between prediction score and growth inhibition across the tested FDA compounds (Fig 2D). The regression models instead output the two continuous potency measures, average B-score and RG, which were evaluated separately by RMSE and MAE.",
+          "zh": "读分数时有两个来自论文的校准事实值得记住。其一，概率不必很高才有用：PHAR261659 及其立体异构体 STL529920 的分数分别只有 0.49 与 0.48，两者都被证实有活性；而最强的命中 STL558147 分数为 0.833。其二，排名与实测活性相关但并不紧密——在所测 FDA 化合物上，预测分数与生长抑制的 Pearson R = 0.54（Fig 2D）。回归模型则输出两个连续效力指标 average B-score 与 RG，二者分别用 RMSE 和 MAE 评估。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "One training set and two prediction libraries. The split is 80:10:10 train/validation/test, and the paper reports results for both a scaffold split (Murcko scaffolds, so validation and test sets are more diverse and less similar to training) and, for comparison, a random split. Before predicting on the FDA-approved library, compounds with SMILES identical to training-set compounds were filtered out; residual similarity was then measured with OpenEye ROCS Tanimoto Combo (TC) scores, which run from 0 to 2. Two compounds (clioquinol and cetylpyridinium) still had identical duplicates, neither of which was predicted active; the next most similar pairs had TC between 1.95 and 1.63.",
+          "zh": "一个训练集，两个预测库。划分比例为 train/validation/test = 80:10:10；论文同时报告 scaffold split（按 Murcko 骨架划分，使验证集与测试集更多样、与训练集相似度更低）和作为对照的 random split 的结果。在对 FDA 批准药物库做预测前，先剔除了 SMILES 与训练集完全相同的化合物；残余相似度再用 OpenEye ROCS 的 Tanimoto Combo（TC，取值 0–2）衡量。仍有两个化合物（clioquinol 与 cetylpyridinium）存在完全相同的重复项，但两者都未被预测为活性；其次最相似的化合物对 TC 在 1.95 到 1.63 之间。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Size",
+            "zh": "规模"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          }
+        ],
+        "rows": [
+          [
+            "B. cenocepacia K56-2 HTS (Canadian Compound Collection)",
+            "29,537 compounds; 256 active at average B-score < -17.5; screen hit rate 0.87%",
+            {
+              "en": "Training, validation and test (80:10:10, scaffold and random splits)",
+              "zh": "训练/验证/测试（80:10:10，scaffold 与 random 两种划分）"
+            }
+          ],
+          [
+            "FDA-approved compound library",
+            "1,614 compounds not present in the training set",
+            {
+              "en": "External prediction; top 100 ranked, 81 commercially available compounds tested",
+              "zh": "外部预测；取排名前 100，实测其中 81 个市售化合物"
+            }
+          ],
+          [
+            "Natural product virtual library",
+            "224,205 compounds",
+            {
+              "en": "External prediction; top 100 unique compounds ranked, 43 tested against B. cenocepacia and five ESKAPE pathogens",
+              "zh": "外部预测；取排名前 100 的去重化合物，实测 43 个，针对 B. cenocepacia 与五种 ESKAPE 病原菌"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Eight combinations (four feature sets x two splits) were trained for classification. Model 6 - binary classification, scaffold split, RDKit descriptors - was selected as the primary model because it had the highest PRC-AUC, F1 and MCC on the test set, even though Model 5 (scaffold split, no molecule-level features) had a higher ROC-AUC. The paper reports Model 6's test metrics in the Results text and the full eight-way comparison in the repository README.",
+          "zh": "分类任务共训练了八种组合（四种特征集 × 两种划分）。最终选定 Model 6（二分类、scaffold split、RDKit 描述符）为主模型，因为它在测试集上的 PRC-AUC、F1 与 MCC 最高——尽管 Model 5（scaffold split、不加分子级特征）的 ROC-AUC 更高。论文正文给出 Model 6 的测试指标，完整的八组对比见仓库 README。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "Value",
+            "zh": "数值"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          }
+        ],
+        "rows": [
+          [
+            "ROC-AUC (Model 6, scaffold split, RDKit descriptors)",
+            "0.823",
+            {
+              "en": "Paper Results and Fig 1C; README classification/scaffold table",
+              "zh": "论文 Results 与 Fig 1C；README classification/scaffold 表"
+            }
+          ],
+          [
+            "PRC-AUC (Model 6)",
+            "0.241 - highest among the eight classification models",
+            {
+              "en": "Paper Results; README",
+              "zh": "论文 Results；README"
+            }
+          ],
+          [
+            "F1 (Model 6)",
+            "0.104",
+            {
+              "en": "Paper Results",
+              "zh": "论文 Results"
+            }
+          ],
+          [
+            "MCC (Model 6)",
+            "0.167",
+            {
+              "en": "Paper Results",
+              "zh": "论文 Results"
+            }
+          ],
+          [
+            "ROC-AUC (Model 5, scaffold split, no molecule-level features)",
+            "0.845 (PRC-AUC 0.170)",
+            {
+              "en": "README classification/scaffold table",
+              "zh": "README classification/scaffold 表"
+            }
+          ],
+          [
+            "Best regression RMSE (scaffold split)",
+            "2.508, RDKit descriptors + count-based Morgan fingerprints (Model 15)",
+            {
+              "en": "README regression/scaffold table",
+              "zh": "README regression/scaffold 表"
+            }
+          ],
+          [
+            "PPV on FDA-approved library",
+            "26% - 21 of 81 tested compounds growth inhibitory (RG threshold 0.8)",
+            {
+              "en": "Paper Results and Fig 2B",
+              "zh": "论文 Results 与 Fig 2B"
+            }
+          ],
+          [
+            "PPV on natural product library",
+            "12% - 5 of 43 tested compounds (at least 14-fold over the 0.87% screen hit rate)",
+            {
+              "en": "Paper Results and Fig 3A",
+              "zh": "论文 Results 与 Fig 3A"
+            }
+          ],
+          [
+            "PPV against ESKAPE pathogens",
+            "51.16% - 22 of 43 compounds active against at least one of five species",
+            {
+              "en": "Paper Results and Fig 3B",
+              "zh": "论文 Results 与 Fig 3B"
+            }
+          ],
+          [
+            "Score vs. measured bioactivity",
+            "Pearson R = 0.54",
+            {
+              "en": "Paper Fig 2D",
+              "zh": "论文 Fig 2D"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform. Open the model page and use the Demo tab to see the request format for this model, then use \"Export request JSON\" to copy that request. The platform cannot run this model. Every model page, this one included, shows an interface preview whose outputs are illustrative placeholders, not predictions - do not read a number from the preview as a probability for your molecule.",
+          "zh": "在本平台上。打开模型页面，在 Demo 标签页查看该模型的请求格式，再用「Export request JSON」把请求导出。本平台无法实际运行该模型。所有模型页面（包括本页）展示的都是界面预览，其输出是示意性的占位数据而非预测结果——请不要把预览里的数字当成你分子的概率。"
+        },
+        {
+          "en": "Locally. The repository at https://github.com/LCY02/HTS-B-cenocepacia-Chemprop publishes the trained weights and the result tables, organized as four top-level directories - classification-random, classification-scaffold, regression-random, regression-scaffold - plus README.md. Its README gives no installation steps, no dependency list and no run commands: it introduces the model, points to Chemprop (https://github.com/chemprop/chemprop) as the implementation, and then lists the result tables. So there is nothing to quote verbatim here. To run the published weights you install Chemprop following its own documentation and call its prediction entry point against the checkpoint directory for the task and split you want; the command shape below follows Chemprop's documented interface and is therefore inferred, not taken from this repository's README.",
+          "zh": "在本地运行。仓库 https://github.com/LCY02/HTS-B-cenocepacia-Chemprop 公开了训练好的权重与结果表，顶层由四个目录组成——classification-random、classification-scaffold、regression-random、regression-scaffold——加一个 README.md。其 README 没有安装步骤、没有依赖清单、也没有运行命令：它只介绍模型、指向 Chemprop（https://github.com/chemprop/chemprop）作为实现，然后列出结果表。因此这里没有可逐字照抄的命令。要跑这些已发布的权重，需按 Chemprop 自己的文档安装 Chemprop，再对所需任务与划分对应的 checkpoint 目录调用其预测入口；下面的命令形态遵循 Chemprop 已记录的接口，属于推断，而非摘自本仓库 README。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "The HTS training dataset, the trained weights, logs, library similarity comparisons and the results of both classification and regression models are listed in the paper's Data Availability statement, which names a different repository: https://github.com/cardonalab/Prediction-of-ATB-Activity. Check both if a file you need is missing from one.",
+          "zh": "论文的 Data Availability 声明列出了 HTS 训练数据、训练权重、日志、库间相似度比较，以及分类与回归模型的结果，但它指向的是另一个仓库：https://github.com/cardonalab/Prediction-of-ATB-Activity。如果在一个仓库里找不到所需文件，请同时查另一个。"
+        },
+        {
+          "en": "No license file is shown on the repository page, so reuse terms are unstated.",
+          "zh": "仓库页面未显示 license 文件，因此复用条款未作说明。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# Inferred from Chemprop's documented interface, NOT from this repository's README.\n# 1) install Chemprop per https://github.com/chemprop/chemprop\n# 2) predict with the published checkpoint directory, e.g. classification-scaffold\nchemprop_predict \\\n  --test_path your_molecules.csv \\\n  --checkpoint_dir classification-scaffold \\\n  --features_generator rdkit_2d_normalized --no_features_scaling \\\n  --preds_path preds.csv"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "The paper's own main caveat: its hit rates were lower than those reported by the Collins group, because the screening library was not curated for machine learning. A training set with random chemical diversity and a severe active/inactive imbalance (256 of 29,537) is said to have contributed to the lower hit rate and to have reduced the model's ability to generalize to new scaffolds.",
+          "zh": "论文自己提出的首要保留意见：其命中率低于 Collins 组报告的结果，原因是所用筛选库并非为机器学习而精选。论文认为，化学多样性随机、活性/非活性严重失衡（29,537 中仅 256 个活性）的训练集，既拉低了命中率，也削弱了模型对新骨架的泛化能力。"
+        },
+        {
+          "en": "Absolute test-set metrics are modest in the ways that matter for prioritization: PRC-AUC 0.241, F1 0.104, MCC 0.167. Treat the output as a ranking for triage, not as a calibrated probability.",
+          "zh": "在与优先级排序直接相关的指标上，测试集的绝对水平并不高：PRC-AUC 0.241、F1 0.104、MCC 0.167。请把输出当作用于初筛的排序，而不是校准过的概率。"
+        },
+        {
+          "en": "The experimental thresholds are permissive by design: activity in the FDA validation means at least 20% growth inhibition, i.e. a residual-growth threshold of 0.8, looser than the RG 0.7 used by the original screen. A \"hit\" at this threshold is a starting point for optimization, not a potent compound.",
+          "zh": "实验阈值是有意放宽的：FDA 验证中「有活性」指至少 20% 的生长抑制，即 residual growth 阈值 0.8，比原始筛选使用的 RG 0.7 更宽松。按此阈值得到的「命中」是优化的起点，而不是高效力化合物。"
+        },
+        {
+          "en": "Scope: the labels come from one organism and one strain (B. cenocepacia K56-2). Broad-spectrum transfer was demonstrated but is partial - 22 of 43 natural-product compounds hit at least one ESKAPE species, and the paper describes the extrapolation as partial.",
+          "zh": "适用范围：标签来自单一菌种、单一菌株（B. cenocepacia K56-2）。广谱迁移得到了验证但只是部分成立——43 个天然产物化合物中有 22 个至少对一种 ESKAPE 菌有效，论文本身也将这种外推描述为「部分」。"
+        },
+        {
+          "en": "The paper notes that the experimental system and the chosen hit-defining threshold affect HTS hit rates and therefore the binarization of the training set; whether any robust HTS dataset can be used this way is stated as a hypothesis their group was still testing.",
+          "zh": "论文指出，实验体系与所选的命中判定阈值会影响 HTS 命中率，从而影响训练集的二值化方式；至于是否任何稳健的 HTS 数据集都能这样使用，论文说这还只是他们正在验证的假设。"
+        },
+        {
+          "en": "Practical: the top-ranked list in the paper was hand-curated before testing (duplicates removed; for the natural-product library also compounds with known antimicrobial activity or toxicity), and the compound finally tested depended on commercial availability - 81 of the top 100 FDA compounds, 43 of the top 100 natural products. Expect the same manual step.",
+          "zh": "实际操作层面：论文在实验前对排名靠前的名单做了人工整理（去重；对天然产物库还剔除了已知抗菌活性或毒性的化合物），最终实测的化合物还受市售可得性限制——FDA 前 100 中可测 81 个，天然产物前 100 中可测 43 个。使用时请预留同样的人工环节。"
+        },
+        {
+          "en": "Practical: the repository README documents no environment or commands, so running the published weights means setting up Chemprop yourself and matching the feature combination (RDKit descriptors, with or without Morgan fingerprints) to the checkpoint you load. Global features must be precomputed for your molecules.",
+          "zh": "实际操作层面：仓库 README 没有任何环境或命令说明，因此跑已发布的权重需要自行搭建 Chemprop，并让特征组合（RDKit 描述符，是否加 Morgan 指纹）与所加载的 checkpoint 一致。全局特征需要预先为你的分子计算好。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "B. cenocepacia K56-2 whole-cell HTS (Canadian Compound Collection)",
+      "description": {
+        "en": "A previously performed whole-cell high-throughput screen for growth inhibitors of B. cenocepacia K56-2, reported as residual growth (RG) values and average B-scores. Binarized at average B-score < -17.5 for classification; the two continuous measures are the regression targets.",
+        "zh": "此前完成的一次整细胞高通量筛选，寻找 B. cenocepacia K56-2 的生长抑制剂，结果以 residual growth（RG）与 average B-score 记录。分类任务按 average B-score < -17.5 二值化；回归任务以这两个连续指标为目标。"
+      },
+      "size": "29,537 compounds; 256 classified as growth inhibitory; screen hit rate 0.87% (as stated in paper)",
+      "url": "https://github.com/cardonalab/Prediction-of-ATB-Activity",
+      "role": {
+        "en": "Training, validation and test (80:10:10)",
+        "zh": "训练/验证/测试（80:10:10）"
+      }
+    },
+    {
+      "name": "FDA-approved compound library",
+      "description": {
+        "en": "A virtual library of FDA-approved compounds, filtered so that no compound with a SMILES identical to a training-set compound remains. Used to check whether the model ranks usefully outside its training data; the top 100 contained a large fraction of antibiotics (49%), antimicrobials and antineoplastic agents.",
+        "zh": "FDA 批准药物的虚拟库，已剔除 SMILES 与训练集完全相同的化合物。用于检验模型在训练数据之外的排序是否有效；排名前 100 中抗生素占很大比例（49%），另有抗菌药与抗肿瘤药。"
+      },
+      "size": "1,614 compounds not present in the training set (as stated in paper)",
+      "role": {
+        "en": "External prediction and experimental validation",
+        "zh": "外部预测与实验验证"
+      }
+    },
+    {
+      "name": "Natural product virtual library",
+      "description": {
+        "en": "A large, diverse virtual library of natural products, ranked by predicted score and then filtered to remove compounds with previously reported antimicrobial activity or toxicity before testing.",
+        "zh": "一个规模大、多样性高的天然产物虚拟库；按预测分数排序后，再剔除已有抗菌活性或毒性报道的化合物，然后进入实验测试。"
+      },
+      "size": "224,205 compounds (as stated in paper)",
+      "role": {
+        "en": "External prediction, including a broad-spectrum test against five ESKAPE pathogens",
+        "zh": "外部预测，并包括针对五种 ESKAPE 病原菌的广谱测试"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, all 22 pages (text extracted with pdftotext -layout): abstract, author summary, introduction, Results, Discussion, Conclusions, Methods (deep learning model details, supplementary molecular features, Bayesian optimization, ensembling, training and prediction, data splits, evaluation methods, compound comparison between libraries), figure captions Fig 1-6 and Table 1, supporting-information list",
+    "README at https://github.com/LCY02/HTS-B-cenocepacia-Chemprop (raw README.md on the master branch; full result tables for all 16 classification and regression models)",
+    "Repository top-level file listing at https://github.com/LCY02/HTS-B-cenocepacia-Chemprop (four checkpoint directories plus README.md; no license shown)",
+    "Not read: the paper's supplementary tables S1-S11 and figures S1-S7 (not included in the PDF supplied); the GitHub API (blocked for this session) and the per-directory file listings inside the repository (blocked by robots)"
+  ]
+}

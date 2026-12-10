@@ -1,0 +1,260 @@
+{
+ "id": "validation",
+ "tagline": {
+  "en": "Check whether RDKit can parse and sanitize a small molecule, and flag unspecified stereocenters and multi-fragment records before you use the structure downstream.",
+  "zh": "检查 RDKit 能否解析并通过化学合理性检查（sanitization），同时标出未指定的手性中心和多片段记录，适合在建模或入库前快速把关结构。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "One SMILES or MOL/SDF record",
+   "zh": "单个 SMILES 或结构文件"
+  },
+  "outputs": {
+   "en": "Pass/warning/fail checklist with reasons",
+   "zh": "通过/警告/失败检查清单"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "RDKit validation runs four checks on one small molecule: SMILES / structure parsing, Valence and aromaticity, Atomic stereocenters and Connected components. The result opens in a Structure validation dialog with an overall status of Basic checks passed, Review warnings before use, or Validation failed.",
+     "zh": "「RDKit 校验」对单个小分子做四项检查：SMILES / 结构解析、价态与芳香性、原子立体中心、连通片段。结果在「结构校验」弹窗中显示，总体状态为「基础检查通过」「使用前请检查警告」或「校验未通过」之一。"
+    },
+    {
+     "en": "When parsing fails, the report separates the two causes: the text itself cannot be read (syntax), or it can be read but RDKit sanitization rejects it (valence or aromaticity). The original input is never modified.",
+     "zh": "解析失败时，报告会区分两种原因：文本本身读不进来（语法问题），或能读入但被 RDKit sanitization 拒绝（价态或芳香性问题）。原始输入不会被修改。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → RDKit validation. Aspirin is preloaded and parsed.",
+     "zh": "1. 进入「应用」→「RDKit 校验」。页面已预载并解析阿司匹林。"
+    },
+    {
+     "en": "2. Paste a SMILES under Input method → SMILES, or switch to Upload file and choose a structure file; for multi-record files pick one in Record to inspect. You can also pick a molecule from Built-in structure library.",
+     "zh": "2. 在「输入方式」→ SMILES 中粘贴字符串，或切换到「上传文件」选择结构文件；多记录文件请在「当前查看记录」中选择一条。也可以从「内置结构库」中选取分子。"
+    },
+    {
+     "en": "3. Click Validate (the highlighted button above the preview). The Structure validation dialog opens with one row per check.",
+     "zh": "3. 点击预览区上方高亮的「校验」按钮，弹出「结构校验」窗口，每项检查占一行。"
+    },
+    {
+     "en": "4. Read the overall status and each row; a number after a row (for example \"· 2\") is the count behind a warning.",
+     "zh": "4. 查看总体状态和每一行结果；行末的数字（例如「· 2」）是该警告对应的数量。"
+    },
+    {
+     "en": "5. Click Done to close. Fix the input and validate again, or Save to compound library if the structure is acceptable.",
+     "zh": "5. 点击「完成」关闭弹窗。修改输入后可再次校验；结构没问题时可「保存到化合物库」。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "The input is the same as in the Small-molecule renderer: a SMILES string (one molecule or one connected-component set), or a .mol, .sdf, .csv, .smi, .smiles or .txt file up to 10 MB and at most 1,000 records, of which one record is validated at a time. CSV files need a smiles, canonical_smiles or isomeric_smiles column.",
+     "zh": "输入方式与「小分子 Render」相同：一个 SMILES（一个分子或一组相连片段），或一个 .mol、.sdf、.csv、.smi、.smiles、.txt 文件（不超过 10 MB、最多 1,000 条记录），每次校验其中一条。CSV 文件需含 smiles、canonical_smiles 或 isomeric_smiles 列。"
+    },
+    {
+     "en": "Records longer than 150,000 characters, and molecules with more than 1,500 atoms, are rejected before the checks run.",
+     "zh": "超过 150,000 个字符的记录，以及原子数超过 1,500 的分子，会在检查前直接被拒绝。"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "# passes all checks\nCC(=O)Oc1ccccc1C(=O)O\n# warning: one unspecified stereocenter\nCC(N)C(=O)O\n# warning: two fragments\nCN(C)C(=N)N=C(N)N.Cl\n# sanitization fails (5-membered ring written as aromatic)\nc1cccc1\n# syntax fails (unclosed ring)\nC1CCCC"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "paragraphs": [
+    {
+     "en": "Rows of the report and what each status means:",
+     "zh": "报告各行及其状态含义："
+    }
+   ],
+   "table": {
+    "head": [
+     {
+      "en": "Row",
+      "zh": "检查项"
+     },
+     {
+      "en": "Possible results",
+      "zh": "可能结果"
+     },
+     {
+      "en": "How to read it",
+      "zh": "解读"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "SMILES / structure parsing",
+       "zh": "SMILES / 结构解析"
+      },
+      {
+       "en": "Passed / Failed",
+       "zh": "通过 / 失败"
+      },
+      {
+       "en": "Failed means RDKit could not read the text even with sanitization off: check atom symbols, brackets and ring closures.",
+       "zh": "失败表示即使关闭 sanitization，RDKit 也读不进来，请检查原子符号、括号和成环编号。"
+      }
+     ],
+     [
+      {
+       "en": "Valence and aromaticity",
+       "zh": "价态与芳香性"
+      },
+      {
+       "en": "Passed / Failed / Not run",
+       "zh": "通过 / 失败 / 未运行"
+      },
+      {
+       "en": "Failed means the text was read but sanitization failed (impossible valence, aromatic ring that cannot be kekulized). Not run means parsing already failed.",
+       "zh": "失败表示文本能读入但 sanitization 失败（价态不可能或芳香环无法凯库勒化）。未运行表示解析这一步已失败。"
+      }
+     ],
+     [
+      {
+       "en": "Atomic stereocenters",
+       "zh": "原子立体中心"
+      },
+      {
+       "en": "No unspecified stereocenters / Unspecified stereocenters · n",
+       "zh": "无未指定手性中心 / 存在未指定的手性中心 · n"
+      },
+      {
+       "en": "Warning, not error: n atoms are potential stereocenters whose configuration is not given.",
+       "zh": "这是警告而非错误：有 n 个潜在手性中心没有给出构型。"
+      }
+     ],
+     [
+      {
+       "en": "Connected components",
+       "zh": "连通片段"
+      },
+      {
+       "en": "Single component / Multiple fragments; original structure retained · n",
+       "zh": "单一连通片段 / 存在多个片段，保留原始结构 · n"
+      },
+      {
+       "en": "Warning when the canonical SMILES has n > 1 dot-separated parts (salts, solvents, mixtures). Nothing is stripped.",
+       "zh": "规范 SMILES 中有 n > 1 个以「.」分隔的部分（盐、溶剂、混合物）时给出警告，不会去除任何片段。"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "bullets": [
+    {
+     "en": "Step 1: RDKit MinimalLib get_mol(input) with default sanitization. If it returns no molecule, get_mol is called again with {sanitize: false, removeHs: false}; success there sets parsing = Passed and valence/aromaticity = Failed, failure sets parsing = Failed and valence/aromaticity = Not run.",
+     "zh": "第一步：用 RDKit MinimalLib 的 get_mol(input) 按默认方式解析（含 sanitization）。若失败，再以 {sanitize: false, removeHs: false} 调用 get_mol：能读入则解析记为「通过」、价态与芳香性记为「失败」；仍读不进来则解析记为「失败」、价态与芳香性记为「未运行」。"
+    },
+    {
+     "en": "Step 2 (only for a sanitized molecule): the unspecified-stereocenter count is RDKit's descriptor NumUnspecifiedAtomStereoCenters; the fragment count is the number of \".\"-separated parts of RDKit's canonical SMILES.",
+     "zh": "第二步（仅对通过 sanitization 的分子）：未指定手性中心数取自 RDKit 描述符 NumUnspecifiedAtomStereoCenters；片段数为 RDKit 规范 SMILES 中以「.」分隔的部分数。"
+    },
+    {
+     "en": "Overall status: Validation failed if parsing or sanitization failed; Review warnings before use if any row is a warning; otherwise Basic checks passed.",
+     "zh": "总体状态：解析或 sanitization 失败时为「校验未通过」；任一行为警告时为「使用前请检查警告」；否则为「基础检查通过」。"
+    },
+    {
+     "en": "Only atomic stereocenters are counted; double-bond (E/Z) stereo is not part of the report.",
+     "zh": "只统计原子手性中心，双键（E/Z）立体信息不在报告范围内。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "Passing these checks does not establish synthesizability or biological activity; it only means RDKit accepts the structure.",
+     "zh": "检查通过不代表可合成性或生物活性，只说明 RDKit 接受这个结构。"
+    },
+    {
+     "en": "No standardization is done: charges are not neutralized, tautomers are not normalized, salts are not stripped.",
+     "zh": "不做任何标准化：不中和电荷、不做互变异构归一化、不去盐。"
+    },
+    {
+     "en": "One record at a time. To check a whole file, the batch tools (Molecular properties, Molecule deduplication) list records that could not be parsed.",
+     "zh": "每次只校验一条记录。若要检查整个文件，可使用批量工具（「分子性质计算」「分子批量去重」），它们会列出无法解析的记录。"
+    },
+    {
+     "en": "Everything runs in your browser with RDKit WebAssembly; the structure is not uploaded.",
+     "zh": "全部计算由浏览器中的 RDKit WebAssembly 完成，结构不会上传。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: Is an unspecified stereocenter an error? A: No. The molecule is chemically valid; the warning tells you the configuration is undefined, which matters for docking or 3D work.",
+     "zh": "Q：未指定手性中心算错误吗？A：不算。分子在化学上是合法的；警告只是提醒构型未定义，这对对接或三维建模有影响。"
+    },
+    {
+     "en": "Q: Why does c1cccc1 fail on valence and aromaticity but pass parsing? A: The syntax is valid, but RDKit cannot assign a Kekulé structure to a five-membered all-carbon aromatic ring written this way, so sanitization fails.",
+     "zh": "Q：为什么 c1cccc1 解析通过，但价态与芳香性失败？A：语法本身没错，但 RDKit 无法为这样写的五元全碳芳香环指定凯库勒结构，因此 sanitization 失败。"
+    },
+    {
+     "en": "Q: My hydrochloride salt shows a fragment warning. Should I fix it? A: Only if your downstream step needs a single component. The tool keeps the original structure; you can strip salts in Molecule deduplication.",
+     "zh": "Q：盐酸盐出现片段警告，需要处理吗？A：只有下游步骤要求单一组分时才需要。工具保留原始结构；如需去盐，可在「分子批量去重」中勾选去盐选项。"
+    },
+    {
+     "en": "Q: Can I validate a protein here? A: No, this tool is locked to small molecules. Protein files are checked in the Protein renderer, whose Validate button gives a separate coordinate checklist.",
+     "zh": "Q：能在这里校验蛋白吗？A：不能，本工具只处理小分子。蛋白文件请在「蛋白质 Render」中打开，其「校验」按钮会给出另一套坐标检查清单。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/applicationCatalog.js",
+  "src/ToolPage.jsx",
+  "src/ToolLayout.jsx",
+  "src/StructurePage.jsx",
+  "science/js/chemistry.js (analyzeMolecule, readMoleculeFile)",
+  "src/structureRuntime.js",
+  "src/structureStore.js",
+  "src/StructureCatalog.jsx",
+  "science/js/structureCatalogData.js",
+  "src/translations.js"
+ ]
+}

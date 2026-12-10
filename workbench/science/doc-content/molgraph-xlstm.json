@@ -1,0 +1,546 @@
+{
+  "id": "molgraph-xlstm",
+  "tagline": {
+    "en": "A graph model that reads each molecule at atom level and motif level with xLSTM, for researchers who need ADMET and physicochemical property predictions with substructure-level explanations.",
+    "zh": "面向需要 ADMET 与理化性质预测、并希望看到关键子结构解释的研究者：在原子层和 motif 层分别用 xLSTM 读取分子图的性质预测模型。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES CSV, pre-split train/valid/test",
+      "zh": "已划分的 SMILES CSV"
+    },
+    "outputs": {
+      "en": "Property probabilities or regression values",
+      "zh": "性质概率或回归数值"
+    }
+  },
+  "paper": {
+    "title": "MolGraph-xLSTM as a graph-based dual-level xLSTM framework for enhanced molecular representation and interpretability",
+    "authors": "Yan Sun, Yutong Lu, Yan Yi Li, Zihao Jing, Carson K. Leung, Pingzhao Hu",
+    "venue": "Communications Chemistry (2025) 8:286",
+    "url": "https://doi.org/10.1038/s42004-025-01683-z",
+    "bibtex": "@article{sun2025molgraphxlstm,\n  title={MolGraph-xLSTM as a graph-based dual-level xLSTM framework for enhanced molecular representation and interpretability},\n  author={Sun, Yan and Lu, Yutong and Li, Yan Yi and Jing, Zihao and Leung, Carson K. and Hu, Pingzhao},\n  journal={Communications Chemistry},\n  volume={8},\n  pages={286},\n  year={2025},\n  doi={10.1038/s42004-025-01683-z}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Predicting ADMET (absorption, distribution, metabolism, excretion, toxicity) properties early in drug development helps filter out weak candidates. Molecular graphs keep more structural information than strings, so graph neural networks (GNNs) are widely used for this. A key difficulty is long-range dependency: atoms or substructures far apart in a molecule can jointly affect a property.",
+          "zh": "在药物研发早期预测 ADMET（吸收、分布、代谢、排泄、毒性）性质，可以尽早筛掉不理想的候选分子。分子图比字符串保留了更多结构信息，因此图神经网络（GNN）被广泛用于这类任务。难点在于长程依赖：分子中相距较远的原子或子结构可能共同决定某个性质。"
+        },
+        {
+          "en": "GNNs update each atom by aggregating its neighbours, which suffers from over-smoothing (node features become alike as layers are added) and over-squashing (information from distant nodes is compressed on the way). The authors therefore add xLSTM, an extended LSTM whose gating decides what to keep over long sequences, and they also read a simplified motif-level graph, whose near-sequential topology suits xLSTM.",
+          "zh": "GNN 通过聚合邻居来更新每个原子，层数增加后会出现过平滑（节点表示趋同）和过挤压（远处节点的信息在传递中被压缩）。作者因此引入 xLSTM——一种扩展 LSTM，其门控机制能决定在长序列中保留哪些信息；同时引入简化后的 motif 层分子图，其拓扑接近序列，更适合 xLSTM 处理。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above shows the four parts of the model. A SMILES string is converted with RDKit into an atom-level graph (11 atom features such as atomic number, chirality and aromaticity; bond features such as bond type, stereochemistry and conjugation). ReLMole then decomposes it into a motif-level graph whose nodes are rings, non-cyclic functional groups and carbon-carbon single bonds, each with 12 initial features.",
+          "zh": "上方方法图展示了模型的四个部分。SMILES 先经 RDKit 转为原子层分子图（每个原子 11 维特征，如原子序数、手性、芳香性；化学键特征包括键型、立体化学和共轭）。随后用 ReLMole 分解为 motif 层分子图，节点为环、非环官能团和碳-碳单键三类子结构，每个节点 12 维初始特征。"
+        },
+        {
+          "en": "The atom branch and the motif branch are pooled and summed, refined by a multi-head mixture of experts (MHMoE), and passed to an MLP. Training minimises the task loss plus a supervised contrastive loss (SCL): L_total = L_task + L_SCL.",
+          "zh": "原子分支与 motif 分支的图级特征分别池化后相加，经多头专家混合（MHMoE）细化，再送入 MLP 输出性质。训练目标为任务损失加监督对比损失：L_total = L_task + L_SCL。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Atom-level GNN: simplified message passing with layer normalisation, ReLU, residual connections and a virtual node that adds whole-graph information to every atom.",
+          "zh": "原子层 GNN：简化的消息传递，含层归一化、ReLU、残差连接，以及把全图信息加回每个原子的虚拟节点。"
+        },
+        {
+          "en": "Jumping knowledge: the outputs of all GNN layers are projected and concatenated, so each atom carries both shallow and deep features.",
+          "zh": "Jumping knowledge：把各 GNN 层输出投影后拼接，使每个原子同时保留浅层与深层特征。"
+        },
+        {
+          "en": "xLSTM on atoms: the node feature matrix is treated as a sequence (RDKit default atom order) and passed through stacked sLSTM/mLSTM blocks to capture long-range information.",
+          "zh": "原子 xLSTM：把节点特征矩阵当作序列（RDKit 默认原子顺序），送入由 sLSTM/mLSTM 交替堆叠的 xLSTM 块，捕获长程信息。"
+        },
+        {
+          "en": "Motif branch: motif features are mapped to the same dimension and processed directly by xLSTM.",
+          "zh": "Motif 分支：motif 特征映射到相同维度后直接由 xLSTM 处理。"
+        },
+        {
+          "en": "MHMoE: the summed feature is split into heads; each segment is routed to the top-K experts (feed-forward networks) by a noisy softmax gate, and the outputs are concatenated.",
+          "zh": "MHMoE：相加后的特征被切分为多个 head，每段由带噪声的 softmax 门控选出 top-K 个专家（前馈网络）处理，再拼接输出。"
+        },
+        {
+          "en": "Losses: cross-entropy (classification) or MSE (regression). SCL is applied to the output, atom and motif features; for regression, positives are samples whose label distance to the anchor is below the median distance, with distance-based weights.",
+          "zh": "损失：分类用交叉熵，回归用 MSE。监督对比损失作用于输出、原子和 motif 三种特征；回归任务中，与锚点标签距离小于中位距离的样本视为正样本，并按距离加权。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The model trains and evaluates on a dataset that is already split. In the code (utils/load_dataset.py), each split is a CSV named <phase>_<dataset>.csv with phase = train, valid or test, read from the dataset's raw folder under --data_dir (datasets/<dataset>/raw/ by PyTorch Geometric convention (inferred)). The CSV must have a column named smiles; every other column except mol_id, num and name is treated as a label column, so multi-task datasets simply have several label columns. Graphs, motif graphs and tokenised SMILES are built and cached on first load.",
+          "zh": "模型在已划分好的数据集上训练和评估。代码（utils/load_dataset.py）要求每个划分是一个名为 <phase>_<dataset>.csv 的 CSV，phase 取 train、valid 或 test，从 --data_dir 下该数据集的 raw 目录读取（按 PyTorch Geometric 惯例为 datasets/<dataset>/raw/（推断））。CSV 必须有名为 smiles 的列；除 mol_id、num、name 外的其他列都会被当作标签列，因此多任务数据集就是多列标签。首次加载时会生成并缓存原子图、motif 图和分词后的 SMILES。"
+        },
+        {
+          "en": "Classification labels are 0/1; regression labels are raw values and are standardised with the training-set mean and standard deviation inside the code. The example below only illustrates the format: the label values are made up, and the label column name is not fixed by the code.",
+          "zh": "分类标签为 0/1；回归标签填原始数值，代码内部用训练集均值和标准差做标准化。下例仅示意格式：标签数值为虚构，标签列名代码也不限定。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles,label\nCC(=O)Oc1ccccc1C(=O)O,1\nCCN(CC)CCOC(=O)c1ccc(N)cc1,0\nc1ccc2c(c1)ccc1ccccc12,1"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "After training, the best model on the validation set is evaluated on the test set. Results go to ./save/<dataset>_models/<run name>/: pred_result.csv (test predictions), true_result.csv (test labels), result_pre.txt (validation score, test score, best epoch) and runtime_params.json. model.pth is written only with --save_model 1.",
+          "zh": "训练结束后，用验证集上最优的模型评估测试集。结果写入 ./save/<dataset>_models/<运行名>/：pred_result.csv（测试集预测）、true_result.csv（测试集标签）、result_pre.txt（验证分数、测试分数、最佳 epoch）和 runtime_params.json。只有加上 --save_model 1 才会保存 model.pth。"
+        },
+        {
+          "en": "For classification the predictions are sigmoid probabilities in [0, 1], one column per task; the reported score is AUROC. For regression the predictions are converted back to the original label units (output × std + mean), and the reported score is RMSE.",
+          "zh": "分类任务的预测为 sigmoid 概率（0–1），每个任务一列，报告指标为 AUROC；回归任务的预测会换算回原始单位（输出 × 标准差 + 均值），报告指标为 RMSE。"
+        },
+        {
+          "en": "The paper also visualises the motifs and atoms with the highest weights (max-pooling over the xLSTM output) as an explanation; the README does not document a script for producing these maps.",
+          "zh": "论文还通过对 xLSTM 输出做 max-pooling，展示权重最高的 motif 和原子作为解释；README 没有说明生成这些解释图的脚本。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "The paper evaluates on 21 datasets: 9 from MoleculeNet and 12 from the Therapeutics Data Commons (TDC). MoleculeNet sets are split 8:1:1 (scaffold split for single-task classification, random split for multi-task classification and regression), with three repeated runs. TDC sets use the official scaffold splits at 7:1:2 (train/validation/test), with five predefined splits. Sample counts below are from the README; the paper puts them in supplementary Tables S7–S8, which were not read.",
+          "zh": "论文在 21 个数据集上评估：MoleculeNet 9 个，TDC（Therapeutics Data Commons）12 个。MoleculeNet 按 8:1:1 划分（单任务分类用 scaffold 划分，多任务分类和回归用随机划分），重复 3 次；TDC 采用官方 scaffold 划分，训练/验证/测试为 7:1:2，共 5 个预定义划分。下表样本数取自 README；论文把数据集详情放在补充材料 Table S7–S8，未读取。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          },
+          {
+            "en": "Samples (README)",
+            "zh": "样本数（README）"
+          },
+          {
+            "en": "Task",
+            "zh": "任务"
+          }
+        ],
+        "rows": [
+          [
+            "BACE",
+            "MoleculeNet",
+            "1.5k",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "BBBP",
+            "MoleculeNet",
+            "2.0k",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "HIV",
+            "MoleculeNet",
+            "41.1k",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "ClinTox",
+            "MoleculeNet",
+            "1.5k",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "Sider",
+            "MoleculeNet",
+            "1.4k",
+            {
+              "en": "Binary classification (multi-task)",
+              "zh": "二分类（多任务）"
+            }
+          ],
+          [
+            "Tox21",
+            "MoleculeNet",
+            "7.8k",
+            {
+              "en": "Binary classification (multi-task)",
+              "zh": "二分类（多任务）"
+            }
+          ],
+          [
+            "ESOL",
+            "MoleculeNet",
+            "1.1k",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            }
+          ],
+          [
+            "FreeSolv",
+            "MoleculeNet",
+            "0.6k",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            }
+          ],
+          [
+            "Lipo",
+            "MoleculeNet",
+            "4.2k",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            }
+          ],
+          [
+            "HIA / Pgp / Bioavailability",
+            "TDC",
+            "578 / 1212 / 640",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "CYP2D6-I / CYP3A4-I / CYP2C9-I",
+            "TDC",
+            "13130 / 12328 / 12092",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "hERG / AMES / DILI",
+            "TDC",
+            "648 / 7255 / 475",
+            {
+              "en": "Binary classification",
+              "zh": "二分类"
+            }
+          ],
+          [
+            "Caco2 / PPBR / LD50",
+            "TDC",
+            "906 / 1797 / 7385",
+            {
+              "en": "Regression",
+              "zh": "回归"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Mean ± standard deviation over repeated runs, from the paper. The abstract reports, against baselines, an average AUROC gain of 3.18% and RMSE reduction of 3.83% on MoleculeNet, and an AUROC gain of 2.56% and RMSE reduction of 3.71% on TDC.",
+          "zh": "以下为论文中多次运行的均值 ± 标准差。摘要称：相对基线，MoleculeNet 上分类平均 AUROC 提升 3.18%、回归 RMSE 降低 3.83%；TDC 上 AUROC 提升 2.56%、RMSE 降低 3.71%。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "MolGraph-xLSTM",
+            "zh": "MolGraph-xLSTM"
+          },
+          {
+            "en": "Source / note",
+            "zh": "出处 / 备注"
+          }
+        ],
+        "rows": [
+          [
+            "Sider",
+            "AUROC",
+            "0.697 ± 0.022",
+            {
+              "en": "Table 1; best baseline FP-GNN 0.661 ± 0.014",
+              "zh": "Table 1；最佳基线 FP-GNN 0.661 ± 0.014"
+            }
+          ],
+          [
+            "Tox21",
+            "AUROC",
+            "0.854 ± 0.003",
+            {
+              "en": "Table 1",
+              "zh": "Table 1"
+            }
+          ],
+          [
+            "ClinTox",
+            "AUROC",
+            "0.904 ± 0.032",
+            {
+              "en": "Table 1",
+              "zh": "Table 1"
+            }
+          ],
+          [
+            "BBBP",
+            "AUROC",
+            "0.959 ± 0.006",
+            {
+              "en": "Table 1",
+              "zh": "Table 1"
+            }
+          ],
+          [
+            "BACE",
+            "AUROC",
+            "0.869 ± 0.016",
+            {
+              "en": "Table 1",
+              "zh": "Table 1"
+            }
+          ],
+          [
+            "HIV",
+            "AUROC",
+            "0.775 ± 0.027",
+            {
+              "en": "Table 1",
+              "zh": "Table 1"
+            }
+          ],
+          [
+            "ESOL",
+            "RMSE",
+            "0.527 ± 0.046",
+            {
+              "en": "Table 2; best baseline HiGNN 0.570 ± 0.061",
+              "zh": "Table 2；最佳基线 HiGNN 0.570 ± 0.061"
+            }
+          ],
+          [
+            "Lipo",
+            "RMSE",
+            "0.550 ± 0.026",
+            {
+              "en": "Table 2",
+              "zh": "Table 2"
+            }
+          ],
+          [
+            "FreeSolv",
+            "RMSE",
+            "1.024 ± 0.076",
+            {
+              "en": "Table 2; PCC 0.960 ± 0.006",
+              "zh": "Table 2；PCC 0.960 ± 0.006"
+            }
+          ],
+          [
+            {
+              "en": "TDC, 9 classification sets",
+              "zh": "TDC 9 个分类数据集"
+            },
+            "AUROC / AUPRC",
+            {
+              "en": "0.866 / 0.861 (average)",
+              "zh": "0.866 / 0.861（平均）"
+            },
+            {
+              "en": "Table 3; DMPNN 0.861 / 0.853",
+              "zh": "Table 3；DMPNN 0.861 / 0.853"
+            }
+          ],
+          [
+            "Bioavailability",
+            "AUROC",
+            "0.684 ± 0.118",
+            {
+              "en": "Table 3; FPGNN 0.666 ± 0.035",
+              "zh": "Table 3；FPGNN 0.666 ± 0.035"
+            }
+          ],
+          [
+            "Caco2",
+            "RMSE",
+            "0.358 ± 0.015",
+            {
+              "en": "Table 4",
+              "zh": "Table 4"
+            }
+          ],
+          [
+            "PPBR",
+            "RMSE",
+            "11.772 ± 0.200",
+            {
+              "en": "Table 4",
+              "zh": "Table 4"
+            }
+          ],
+          [
+            "LD50",
+            "RMSE",
+            "0.871 ± 0.026",
+            {
+              "en": "Table 4; DMPNN 0.859 ± 0.035 is lower",
+              "zh": "Table 4；DMPNN 0.859 ± 0.035 更低"
+            }
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Ablation: removing MHMoE raised FreeSolv RMSE from 1.024 to 1.158; the motif-only branch was competitive on classification but weak on regression.",
+          "zh": "消融：去掉 MHMoE 后 FreeSolv 的 RMSE 从 1.024 升到 1.158；只用 motif 分支时分类表现尚可，回归明显变差。"
+        },
+        {
+          "en": "Node order: training with a random DFS start node instead of the RDKit default order gave slightly lower but still competitive results on Sider and FreeSolv.",
+          "zh": "节点顺序：用随机起点的 DFS 顺序代替 RDKit 默认顺序训练，Sider 与 FreeSolv 上结果略低，但仍有竞争力。"
+        },
+        {
+          "en": "Jumping-knowledge layers: on FreeSolv, RMSE rose from 1.042 (4 layers) to 1.326 (8 layers); Sider AUROC varied from 0.697 to 0.673.",
+          "zh": "Jumping knowledge 层数：FreeSolv 上 RMSE 从 4 层的 1.042 升至 8 层的 1.326；Sider 的 AUROC 在 0.697 与 0.673 之间。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the model page and switch to the Demo tab. It shows the request format for this model; use \"Export request JSON\" to save the request you filled in. The outputs shown in the preview are illustrative placeholders, not real predictions: this site does not run inference for this model.",
+          "zh": "在本平台：打开模型页面，切换到 Demo 标签页即可看到该模型的请求格式；填写后可点击 \"Export request JSON\" 导出请求。预览中显示的结果只是示意占位，并非真实预测——本站不为该模型运行推理。"
+        },
+        {
+          "en": "Locally (from the README): tested on Linux (Ubuntu 22.04) with Conda and Python 3.10.0, PyTorch 2.2.0 + CUDA 12.1. The training code calls .cuda(), so an NVIDIA GPU is needed. Processed datasets ship in the repository's datasets folder. Pick per-dataset values for power, dimension, #experts, #heads and #expert layer from the README's hyperparameter tables.",
+          "zh": "本地运行（来自 README）：在 Linux（Ubuntu 22.04）、Conda、Python 3.10.0、PyTorch 2.2.0 + CUDA 12.1 下测试。训练代码会调用 .cuda()，需要 NVIDIA GPU。处理好的数据集在仓库 datasets 目录中。其他数据集的 power、dimension、#experts、#heads、#expert layer 取值见 README 中的超参数表。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "git clone https://github.com/syan1992/MolGraph-xLSTM\ncd MolGraph-xLSTM\n\nconda create -n molgraph-xlstm python=3.10.0 -y\nconda activate molgraph-xlstm\n\npip install --index-url https://download.pytorch.org/whl/cu121 torch==2.2.0+cu121 torchvision torchaudio\npip install torch-scatter torch-sparse torch-cluster torch-spline-conv -f https://data.pyg.org/whl/torch-2.2.0+cu121.html\npip install -r requirements.txt\n\n# Classification\npython main.py --lr_decay_epochs 300 --lr_decay_rate 0.5 --learning_rate 0.0001 --batch_size 128 --epochs 100 --trial 44 --dataset bace --num_tasks 1 --classification --num_blocks 2 --slstm 0 --data_dir \"datasets\" --num_gc_layers 4 --power 4 --num_dim 256 --mlp_layer 2 --num_experts 8 --num_heads 16\n\n# Regression\npython main.py --lr_decay_epochs 800 --lr_decay_rate 0.5 --learning_rate 0.0002 --batch_size 128 --epochs 200 --trial 41 --dataset freesolv --num_tasks 1 --num_blocks 2 --slstm 0 --data_dir \"datasets\" --num_gc_layers 4 --power 4 --num_dim 256 --dropout 0.5 --mlp_layer 1 --num_experts 8 --num_heads 8"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "The motif branch's initial features (counts of atoms and bond types) may be too coarse for regression; the authors report weak motif-only regression results.",
+          "zh": "motif 分支的初始特征（原子计数、键型计数等）对回归任务可能过于粗糙，作者报告仅用 motif 分支时回归效果较差。"
+        },
+        {
+          "en": "Fused polycyclic systems make motif decomposition harder; ReLMole applies the same rules to all molecules, which keeps it consistent but not necessarily chemically ideal.",
+          "zh": "稠环等多环体系让 motif 分解更困难；ReLMole 对所有分子使用统一规则，保证一致，但不一定在化学上最理想。"
+        },
+        {
+          "en": "Strong ranking metrics (AUROC) can coexist with lower F1 or accuracy, because probabilities near the threshold are conservative; calibrate before using a fixed cut-off.",
+          "zh": "AUROC 等排序指标表现好，但 F1、准确率在部分数据集上可能偏低，因为阈值附近的概率较保守；使用固定阈值前应先做校准。"
+        },
+        {
+          "en": "The number of experts and heads should match dataset size: with 16 heads FreeSolv overfits (paper's hyperparameter analysis).",
+          "zh": "专家数和 head 数需与数据规模匹配：论文的超参数分析中，FreeSolv 在 16 个 head 时出现过拟合。"
+        },
+        {
+          "en": "Practical: the catalog lists trained weights as pending, and the scripts train from scratch on pre-split CSVs; there is no README command for predicting new molecules with a saved model. A CUDA GPU is required. The SMILES tokenizer is loaded from Hugging Face (seyonec/ChemBERTa_zinc250k_v2_40k) on first use, so the first run needs network access.",
+          "zh": "实际使用：本平台目录中训练好的权重标记为待提供；脚本是在预先划分的 CSV 上从头训练，README 没有给出用已保存模型预测新分子的命令。需要 CUDA GPU。首次运行会从 Hugging Face 下载 SMILES 分词器（seyonec/ChemBERTa_zinc250k_v2_40k），需要联网。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "MoleculeNet (BACE, BBBP, HIV, ClinTox, Sider, Tox21, ESOL, FreeSolv, Lipo)",
+      "description": {
+        "en": "Standard molecular property benchmark; six classification and three regression sets used here.",
+        "zh": "常用分子性质基准；本文使用其中 6 个分类、3 个回归数据集。"
+      },
+      "size": "0.6k–41.1k molecules per dataset (README)",
+      "url": "https://moleculenet.org/",
+      "role": {
+        "en": "Benchmark; 8:1:1 split, 3 runs",
+        "zh": "基准评估；8:1:1 划分，重复 3 次"
+      }
+    },
+    {
+      "name": "TDC ADMET (HIA, Pgp, Bioavailability, CYP2D6-I, CYP3A4-I, CYP2C9-I, hERG, AMES, DILI, Caco2, PPBR, LD50)",
+      "description": {
+        "en": "Therapeutics Data Commons ADMET datasets; nine classification and three regression sets.",
+        "zh": "TDC 的 ADMET 数据集；9 个分类、3 个回归。"
+      },
+      "size": "475–13,130 molecules per dataset (README)",
+      "url": "https://tdcommons.ai/",
+      "role": {
+        "en": "Benchmark; official scaffold splits 7:1:2, five splits",
+        "zh": "基准评估；官方 scaffold 划分 7:1:2，共 5 个划分"
+      }
+    }
+  ],
+  "sources": [
+    "PDF pp.1-10 (Communications Chemistry 2025 8:286: abstract, results, Tables 1-4, discussion, methods)",
+    "PDF p.3 rendered as image to read Table 1",
+    "README at https://raw.githubusercontent.com/syan1992/MolGraph-xLSTM/main/README.md",
+    "Repo files main.py, utils/load_dataset.py, utils/parsing.py, requirements.txt (raw.githubusercontent.com)",
+    "Not read: supplementary Tables S5-S13"
+  ]
+}

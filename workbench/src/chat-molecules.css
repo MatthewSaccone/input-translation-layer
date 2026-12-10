@@ -1,0 +1,19 @@
+.ac-molecules { padding: 0 12px 12px; }
+.ac-molecules-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.ac-molecule { min-width: 0; margin: 0; overflow: hidden; border: 1px solid #dfe3ea; border-radius: 14px; background: #fff; color: #172033; }
+.ac-molecule-image { display: grid; place-items: center; min-height: 220px; padding: 12px; background: #fff; color-scheme: light; }
+/* Match the existing light-canvas treatment of the shared RDKit artwork. */
+.ac-molecule-image img { display: block; width: 100%; height: 220px; object-fit: contain; filter: invert(1) hue-rotate(180deg); }
+.ac-molecule-image > span { color: #64748b; font-size: 13px; text-align: center; }
+.ac-molecule figcaption { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-top: 1px solid #edf0f4; }
+.ac-molecule-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.ac-molecule-title strong { font-weight: 600; }
+.ac-molecule-title a { color: #2563eb; font-size: 12px; text-decoration: none; }
+.ac-molecule-title a:hover { text-decoration: underline; }
+.ac-molecule-title a:focus-visible, .ac-molecules-retry:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+.ac-molecule figcaption code { color: #64748b; background: none; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ac-molecules-retry { margin-top: 10px; border: 0; background: none; color: #2563eb; cursor: pointer; }
+html[data-theme=dark] .ac-molecule { border-color: #334155; background: #172231; color: #e2e8f0; }
+html[data-theme=dark] .ac-molecule figcaption { border-color: #334155; }
+html[data-theme=dark] .ac-molecule figcaption code { color: #a9b8cb; }
+html[data-theme=dark] .ac-molecule-title a, html[data-theme=dark] .ac-molecules-retry { color: #93c5fd; }

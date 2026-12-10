@@ -1,0 +1,544 @@
+{
+  "id": "ges-ppi",
+  "tagline": {
+    "en": "GES-PPI predicts the change in protein-protein binding free energy (ddG) caused by mutations, combining a gated GNN and a graph transformer over the pruned 3D complex with ESM protein language model features.",
+    "zh": "GES-PPI 用于预测突变引起的蛋白-蛋白结合自由能变化（ΔΔG）：在裁剪后的复合物三维结构上结合门控图神经网络与图 Transformer，并融合 ESM 蛋白语言模型特征。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Wild-type and mutant complex structures",
+      "zh": "野生型与突变体复合物结构"
+    },
+    "outputs": {
+      "en": "Predicted binding affinity change ddG",
+      "zh": "预测的结合亲和力变化 ΔΔG"
+    }
+  },
+  "paper": {
+    "title": "An interpretable deep geometric learning model to predict the effects of mutations on protein–protein interactions using large-scale protein language model",
+    "authors": "Caiya Zhang, Yan Sun, Pingzhao Hu",
+    "venue": "Journal of Cheminformatics 17:35 (2025)",
+    "url": "https://doi.org/10.1186/s13321-025-00979-5",
+    "bibtex": "@article{Zhang2025GESPPI,\n  title   = {An interpretable deep geometric learning model to predict the effects of mutations on protein--protein interactions using large-scale protein language model},\n  author  = {Zhang, Caiya and Sun, Yan and Hu, Pingzhao},\n  journal = {Journal of Cheminformatics},\n  volume  = {17},\n  pages   = {35},\n  year    = {2025},\n  doi     = {10.1186/s13321-025-00979-5}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Protein-protein interactions (PPIs) underlie signaling pathways, immune responses and the structural integrity of cellular components, and mutation-induced changes in those interactions are informative about disease etiology. Binding affinity, expressed as the free energy of binding, is the standard thermodynamic measure of a PPI, but measuring it in the wet lab is labour-intensive and slow. Automated predictors therefore fall into sequence-based methods (for example the stacked auto-encoder of Sun et al.) and structure-based methods such as TopGBT, mCSM-PPI2 and MutaBind2, which combine topological signatures, evolutionary conservation and thermodynamic stability features.",
+          "zh": "蛋白-蛋白相互作用（PPI）是信号通路、免疫应答以及细胞结构完整性的基础，而突变引起的相互作用变化有助于理解疾病机理。结合亲和力（以结合自由能表示）是衡量 PPI 的常用热力学指标，但湿实验测定既费时又费力。因此出现了两类自动化预测方法：基于序列的方法（如 Sun 等人的 Stacked Auto-encoder），以及基于结构的方法（如 TopGBT、mCSM-PPI2、MutaBind2），后者综合了拓扑特征、进化保守性与热力学稳定性等特征。"
+        },
+        {
+          "en": "Proteins are graphs by nature - atoms and bonds carry distance and angle information that does not reduce to a Euclidean grid - which is why graph neural networks (ScanNet, GeoPPI, ProS_GNN) have become prominent. The paper's stated gap is that conventional GNNs concentrate on local features and disregard interactions between distant elements that may carry important information; topology-based features such as TopGBT's are also not designed to represent interatomic interactions, which limits their ability to detect subtle conformational changes. The paper's answer is to add a graph transformer for long-range dependencies and to fuse in global sequence features from a large-scale pre-trained protein language model (ESM), on the grounds that evolutionary patterns in sequences are not captured by limited-scale models trained on small datasets.",
+          "zh": "蛋白本质上就是图：原子与化学键带有距离和角度信息，无法简单放入欧氏空间，因此图神经网络（ScanNet、GeoPPI、ProS_GNN）近年受到重视。论文指出的不足在于：常规 GNN 主要关注局部特征，忽略了远距离元素之间可能携带重要信息的相互作用；而 TopGBT 这类基于拓扑的特征本身并非为描述原子间相互作用而设计，限制了其捕捉细微构象变化的能力。论文的解决思路是引入图 Transformer 来建模长程依赖，并融合大规模预训练蛋白语言模型（ESM）提供的全局序列特征——因为序列中的进化模式难以被小数据集上训练的小规模模型捕获。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The task is formulated as regression on ddG. The paper writes ddG = dG(wild-type) - dG(mutant), where dG(wild-type) is the change in free energy upon binding of the wild-type complex and dG(mutant) the same quantity for the mutant complex. Wild-type and mutant information are fed into the model separately, as shown in the figure above (Fig. 1 of the paper), and the two resulting representations are compared at the end.",
+          "zh": "该任务被形式化为对 ΔΔG 的回归。论文给出 ΔΔG = ΔG(wild-type) − ΔG(mutant)，其中 ΔG(wild-type) 表示野生型复合物结合时的自由能变化，ΔG(mutant) 为突变体复合物的同一量。如上方方法图（论文 Fig. 1）所示，野生型信息与突变信息被分别送入模型，最后再对两路表示进行比较。"
+        },
+        {
+          "en": "Graph initialisation starts from PDB files. Following the pruning strategy of ProS_GNN, the involved and adjacent residues are 'pruned' out of the original complex and of its mutant, and a feature vector is built for each atom encoding elemental identity, the number of neighbouring atoms, implicit valence and the presence of aromatic bonds. Nodes are atoms and edges are chemical bonds. Pruning both focuses training on the mutated region and lowers computational cost.",
+          "zh": "图初始化从 PDB 文件开始。沿用 ProS_GNN 的裁剪策略，模型先从原始复合物及其突变体中“裁剪”出涉及的残基及其相邻残基，并为每个原子构建特征向量，编码元素种类、相邻原子数、隐式价态以及是否存在芳香键。图中节点为原子、边为化学键。裁剪既让训练聚焦于突变区域，也降低了计算开销。"
+        },
+        {
+          "en": "A gated GNN then maps the atomic features of the pruned region into a high-dimensional representation. The paper uses graph convolution with the propagation rule f(H, A) = sigma(D^-1/2 * A_hat * D^-1/2 * H * W) with A_hat = A + I, and updates features as H(l+1) = LeakyReLU(W A H(l)) with LeakyReLU(x) = 0.01x for x < 0 and x otherwise. The gating mechanism takes a linear combination of the layer input and output, H_gate = G*H(l) + (1-G)*H(l+1), with G = sigma(W_gate [H(l), H(l+1)] + B); the gate connection is added to the first layer, giving the output H_out = H(1) + H_gate.",
+          "zh": "随后由门控 GNN 将裁剪区域的原子特征映射为高维表示。论文使用的图卷积传播规则为 f(H, A) = σ(D^-1/2 · Â · D^-1/2 · H · W)，其中 Â = A + I；特征更新为 H(l+1) = LeakyReLU(W A H(l))，LeakyReLU 在 x < 0 时取 0.01x，否则取 x。门控机制对层的输入与输出做线性组合：H_gate = G·H(l) + (1−G)·H(l+1)，其中 G = σ(W_gate [H(l), H(l+1)] + B)；门控连接加在第一层上，得到输出 H_out = H(1) + H_gate。"
+        },
+        {
+          "en": "Because a GNN still relies on links and neighbouring features, a graph transformer following the GraphTrans framework acts as a readout module on top of the gated GNN. Per-node GNN encodings are linearly projected into the transformer dimension and layer-normalised, H_tf0 = LN(W_proj * H_out); node embeddings are then updated by attention, h(v, l+1) = sum over w of alpha(v,w,l+1) * W_V * h(w,l), with the pairwise attention matrix Attn(l+1) = softmax(((W_Q H)^T (W_K H)) / sqrt(d_tf)). Pooling the transformer output gives a complex-level representation, which is concatenated with the ESM output to form the final representations F_wild_type and F_mutant.",
+          "zh": "由于 GNN 仍依赖图中的连接与邻接特征，论文在门控 GNN 之上接入遵循 GraphTrans 框架的图 Transformer，作为读出（readout）模块。每个节点的 GNN 编码先线性投影到 Transformer 维度并做层归一化：H_tf0 = LN(W_proj · H_out)；再通过注意力更新节点嵌入：h(v, l+1) = Σ_w α(v,w,l+1) · W_V · h(w,l)，成对注意力矩阵为 Attn(l+1) = softmax(((W_Q H)^T (W_K H)) / √d_tf)。对 Transformer 输出做池化得到复合物级表示，并与 ESM 输出拼接，形成最终表示 F_wild_type 与 F_mutant。"
+        },
+        {
+          "en": "ESM supplies the global, evolution-aware sequence features; the paper pools the ESM features and its own features separately before fusing them, and reports that this fusion gives more favourable test results. The mutant feature vector is subtracted from the wild-type one to give a contrasting feature vector, and ddG is computed from that contrast.",
+          "zh": "ESM 提供具有进化信息的全局序列特征；论文先分别对 ESM 特征与模型自身特征做池化，再进行融合，并指出这种融合在测试阶段取得了更好的结果。最后将突变体特征向量从野生型特征向量中减去，得到对比特征向量，并据此计算 ΔΔG。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Pruning: keep the mutated residues and their neighbours from both the wild-type and the mutant complex; atoms are nodes, bonds are edges.",
+          "zh": "裁剪：从野生型与突变体复合物中保留突变残基及其相邻残基；原子为节点，化学键为边。"
+        },
+        {
+          "en": "Gated GNN: graph convolution with LeakyReLU plus a sigmoid gate combining layer input and output; vertex vector dimension 120.",
+          "zh": "门控 GNN：图卷积 + LeakyReLU，并用 sigmoid 门控组合层的输入与输出；顶点向量维度为 120。"
+        },
+        {
+          "en": "Graph transformer (GraphTrans): projection, layer norm and pairwise attention as a readout that models long-range dependencies; its attention weights are also what the paper uses for interpretability.",
+          "zh": "图 Transformer（GraphTrans）：投影、层归一化与成对注意力，作为建模长程依赖的读出模块；其注意力权重同时用于论文的可解释性分析。"
+        },
+        {
+          "en": "ESM: pre-trained evolutionary scale protein language model giving global sequence features, concatenated with the pooled graph representation.",
+          "zh": "ESM：预训练的进化尺度蛋白语言模型，提供全局序列特征，与池化后的图表示拼接。"
+        },
+        {
+          "en": "Readout: wild-type representation minus mutant representation gives the contrasting vector from which ddG is predicted.",
+          "zh": "读出：野生型表示减去突变体表示得到对比向量，由其预测 ΔΔG。"
+        },
+        {
+          "en": "Training objective: supervised regression minimising the mean squared error between predicted and actual binding affinity changes (the evaluation section also describes minimising RMSE on the training set).",
+          "zh": "训练目标：有监督回归，最小化预测与实际结合亲和力变化之间的均方误差（评估部分也描述为在训练集上最小化 RMSE）。"
+        },
+        {
+          "en": "Hyperparameters as stated: fully connected layers of dimension 1024, LeakyReLU activation, batch size 32, dropout 0.5, learning rate 0.001, Adam optimiser; training stops after a fixed number of epochs determined by monitoring cross-validation performance.",
+          "zh": "论文给出的超参数：全连接层维度 1024，激活函数 LeakyReLU，批大小 32，dropout 0.5，学习率 0.001，优化器 Adam；训练在固定轮数后停止，该轮数由交叉验证表现监控确定。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The input is the experimentally resolved three-dimensional structure of the protein-protein complex in PDB format, for the wild type and for its mutant, together with the mutation being evaluated. From the PDB file the pipeline takes elemental composition and structural detail, prunes to the mutated residues and their neighbours, and builds per-atom features (elemental identity, number of neighbouring atoms, implicit valence, aromatic bonds). The protein sequence is additionally passed to ESM to obtain the global feature vector.",
+          "zh": "输入是蛋白-蛋白复合物的实验解析三维结构（PDB 格式），包括野生型与其突变体，以及待评估的突变。流程从 PDB 文件中读取元素组成与结构细节，裁剪到突变残基及其相邻残基，并构建原子级特征（元素种类、相邻原子数、隐式价态、芳香键）。蛋白序列另外送入 ESM 以获得全局特征向量。"
+        },
+        {
+          "en": "For the five open-source datasets the graph inputs were derived from the experimentally resolved complex structures provided within the datasets. For the SARS-CoV-2 antibody case study no high-resolution structures were available, so templates with high sequence homology were identified and structures were generated with the 'comparative modeling' feature of Rosetta3 (Rosetta 3.13 per the README), keeping the structure with the highest score. Rosetta3 was chosen for its basis in physicochemical modelling and statistical mechanics, which the authors consider more interpretable than purely sequence-based modelling.",
+          "zh": "对于五个开源数据集，图输入来自数据集中自带的实验解析复合物结构。而在 SARS-CoV-2 抗体案例研究中没有高分辨率结构，因此先寻找序列同源性高的模板，再用 Rosetta3 的 “comparative modeling” 功能（README 中为 Rosetta 3.13）生成候选结构，保留得分最高的一个。论文选择 Rosetta3 是因为它建立在物理化学建模与统计力学之上，作者认为其可解释性优于纯基于序列的建模。"
+        },
+        {
+          "en": "The repository README does not document a tabular input file format or column names, so the exact mutation-list format used by the code is not stated in the sources read here.",
+          "zh": "仓库 README 没有说明表格式输入文件的格式或列名，因此本文所读来源中并未给出代码实际使用的突变列表格式。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# Conceptual input: a wild-type complex PDB, its mutant PDB and the mutation\n# (the README does not define a file format for mutation lists).\n#\n# 1A23.pdb  — wild-type complex used in the paper's interpretability example\n# position 31, His (H) -> Tyr (Y)\n#\n# Excerpt of a PDB ATOM block, the kind of record the graph is built from:\nATOM      1  N   HIS A  31      12.345  23.456  34.567  1.00 20.00           N\nATOM      2  CA  HIS A  31      13.012  24.113  35.210  1.00 20.00           C\nATOM      3  C   HIS A  31      14.421  23.690  35.601  1.00 20.00           C"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "The model outputs a single real number per mutation: the predicted ddG, the change in binding free energy between the wild-type complex and the mutant complex, defined in the paper as dG(wild-type) - dG(mutant). The paper reports ddG in the same units as the experimental values in the benchmark datasets; the magnitudes involved can be read off the error values, with RMSE between 1.13 and 2.14 across the five datasets.",
+          "zh": "模型对每个突变输出一个实数：预测的 ΔΔG，即野生型复合物与突变体复合物之间的结合自由能差，论文定义为 ΔG(wild-type) − ΔG(mutant)。论文报告的 ΔΔG 与基准数据集中的实验值同量纲；从误差量级可大致判断取值范围——五个数据集上的 RMSE 介于 1.13 与 2.14 之间。"
+        },
+        {
+          "en": "Read the prediction together with the sign convention above rather than as an absolute binding energy: it is a difference between two states. Performance is judged by the Pearson correlation coefficient Rp (range -1 to 1, measuring strength and direction of the relationship between predicted and experimental ddG) and by RMSE, the square root of the mean squared difference between predicted and actual ddG.",
+          "zh": "解读预测值时应结合上述符号约定，它是两个状态之间的差值，而不是绝对结合能。模型表现由 Pearson 相关系数 Rp（取值 −1 到 1，衡量预测值与实验 ΔΔG 之间关系的强度与方向）以及 RMSE（预测与实际 ΔΔG 差值平方均值的平方根）来评估。"
+        },
+        {
+          "en": "In addition to the number, the graph transformer's attention weights can be extracted and visualised: the paper correlates the attention weights with the initial feature matrix of the wild type and colours the structure, so that brighter regions mark atoms that contribute more to the energy change (Fig. 5 for residue 31 of 1A23).",
+          "zh": "除数值外，还可以提取并可视化图 Transformer 的注意力权重：论文将注意力权重与野生型的初始特征矩阵关联，并对结构着色，较亮的区域代表对能量变化贡献更大的原子（见 1A23 第 31 位残基的 Fig. 5）。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Five open-source datasets of single-point and multi-point mutations with experimentally determined effects are used, all framed as regression tasks (Table 1 of the paper). A sixth dataset, used only for a case study, contains potent antibodies against SARS-CoV-2 S protein complexes, mainly identified from recovering patients; its average number of mutations is around 11, against around 3 for M1707, which makes it markedly harder.",
+          "zh": "论文使用五个开源数据集，涵盖单点与多点突变，均带有实验测定的效应，任务类型都是回归（论文 Table 1）。第六个数据集仅用于案例研究，包含针对 SARS-CoV-2 S 蛋白复合物的强效抗体，主要来自康复患者；其平均突变数约为 11，而 M1707 约为 3，因此难度明显更高。"
+        },
+        {
+          "en": "Splitting: the input data is split into a training set and a test set in an 8:2 ratio, and model selection is done by tenfold cross-validation on the training set; an independent test set is used to assess generalisation. Note one inconsistency inside the paper itself: Table 1 lists M1707 with 1707 data points while the dataset description in the text says M1707 comprises a total of 1337 variants.",
+          "zh": "划分方式：数据按 8:2 划分为训练集与测试集，并在训练集上用十折交叉验证进行模型选择；另有独立测试集评估泛化能力。需要注意论文内部存在一处不一致：Table 1 中 M1707 的数据量为 1707，而正文的数据集描述写的是 M1707 共包含 1337 个变体。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Data type",
+            "zh": "数据类型"
+          },
+          {
+            "en": "Task",
+            "zh": "任务"
+          },
+          {
+            "en": "Number (as in Table 1)",
+            "zh": "数量（依 Table 1）"
+          }
+        ],
+        "rows": [
+          [
+            "S2648",
+            {
+              "en": "Single mutation",
+              "zh": "单点突变"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            {
+              "en": "2648 (2648 single-point mutations in 131 distinct globular proteins)",
+              "zh": "2648（131 个不同球状蛋白中的 2648 个单点突变）"
+            }
+          ],
+          [
+            "S3421",
+            {
+              "en": "Single mutation",
+              "zh": "单点突变"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            {
+              "en": "3421 (mutations identified experimentally in 150 proteins)",
+              "zh": "3421（在 150 个蛋白中由实验鉴定的突变）"
+            }
+          ],
+          [
+            "S4169",
+            {
+              "en": "Single mutation",
+              "zh": "单点突变"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            {
+              "en": "4169 (variants from 319 complexes, filtered from SKEMPI 2.0)",
+              "zh": "4169（来自 319 个复合物的变体，从 SKEMPI 2.0 中筛选）"
+            }
+          ],
+          [
+            "M1101",
+            {
+              "en": "Single and multipoint mutation",
+              "zh": "单点与多点突变"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            {
+              "en": "1101 distinct data points",
+              "zh": "1101 个数据点"
+            }
+          ],
+          [
+            "M1707",
+            {
+              "en": "Multipoint mutation",
+              "zh": "多点突变"
+            },
+            {
+              "en": "Regression",
+              "zh": "回归"
+            },
+            {
+              "en": "1707 in Table 1; the text says 1337 variants including reversed mutations",
+              "zh": "Table 1 为 1707；正文称共 1337 个变体，含部分区域的反向突变"
+            }
+          ],
+          [
+            {
+              "en": "SARS-CoV-2 Abs (case study)",
+              "zh": "SARS-CoV-2 抗体（案例研究）"
+            },
+            {
+              "en": "Multipoint, average about 11 mutations",
+              "zh": "多点，平均约 11 个突变"
+            },
+            {
+              "en": "Case study only",
+              "zh": "仅用于案例研究"
+            },
+            {
+              "en": "Size not stated in the paper",
+              "zh": "论文未给出规模"
+            }
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "SKEMPI 2.0 is the source S4169 is filtered from (Jankauskaite et al., Bioinformatics 35(3):462-469, 2019).",
+          "zh": "S4169 从 SKEMPI 2.0 中筛选而来（Jankauskaitė 等，Bioinformatics 35(3):462-469, 2019）。"
+        },
+        {
+          "en": "M1101 and M1707 come from the MutaBind2 work (Zhang et al., iScience 23:100939, 2020).",
+          "zh": "M1101 与 M1707 来自 MutaBind2 的工作（Zhang 等，iScience 23:100939, 2020）。"
+        },
+        {
+          "en": "The paper's data availability statement points to the GitHub repository for code and datasets.",
+          "zh": "论文的数据可得性声明指向 GitHub 仓库，代码与数据集均在其中。"
+        }
+      ]
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 2 of the paper compares GES_PPI against gnn_PPI (the same model without ESM) and four baselines: ProS_GNN, GeoPPI, MutaBind2 and TopGBT. GES_PPI has the highest Rp and lowest RMSE on all three single-mutation datasets, the highest Rp on M1101 and the lowest RMSE on M1707. On M1101, which mixes single- and multi-point mutations, it improves the correlation over ProS_GNN by 6%.",
+          "zh": "论文 Table 2 将 GES_PPI 与 gnn_PPI（去掉 ESM 的同一模型）以及四个基线方法（ProS_GNN、GeoPPI、MutaBind2、TopGBT）做了比较。GES_PPI 在三个单点突变数据集上同时取得最高 Rp 与最低 RMSE，在 M1101 上取得最高 Rp，在 M1707 上取得最低 RMSE。在兼有单点与多点突变的 M1101 上，其相关系数相对 ProS_GNN 提升了 6%。"
+        },
+        {
+          "en": "The abstract summarises the model as predicting mutation changes in binding affinity with an RMSE of 1.10 and a Pearson correlation of near 0.71 on test and validation cases. Tenfold cross-validation standard deviations (Table 3) are small, for example Rp = 0.6491 +/- 0.0108 and RMSE = 1.1324 +/- 0.0114 on S2648. The ablation on S2648 (Table 4) removes components in turn: full model RMSE 1.1324 +/- 0.0114 and Rp 0.6491 +/- 0.0108; without ESM 1.2197 +/- 0.0308 and 0.6272 +/- 0.0441; without the transformer as well 1.2305 +/- 0.0327 and 0.5818 +/- 0.0319; without pruning (gated GCN only) 1.2516 +/- 0.0454 and 0.4997 +/- 0.0336. On inference time (Fig. 3) GES_PPI averages 16 s per mutant, one second slower than ProS_GNN but faster than most baselines. In the SARS-CoV-2 antibody case study GES_PPI reaches a correlation of 0.63 against 0.29 for MutaBind2 (Fig. 4).",
+          "zh": "摘要将模型总结为：在测试与验证样例上以 RMSE 1.10、Pearson 相关系数接近 0.71 预测突变引起的结合亲和力变化。十折交叉验证的标准差（Table 3）较小，例如 S2648 上 Rp = 0.6491 ± 0.0108、RMSE = 1.1324 ± 0.0114。S2648 上的消融实验（Table 4）逐一移除组件：完整模型 RMSE 1.1324 ± 0.0114、Rp 0.6491 ± 0.0108；去掉 ESM 为 1.2197 ± 0.0308 与 0.6272 ± 0.0441；再去掉 Transformer 为 1.2305 ± 0.0327 与 0.5818 ± 0.0319；去掉裁剪（仅保留 gated GCN）为 1.2516 ± 0.0454 与 0.4997 ± 0.0336。推理时间方面（Fig. 3），GES_PPI 平均每个突变体 16 秒，比 ProS_GNN 慢 1 秒，但快于大多数基线。在 SARS-CoV-2 抗体案例研究中，GES_PPI 的相关系数为 0.63，而 MutaBind2 为 0.29（Fig. 4）。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Method (Table 2)",
+            "zh": "方法（Table 2）"
+          },
+          {
+            "en": "S2648 Rp / RMSE",
+            "zh": "S2648 Rp / RMSE"
+          },
+          {
+            "en": "S3421 Rp / RMSE",
+            "zh": "S3421 Rp / RMSE"
+          },
+          {
+            "en": "S4169 Rp / RMSE",
+            "zh": "S4169 Rp / RMSE"
+          },
+          {
+            "en": "M1101 Rp / RMSE",
+            "zh": "M1101 Rp / RMSE"
+          },
+          {
+            "en": "M1707 Rp / RMSE",
+            "zh": "M1707 Rp / RMSE"
+          }
+        ],
+        "rows": [
+          [
+            "GES_PPI",
+            "0.649 / 1.132",
+            "0.717 / 1.641",
+            "0.689 / 1.563",
+            "0.569 / 1.762",
+            "0.754 / 2.142"
+          ],
+          [
+            {
+              "en": "gnn_PPI (no ESM)",
+              "zh": "gnn_PPI（无 ESM）"
+            },
+            "0.627 / 1.220",
+            "0.673 / 1.694",
+            "0.625 / 1.570",
+            "0.543 / 1.761",
+            "0.740 / 2.176"
+          ],
+          [
+            "ProS_GNN",
+            "0.608 / 1.207",
+            "0.663 / 1.724",
+            "0.657 / 1.619",
+            "0.510 / 2.024",
+            "0.694 / 2.343"
+          ],
+          [
+            "GeoPPI",
+            "0.584 / 1.188",
+            "0.682 / 1.701",
+            "0.592 / 1.588",
+            "0.562 / 1.885",
+            "0.727 / 2.235"
+          ],
+          [
+            "MutaBind2",
+            "0.532 / 1.228",
+            "0.690 / 1.695",
+            "0.628 / 1.596",
+            "0.529 / 1.794",
+            "0.712 / 2.256"
+          ],
+          [
+            "TopGBT",
+            "0.451 / 1.352",
+            "0.543 / 1.846",
+            "0.409 / 1.628",
+            "–",
+            "–"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Fig. 2 shows ddG prediction scatter on S3421 (Rp = 0.717, RMSE = 1.641) and on the multi-point set (Rp = 0.754, RMSE = 2.142).",
+          "zh": "Fig. 2 给出 S3421 上的 ΔΔG 预测散点（Rp = 0.717，RMSE = 1.641）以及多点突变集上的结果（Rp = 0.754，RMSE = 2.142）。"
+        },
+        {
+          "en": "Ablation (Table 4) ranks the components: removing pruning costs the most correlation (0.6491 -> 0.4997), then the transformer, then ESM.",
+          "zh": "消融实验（Table 4）显示各组件的重要性：去掉裁剪对相关系数影响最大（0.6491 → 0.4997），其次是 Transformer，再次是 ESM。"
+        },
+        {
+          "en": "Hardware for the experiments: a single Nvidia GeForce GTX 3070 Ti GPU, implementation in PyTorch.",
+          "zh": "实验硬件：单块 Nvidia GeForce GTX 3070 Ti GPU，使用 PyTorch 实现。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the GES-PPI model page from the model catalogue. The Demo tab shows the request format for this interface and lets you export it with 'Export request JSON'; the outputs shown there are illustrative placeholders, not predictions from this model. This platform does not run GES-PPI inference - no checkpoint is published and research models run separately on your own machine - so use the demo only to inspect the interface and the request shape.",
+          "zh": "在本平台上：从模型目录打开 GES-PPI 模型页面。Demo 标签页展示该界面的请求格式，并可通过 “Export request JSON” 导出；页面上显示的输出是示意性的占位内容，并非该模型的预测结果。本平台不运行 GES-PPI 推理（尚未发布权重；研究模型需在自己的机器上单独运行），因此 Demo 仅用于查看界面与请求结构。"
+        },
+        {
+          "en": "Locally: the README lists Python 3.7, CUDA, PyTorch and Rosetta as dependencies, and describes two steps - install Rosetta 3, then clone the repository. Rosetta 3.13 (source plus Linux binaries) needs an academic licence from the University of Washington CoMotion site, and the tarball must be extracted somewhere its binaries can be called by full path. The README then gives the commands below verbatim. Note that the run command it shows is the GraphTrans example on OGBG-Code2, not a ddG command line, and that the requirement.yml it refers to is not present in the repository at the path raw.githubusercontent.com/.../main/requirement.yml (404), so the environment cannot be created exactly as written.",
+          "zh": "本地运行：README 列出的依赖为 Python 3.7、CUDA、PyTorch 和 Rosetta，并给出两个步骤——先安装 Rosetta 3，再克隆仓库。Rosetta 3.13（源码加 Linux 二进制）需要在华盛顿大学 CoMotion 网站申请学术许可，解压目录需支持以完整路径调用其二进制文件。README 随后给出下面这些命令（原文照录）。需要注意：其给出的运行命令是 GraphTrans 在 OGBG-Code2 上的示例，并非 ΔΔG 的命令行；而它提到的 requirement.yml 在仓库路径 raw.githubusercontent.com/.../main/requirement.yml 上并不存在（404），因此无法完全照此创建环境。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# 2. Clone GES_PPI by\nhttps://github.com/Caiya-Zhang/GES_PPI_for_binding_affinity_prediction.git\n\n# Run GES_PPI\n# 1. All the required environments are in requirement.yml.\nconda env create -f requirement.yml\n\n# 2. To run the experiments, please refer to the commands below\n#    (taking OGBG-Code2 as an example):\npython main.py --configs configs/code2/gnn-transformer/no-virtual/run_2.yml --runs 5"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "From the paper's Discussion: thermodynamic measurements of proteins are scarce in current databases, which restricts the model's applicability to larger and more diverse datasets.",
+          "zh": "来自论文 Discussion：当前数据库中蛋白热力学测量数据稀缺，限制了模型向更大、更多样数据集的推广。"
+        },
+        {
+          "en": "Prediction accuracy may be sensitive to the quality of the 3D structures used, and ddG values differ between datasets because of diverse experimental conditions, which affects assessment and the validity of the predictions.",
+          "zh": "预测精度可能对所用三维结构的质量敏感；不同数据集的 ΔΔG 因实验条件各异而存在差异，会影响评估与结果的可信度。"
+        },
+        {
+          "en": "Mutation diversity in existing datasets is limited. Alanine scanning, for example, substitutes amino acids with alanine systematically, which identifies key residues but biases the data towards alanine substitutions and does not reflect the full range of natural substitutions.",
+          "zh": "现有数据集中的突变多样性有限。例如丙氨酸扫描系统性地将氨基酸替换为丙氨酸，虽能识别关键残基，却使数据偏向丙氨酸替换，无法反映自然界中全部替换类型。"
+        },
+        {
+          "en": "Train/test similarity: the authors aligned sequences with Protein BLAST around the mutated residue and its neighbours and removed highly similar test samples at 1%, 5% and 10% thresholds (Supplementary Tables S1, S2); accuracy dropped slightly but Rp stayed comparable to or better than the baselines. They note that similarity analysis is itself complex because of remote homology.",
+          "zh": "训练/测试相似性：作者围绕突变残基及其相邻残基用 Protein BLAST 做序列比对，并按 1%、5%、10% 阈值逐步剔除与训练集高度相似的测试样本（补充材料 Table S1、S2）；准确率略有下降，但 Rp 仍与基线相当或更好。作者同时指出，由于远缘同源的存在，相似性分析本身就很复杂。"
+        },
+        {
+          "en": "The model predicts free energy changes but, as the authors state, may not comprehensively capture the full range of PPI dynamics; multi-point mutation prediction in particular is described as leaving room for improvement.",
+          "zh": "模型预测的是自由能变化，但作者指出它未必能全面刻画 PPI 的全部动态；尤其是多点突变的预测仍有改进空间。"
+        },
+        {
+          "en": "Practical: no trained checkpoint is published in the sources read here, so the model has to be retrained. Running it requires a CUDA GPU (the paper used a GTX 3070 Ti) and a licensed Rosetta 3.13 installation for structure preparation, which is heavy preprocessing; inference costs about 16 s per mutant.",
+          "zh": "实践层面：本文所读来源中未发布训练好的权重，因此需要自行重新训练。运行需要 CUDA GPU（论文使用 GTX 3070 Ti），以及获得许可的 Rosetta 3.13 用于结构预处理，前处理成本较高；推理约为每个突变体 16 秒。"
+        },
+        {
+          "en": "Practical: the README's example command targets OGBG-Code2 under GraphTrans-style configs and does not show how to run ddG prediction, and the referenced requirement.yml is missing from the repository, so reproducing the environment and the reported runs needs contact with the authors.",
+          "zh": "实践层面：README 的示例命令指向 GraphTrans 风格配置下的 OGBG-Code2，并未展示如何运行 ΔΔG 预测，且其引用的 requirement.yml 在仓库中缺失，因此复现环境与论文中的实验需要与作者联系。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "S2648",
+      "description": {
+        "en": "Single-point mutations in globular proteins with experimentally determined effects, used for training and testing and for the ablation analysis.",
+        "zh": "球状蛋白中的单点突变，带有实验测定的效应，用于训练测试以及消融分析。"
+      },
+      "size": "2648 single-point mutations in 131 distinct globular proteins (as stated in paper)",
+      "role": {
+        "en": "training and benchmark; also the dataset used for the ablation study",
+        "zh": "训练与基准；同时作为消融实验所用数据集"
+      }
+    },
+    {
+      "name": "S3421",
+      "description": {
+        "en": "Single-point mutations identified experimentally, used for training and testing.",
+        "zh": "由实验鉴定的单点突变，用于训练与测试。"
+      },
+      "size": "3421 mutations in 150 proteins (as stated in paper)",
+      "role": {
+        "en": "training and benchmark",
+        "zh": "训练与基准"
+      }
+    },
+    {
+      "name": "S4169",
+      "description": {
+        "en": "Single-point mutations filtered from the SKEMPI 2.0 benchmark of changes in protein-protein binding energy, kinetics and thermodynamics upon mutation.",
+        "zh": "从 SKEMPI 2.0（记录突变引起的蛋白-蛋白结合能、动力学与热力学变化的基准）中筛选出的单点突变。"
+      },
+      "size": "4169 variants from 319 different complexes (as stated in paper)",
+      "url": "https://doi.org/10.1093/bioinformatics/bty635",
+      "role": {
+        "en": "training and benchmark",
+        "zh": "训练与基准"
+      }
+    },
+    {
+      "name": "M1101",
+      "description": {
+        "en": "Mixed set of single-point and multi-point mutations, from the MutaBind2 work.",
+        "zh": "单点与多点突变混合的数据集，来自 MutaBind2 的工作。"
+      },
+      "size": "1101 distinct data points (as stated in paper)",
+      "role": {
+        "en": "benchmark for single plus multi-point mutations",
+        "zh": "单点与多点混合突变的基准"
+      }
+    },
+    {
+      "name": "M1707",
+      "description": {
+        "en": "Multi-point mutations together with their corresponding reversed mutations in certain regions, from the MutaBind2 work; average around 3 mutations per entry.",
+        "zh": "多点突变及其在某些区域对应的反向突变，来自 MutaBind2 的工作；平均每条约 3 个突变。"
+      },
+      "size": "1707 in Table 1; the running text states 1337 variants (both figures appear in the paper)",
+      "role": {
+        "en": "benchmark for multi-point mutations",
+        "zh": "多点突变基准"
+      }
+    },
+    {
+      "name": "SARS-CoV-2 antibody set (case study)",
+      "description": {
+        "en": "Potent antibodies to SARS-CoV-2 S protein complexes, mainly identified from recovering patients; structures built by Rosetta3 comparative modelling because high-resolution structures were unavailable. Average around 11 mutations per entry.",
+        "zh": "针对 SARS-CoV-2 S 蛋白复合物的强效抗体，主要来自康复患者；由于缺少高分辨率结构，结构由 Rosetta3 的比较建模生成。平均每条约 11 个突变。"
+      },
+      "size": "Size not stated in the paper",
+      "role": {
+        "en": "case study only, not used for training",
+        "zh": "仅用于案例研究，不用于训练"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, pp.1-13: /mnt/user-data/uploads/DrugDiscoveryPlatform-HULAB/workbench/science/paper-sources/ges-ppi.pdf (full text extracted; p.4 also read as a page image)",
+    "README at https://github.com/Caiya-Zhang/GES_PPI_for_binding_affinity_prediction (raw main and master branches, identical)",
+    "LICENSE file in the repository (Apache License 2.0); repository main.py header; requirement.yml referenced by the README returns 404"
+  ]
+}

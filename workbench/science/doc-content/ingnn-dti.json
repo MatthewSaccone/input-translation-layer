@@ -1,0 +1,453 @@
+{
+  "id": "ingnn-dti",
+  "tagline": {
+    "en": "A drug-target interaction classifier that runs a nested graph neural network over both the molecular graph and an AlphaFold2-derived protein contact graph, with cross-attention weights offered as the interpretable part.",
+    "zh": "一个药物-靶点相互作用分类模型：在分子图和由 AlphaFold2 结构导出的蛋白接触图上同时运行嵌套图神经网络（NGNN），并以交叉注意力权重作为可解释部分。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES, target sequence, AlphaFold2 map",
+      "zh": "SMILES、靶点序列、接触图"
+    },
+    "outputs": {
+      "en": "Binding probability + attention",
+      "zh": "结合概率与注意力权重"
+    }
+  },
+  "paper": {
+    "title": "iNGNN-DTI: prediction of drug-target interaction with interpretable nested graph neural network and pretrained molecule models",
+    "authors": "Yan Sun, Yan Yi Li, Carson K Leung, Pingzhao Hu",
+    "venue": "Bioinformatics 40(3): btae135, 2024 (published 06 March 2024)",
+    "url": "https://doi.org/10.1093/bioinformatics/btae135",
+    "bibtex": "@article{sun2024ingnndti,\n  title   = {iNGNN-DTI: prediction of drug-target interaction with interpretable nested graph neural network and pretrained molecule models},\n  author  = {Sun, Yan and Li, Yan Yi and Leung, Carson K and Hu, Pingzhao},\n  journal = {Bioinformatics},\n  volume  = {40},\n  number  = {3},\n  pages   = {btae135},\n  year    = {2024},\n  doi     = {10.1093/bioinformatics/btae135}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Drug-target interaction (DTI) prediction asks which drugs bind which protein targets, and it is the step that decides what gets taken into the lab. The paper's abstract states the two problems it addresses. The first is interpretability: many existing deep models give a score without indicating which part of the molecule or which residues of the target drove it, which makes the prediction hard to act on. The second is data: labelled DTI pairs are limited, and models trained only on them generalize poorly, especially to drugs or targets that were never seen.",
+          "zh": "药物-靶点相互作用（DTI）预测要回答的是哪些药物能结合哪些蛋白靶点，而这一步直接决定了什么会被带进实验室。论文摘要指出它针对两个问题。第一是可解释性：许多现有深度模型只给出一个分数，却不指明是分子的哪一部分或靶点的哪些残基驱动了这个分数，使预测难以转化为行动。第二是数据：有标签的 DTI 配对数量有限，只靠它们训练的模型泛化很差，对从未见过的药物或靶点尤其如此。"
+        },
+        {
+          "en": "The response has three parts. For structure, the model represents both sides as graphs - the drug as its molecular graph and the target as a residue contact graph built from an AlphaFold2 predicted structure - and encodes them with a nested graph neural network (NGNN), which represents each node by a GNN run over that node's own rooted subgraph rather than by plain message passing, so substructures become first-class objects. For interaction, a cross-attention module (the attention-free transformer, AFT) relates drug substructures to target substructures, and its weights are what the paper offers as interpretation. For data scarcity, features from models pre-trained on large unlabelled corpora - Chemformer for molecules, ESM for proteins - are concatenated in alongside the graph features. Baselines are DeepDTA, ML-DTI, MolTrans and DGraphDTA (the last also given AlphaFold2 structures, so the structural input is not what separates it).",
+          "zh": "其应对方式有三部分。在结构上，模型把两侧都表示为图——药物用分子图，靶点用由 AlphaFold2 预测结构构建的残基接触图——并用嵌套图神经网络（NGNN）编码：NGNN 用一个在该节点自身的根子图上运行的 GNN 来表示每个节点，而不是普通的消息传递，从而让子结构成为一等对象。在相互作用上，一个交叉注意力模块（attention-free transformer，AFT）把药物子结构与靶点子结构关联起来，其权重即论文所提供的解释依据。在数据稀缺上，模型把在大规模无标签语料上预训练的模型特征拼接进来——分子侧用 Chemformer，蛋白侧用 ESM。对照方法为 DeepDTA、ML-DTI、MolTrans 与 DGraphDTA（后者同样被给予 AlphaFold2 结构，因此结构输入本身并不是区分二者的因素）。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above is the architecture diagram from the repository (figure/archi.png). Read it as four stages: build two graphs, encode each with an NGNN, relate them with cross-attention, then concatenate pre-trained embeddings and classify with an MLP.",
+          "zh": "上方方法图取自仓库中的架构图（figure/archi.png）。可以按四个阶段来读：先构建两张图，各自用 NGNN 编码，再用交叉注意力把二者关联，最后拼接预训练嵌入并由 MLP 分类。"
+        },
+        {
+          "en": "Graph construction. The drug graph comes from the SMILES string via RDKit, with a 78-dimensional feature vector per atom, following DGraphDTA. The target graph comes from the AlphaFold2 predicted structure: a binary contact map is formed by thresholding C-alpha distances at 8 angstroms, and each residue node carries residue physico-chemical properties plus a position probability matrix (PPM) derived from a multiple sequence alignment of that target. Supplementary Table S1 reports alternative contact-map thresholds, but that table was not reachable (see sources).",
+          "zh": "图的构建。药物图由 SMILES 经 RDKit 生成，每个原子一个 78 维特征向量，沿用 DGraphDTA 的做法。靶点图来自 AlphaFold2 预测结构：以 C-alpha 原子间距离 8 埃为阈值得到二值接触图，每个残基节点携带残基理化性质，以及由该靶点的多序列比对导出的位置概率矩阵（PPM）。论文称 Supplementary Table S1 给出了其他接触图阈值的结果，但该表无法获取（见 sources）。"
+        },
+        {
+          "en": "Nested GNN encoding. Instead of a node's representation being the result of k rounds of message passing, NGNN pools each node's representation from its k-hop rooted subgraph on top of a GCN base layer. A virtual node is added to carry global information between layers. Both the drug graph and the target graph go through this same k-subgraph extractor. The released code hardcodes k_hop = 2.",
+          "zh": "嵌套 GNN 编码。节点表示不是由 k 轮消息传递得到，而是在 GCN 基础层之上，从该节点的 k-hop 根子图中池化得到。层与层之间另加一个虚拟节点（virtual node）传递全局信息。药物图与靶点图都经过同一个 k-subgraph 提取器。已发布代码把 k_hop 硬编码为 2。"
+        },
+        {
+          "en": "Interaction and fusion. A cross attention-free transformer (cross-AFT) computes drug-target substructure interactions without the standard scaled dot-product attention, which is where the model's claimed interpretability comes from - the paper says the cross-attention weights indicate which substructures matter. In parallel, Chemformer (a BART-style model trained on over 100 million SMILES) gives a 512-dimensional drug embedding and ESM (a 34-layer transformer trained on 250 million protein sequences) gives a 768-dimensional target embedding; both are projected to 128 dimensions with a fully connected layer before fusion. The fused drug and target representations go into an MLP for the binary prediction.",
+          "zh": "相互作用与融合。交叉注意力自由变换器（cross-AFT）在不使用标准缩放点积注意力的前提下计算药物-靶点子结构之间的相互作用，这也是该模型所声称的可解释性来源——论文称交叉注意力权重指示了哪些子结构重要。与此并行，Chemformer（一个在超过 1 亿条 SMILES 上训练的 BART 式模型）给出 512 维药物嵌入，ESM（一个在 2.5 亿条蛋白序列上训练的 34 层 transformer）给出 768 维靶点嵌入；两者在融合前都经一层全连接投影到 128 维。融合后的药物与靶点表示送入 MLP 作二分类预测。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Evaluation protocol as printed in the paper: data split 7:1:2 into train/validation/test; five runs averaged with standard deviations; metrics AUROC, AUPRC, sensitivity and specificity.",
+          "zh": "论文给出的评测方案：数据按 7:1:2 划分为训练/验证/测试；五次运行取均值并报告标准差；指标为 AUROC、AUPRC、sensitivity 与 specificity。"
+        },
+        {
+          "en": "Baselines use the hyperparameters suggested in their original studies. DGraphDTA is given the same AlphaFold2 structures, so it is the structure-matched control.",
+          "zh": "基线方法使用其原始论文所建议的超参数。DGraphDTA 使用同一批 AlphaFold2 结构，因此它是结构输入一致的对照。"
+        },
+        {
+          "en": "The paper's own training hyperparameters (optimizer, learning rate, batch size, epochs, hardware) are in a part of the article that could not be read. The released main.py hardcodes lr 1e-4, batch_size 16, hidden_dim 256 and kernel_dim 3, and 50 epochs in the config - treat those as the code's settings rather than as the paper's reported settings.",
+          "zh": "论文自身的训练超参（优化器、学习率、batch size、epoch 数、硬件）位于无法读取的部分。已发布的 main.py 硬编码了 lr 1e-4、batch_size 16、hidden_dim 256、kernel_dim 3，config 中训练 50 个 epoch——这些应视为代码中的设置，而不是论文所报告的设置。"
+        },
+        {
+          "en": "Acknowledged code lineage (README): DeepPurpose, NestedGNN and aft-pytorch. The repository's dataset.py is essentially DeepPurpose's data loader, which explains the many unrelated loaders (HIV, solubility, BindingDB) it contains.",
+          "zh": "README 致谢的代码来源：DeepPurpose、NestedGNN 与 aft-pytorch。仓库中的 dataset.py 基本上就是 DeepPurpose 的数据加载器，这也解释了其中为何还有许多无关的加载函数（HIV、溶解度、BindingDB 等）。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The README gives no input specification at all - it lists dependencies and says 'python main.py'. The format below was read off the released code (load_graph_data.py and main.py), and it is more demanding than the paper's description implies. A SMILES string and a sequence are not enough.",
+          "zh": "README 完全没有给出输入规范——它只列出依赖并写了一句 python main.py。下面的格式是从已发布代码（load_graph_data.py 与 main.py）中读出的，而它比论文描述所暗示的要苛刻得多：仅有 SMILES 字符串和序列是不够的。"
+        },
+        {
+          "en": "Per-pair table. main.py reads train0.csv, val0.csv and test0.csv from a '5 fold' directory, and the dataset class indexes four columns: SMILES (the drug), target_id (the key used to find that target's structure and alignment files), target_seq (the amino-acid sequence) and y (the binary label). Commented-out alternatives in the code (Gene, Label, Target Sequence) suggest the column names changed during development, so a CSV from another repository will not load without renaming.",
+          "zh": "配对表。main.py 从一个名为「5 fold」的目录读取 train0.csv、val0.csv 与 test0.csv，数据集类按四个列名取值：SMILES（药物）、target_id（用于定位该靶点的结构与比对文件的键）、target_seq（氨基酸序列）、y（二值标签）。代码中被注释掉的备选列名（Gene、Label、Target Sequence）说明列名在开发过程中改过，因此来自其他仓库的 CSV 不重命名是无法加载的。"
+        },
+        {
+          "en": "Per-target files. For every distinct target_id the code needs two files that are not in the repository and not described in the README. First a contact map at <dataset>/alphafold/<target_id>.npy, loaded with np.load and thresholded with contact_map < 8. Second an alignment at <dataset>/aln/<target_id>.aln, from which PSSM_calculation builds the position probability matrix that becomes part of the residue node features. So running this model on a new target means obtaining an AlphaFold2 structure, converting it to a C-alpha distance matrix saved as .npy, and running a multiple sequence alignment - a substantial preprocessing pipeline the repository does not ship.",
+          "zh": "按靶点的文件。对每一个不同的 target_id，代码都需要两个仓库中并不存在、README 也未说明的文件。其一是接触图 <dataset>/alphafold/<target_id>.npy，用 np.load 读取并以 contact_map < 8 取阈值。其二是比对文件 <dataset>/aln/<target_id>.aln，PSSM_calculation 由它构建位置概率矩阵，并成为残基节点特征的一部分。因此要在新靶点上运行该模型，需要先取得 AlphaFold2 结构、把它转换成以 .npy 保存的 C-alpha 距离矩阵，并跑一次多序列比对——这是一条仓库没有提供的、相当可观的预处理流程。"
+        },
+        {
+          "en": "Pre-computed pre-trained features. The dataset class loads two NumPy dictionaries, unsup_feature/davis_protein_feature.npy and unsup_feature/davis_smiles_feature.npy, which hold the ESM and Chemformer embeddings. These are loaded unconditionally with the 'davis' filename regardless of which dataset is selected, and no script for generating them is included. All of these paths are hardcoded absolute paths under /home/yan/code/DTI/datasetDTI/, so they must be edited before anything will run.",
+          "zh": "预先算好的预训练特征。数据集类会加载两个 NumPy 字典 unsup_feature/davis_protein_feature.npy 与 unsup_feature/davis_smiles_feature.npy，其中存放 ESM 与 Chemformer 的嵌入。无论选择哪个数据集，这两个带 davis 文件名的文件都会被无条件加载，而仓库也没有提供生成它们的脚本。上述所有路径都是硬编码的绝对路径，位于 /home/yan/code/DTI/datasetDTI/ 下，必须先修改才能运行。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "# train0.csv / val0.csv / test0.csv - column names as indexed by load_graph_data.py\nSMILES,target_id,target_seq,y\nCC(=O)Oc1ccccc1C(=O)O,P00533,MRPSGTAGAALLALLAALCPASRALEEKKV,1\nCN1C=NC2=C1C(=O)N(C)C(=O)N2C,P00533,MRPSGTAGAALLALLAALCPASRALEEKKV,0\n\n# plus, for every distinct target_id, two files NOT shipped with the repository:\n#   <dataset>/alphafold/<target_id>.npy   contact / distance matrix, thresholded at < 8\n#   <dataset>/aln/<target_id>.aln         multiple sequence alignment, used to build the PPM/PSSM\n# plus pre-computed embedding dictionaries:\n#   unsup_feature/davis_protein_feature.npy   (ESM)\n#   unsup_feature/davis_smiles_feature.npy    (Chemformer)"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "Two things come out. The prediction itself is binary: for each drug-target pair, the MLP produces a score for 'binds' versus 'does not bind'. Because the paper reports AUROC, AUPRC, sensitivity and specificity, the score is a continuous value that is thresholded, not a hard label; the paper does not print the operating threshold used for the sensitivity and specificity figures.",
+          "zh": "输出有两部分。预测本身是二分类的：对每个药物-靶点对，MLP 给出「结合」与「不结合」的分数。由于论文报告 AUROC、AUPRC、sensitivity 与 specificity，可知该分数是一个被阈值化的连续值，而不是硬标签；论文没有给出计算 sensitivity 与 specificity 时所用的具体阈值。"
+        },
+        {
+          "en": "The second output is the cross-attention weight matrix from the cross-AFT module, over drug atoms/substructures against target residues/substructures. The abstract states that these weights 'provide interpretability' and can indicate which substructures of the drug and the target contribute to the interaction. The section of the article that actually shows this - the interpretability case study - was not reachable, so this page cannot tell you how well the attention maps line up with known binding sites or how they should be visualized. Treat the attention output as a hypothesis generator rather than as a validated binding-site predictor.",
+          "zh": "第二部分输出是 cross-AFT 模块给出的交叉注意力权重矩阵，维度为药物原子/子结构对靶点残基/子结构。摘要称这些权重「提供可解释性」，可指示药物与靶点中的哪些子结构对相互作用有贡献。但真正展示这一点的部分——可解释性案例研究——无法获取，因此本页无法说明注意力图与已知结合位点的吻合程度，也无法说明应如何可视化。应把注意力输出当作假设生成的线索，而不是经过验证的结合位点预测。"
+        },
+        {
+          "en": "The released code writes nothing user-facing: main.py calls model.train(train, val, test, ...) and the config sets result_folder = 'result'. There is no predict script, no checkpoint loading path and no exported prediction file format in the repository.",
+          "zh": "已发布代码没有面向用户的输出：main.py 只调用 model.train(train, val, test, ...)，config 中设置 result_folder = 'result'。仓库里没有预测脚本、没有加载权重的入口，也没有导出预测结果的文件格式。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Three standard DTI benchmarks, with sizes as printed in Table 1 of the paper. Davis is small in drugs but dense and heavily imbalanced; KIBA is the largest by interaction count; BIOSNAP is the only roughly balanced one, and only because its negatives were constructed. Label definitions differ per dataset and are worth keeping straight: Davis uses pKd >= 7 as binding, KIBA uses a threshold of 12.1 on the KIBA score, and BIOSNAP contains only positive pairs so negatives were randomly sampled (the paper notes some negative pairs were removed during preprocessing, which is why BIOSNAP's positive and negative counts are not exactly equal).",
+          "zh": "三个标准 DTI 基准，规模按论文 Table 1 所印。Davis 的药物数很少但配对密集且类别严重不平衡；KIBA 的相互作用总数最多；BIOSNAP 是唯一大致平衡的，而这仅因为它的负样本是构造出来的。各数据集的标签定义不同，值得分清：Davis 以 pKd >= 7 判为结合，KIBA 在 KIBA 分数上取阈值 12.1，BIOSNAP 只含正样本因此负样本是随机采样的（论文提到预处理中剔除了部分负样本对，这也是 BIOSNAP 的正负样本数并不完全相等的原因）。"
+        },
+        {
+          "en": "All three are split 7:1:2 into training, validation and test, and every reported number is the mean of five independent runs. The paper also reports an experiment with unseen drugs or unseen targets, which is the harder and more realistic setting; its numbers are in a part of the article that could not be read. The released code gives an indirect hint that this split existed - the processed-file directory is named 'DAVIS_unseen_prot/' - but the code organizes the data as five folds (train0..train4 in a '5 fold' directory), which does not match the 7:1:2 split described in the paper.",
+          "zh": "三者都按 7:1:2 划分为训练/验证/测试，所报告的每个数值都是五次独立运行的均值。论文还报告了一项针对未见药物或未见靶点的实验，这是更难也更贴近现实的设定；其具体数值位于无法读取的部分。已发布代码留下了该划分存在过的间接线索——处理后文件的目录名为「DAVIS_unseen_prot/」——但代码把数据组织为五折（「5 fold」目录下的 train0..train4），这与论文所述的 7:1:2 划分并不一致。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Drugs",
+            "zh": "药物数"
+          },
+          {
+            "en": "Proteins",
+            "zh": "蛋白数"
+          },
+          {
+            "en": "Interactions",
+            "zh": "相互作用数"
+          },
+          {
+            "en": "Positives / negatives",
+            "zh": "正 / 负样本"
+          },
+          {
+            "en": "Label rule",
+            "zh": "标签规则"
+          }
+        ],
+        "rows": [
+          [
+            "Davis",
+            "68",
+            "442",
+            "30,056",
+            "1,506 / 28,550",
+            {
+              "en": "pKd >= 7 counts as binding",
+              "zh": "pKd >= 7 判为结合"
+            }
+          ],
+          [
+            "KIBA",
+            "2,068",
+            "229",
+            "118,254",
+            "22,729 / 95,525",
+            {
+              "en": "KIBA score threshold 12.1",
+              "zh": "KIBA 分数阈值 12.1"
+            }
+          ],
+          [
+            "BIOSNAP",
+            "4,510",
+            "2,180",
+            "27,428",
+            "13,817 / 13,611",
+            {
+              "en": "Positives only in the source; negatives randomly sampled, some removed in preprocessing",
+              "zh": "原始数据只有正样本；负样本随机采样，预处理中剔除了一部分"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 4 of the paper is the main comparison against DeepDTA, ML-DTI, MolTrans and DGraphDTA. iNGNN-DTI has the highest AUROC and AUPRC on all three datasets, but the size of the win differs enormously between them, and reading only the AUROC column would be misleading.",
+          "zh": "论文 Table 4 是与 DeepDTA、ML-DTI、MolTrans、DGraphDTA 的主要对比。iNGNN-DTI 在三个数据集上的 AUROC 与 AUPRC 都是最高，但领先幅度在数据集之间差别极大，只看 AUROC 一列会得出误导性的结论。"
+        },
+        {
+          "en": "The substantial result is on Davis, where AUPRC rises from 0.382 to 0.473, a 23.8% relative gain, while AUROC moves only from 0.910 to 0.931 (2.3%). Davis is the most imbalanced of the three (1,506 positives against 28,550 negatives), which is exactly the regime where AUROC is optimistic and AUPRC is the informative metric, so this is the result that carries weight. On KIBA the margins are small - AUROC 0.912 to 0.915 (0.3%) and AUPRC 0.743 to 0.753 (1.3%) - and the structure-matched baseline DGraphDTA actually has the better specificity (0.784 against 0.779). On BIOSNAP AUROC improves 2.3% (0.913 to 0.934) and AUPRC 2.4% (0.917 to 0.939).",
+          "zh": "真正有分量的结果在 Davis：AUPRC 从 0.382 升到 0.473，相对提升 23.8%，而 AUROC 只从 0.910 升到 0.931（2.3%）。Davis 是三者中最不平衡的（1,506 个正样本对 28,550 个负样本），恰恰是 AUROC 偏乐观、AUPRC 才有信息量的情形，因此这个结果最值得重视。在 KIBA 上差距很小——AUROC 从 0.912 到 0.915（0.3%）、AUPRC 从 0.743 到 0.753（1.3%）——而结构输入一致的基线 DGraphDTA 的 specificity 反而更好（0.784 对 0.779）。在 BIOSNAP 上 AUROC 提升 2.3%（0.913 到 0.934）、AUPRC 提升 2.4%（0.917 到 0.939）。"
+        },
+        {
+          "en": "One inconsistency between the paper's own text and its table: the Davis AUPRC baseline is quoted as 0.382 in the Results text but ML-DTI's row in Table 4 reads 0.381. The difference is immaterial but worth knowing if you reproduce the percentages. The ablation study and the unseen-drug / unseen-target results are in parts of the article that could not be read, so this page cannot say how much of the gain comes from the NGNN, how much from the cross-AFT and how much from the pre-trained embeddings.",
+          "zh": "论文正文与表格之间有一处不一致：Davis 的 AUPRC 基线在 Results 正文中写作 0.382，而 Table 4 中 ML-DTI 一行为 0.381。差异无关紧要，但如果你要复算百分比，值得知道。消融实验以及未见药物/未见靶点的结果位于无法读取的部分，因此本页无法说明增益中有多少来自 NGNN、多少来自 cross-AFT、多少来自预训练嵌入。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "iNGNN-DTI AUROC",
+            "zh": "iNGNN-DTI AUROC"
+          },
+          {
+            "en": "iNGNN-DTI AUPRC",
+            "zh": "iNGNN-DTI AUPRC"
+          },
+          {
+            "en": "Sensitivity / Specificity",
+            "zh": "Sensitivity / Specificity"
+          },
+          {
+            "en": "Best baseline",
+            "zh": "最优基线"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          }
+        ],
+        "rows": [
+          [
+            "Davis",
+            "0.931 ± 0.0027",
+            "0.473 ± 0.0167",
+            "0.922 ± 0.0155 / 0.802 ± 0.0240",
+            "ML-DTI: AUROC 0.910 ± 0.0034, AUPRC 0.381 ± 0.0247, Sn 0.895 ± 0.0034, Sp 0.795 ± 0.0183",
+            "Table 4"
+          ],
+          [
+            "KIBA",
+            "0.915 ± 0.0016",
+            "0.753 ± 0.0071",
+            "0.888 ± 0.0107 / 0.779 ± 0.0146",
+            "DGraphDTA: AUROC 0.911 ± 0.0004, AUPRC 0.739 ± 0.0043, Sn 0.881 ± 0.0183, Sp 0.784 ± 0.0277 (better Sp than iNGNN-DTI)",
+            "Table 4"
+          ],
+          [
+            "BIOSNAP",
+            "0.934 ± 0.0021",
+            "0.939",
+            {
+              "en": "Not readable - the BIOSNAP row of Table 4 was cut off in the accessible text",
+              "zh": "无法读取——可访问文本中 Table 4 的 BIOSNAP 行被截断"
+            },
+            "Best baseline AUROC 0.913, AUPRC 0.917 (model name not readable)",
+            "Table 4 and Results 3.1 text"
+          ],
+          [
+            "Relative gains as stated in the text",
+            "AUROC: Davis +2.3%, BIOSNAP +2.3%, KIBA +0.3%",
+            "AUPRC: Davis +23.8%, BIOSNAP +2.4%, KIBA +1.3%",
+            "-",
+            "-",
+            "Results 3.1"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform. Open the model page and use the Demo tab to see the request format for this model, then use \"Export request JSON\" to copy that request. The platform cannot run this model. Every model page, this one included, shows an interface preview whose outputs are illustrative placeholders, not predictions - do not read a number from the preview as a binding probability for your pair.",
+          "zh": "在本平台上。打开模型页面，在 Demo 标签页查看该模型的请求格式，再用「Export request JSON」把请求导出。本平台无法实际运行该模型。所有模型页面（包括本页）展示的都是界面预览，其输出是示意性的占位数据而非预测结果——请不要把预览里的数字当成你那一对药物-靶点的结合概率。"
+        },
+        {
+          "en": "Locally. The README's entire run instruction is 'python main.py', and the environment section is a bare dependency list with no versions except Python 3.8. That command will not work as published, and it is worth being explicit about why. The repository contains code only: no data directory, no AlphaFold2 contact maps, no alignment files, no pre-computed Chemformer/ESM feature dictionaries and no trained weights. Every data path in load_graph_data.py is an absolute path under /home/yan/code/DTI/datasetDTI/, so each one has to be edited. main.py also pins CUDA_VISIBLE_DEVICES to device '1' at import time, and its two outer loops are written as 'for j in [0]' and 'for i in [0]', meaning it trains exactly one fold of Davis - not the three datasets or the five runs the paper reports. Reproducing the paper's table requires widening those loops and supplying the per-dataset features yourself.",
+          "zh": "在本地运行。README 的全部运行说明就是 python main.py，环境部分只是一个没有版本号的依赖清单（唯一的版本信息是 Python 3.8）。这条命令按原样是跑不起来的，原因值得说清楚。仓库只包含代码：没有数据目录、没有 AlphaFold2 接触图、没有比对文件、没有预先算好的 Chemformer/ESM 特征字典，也没有训练好的权重。load_graph_data.py 中所有数据路径都是 /home/yan/code/DTI/datasetDTI/ 下的绝对路径，每一个都必须修改。main.py 还在 import 阶段把 CUDA_VISIBLE_DEVICES 固定为设备「1」，并且两层外循环写成 for j in [0] 与 for i in [0]，也就是只训练 Davis 的一折——既不是论文报告的三个数据集，也不是五次运行。要复现论文表格，需要自行放宽这些循环并自备各数据集的特征文件。"
+        },
+        {
+          "en": "The repository has no LICENSE file, so reuse terms are unstated. The paper itself is published under CC BY, but that covers the article, not the code.",
+          "zh": "仓库中没有 LICENSE 文件，因此复用条款未作说明。论文本身以 CC BY 发布，但这只覆盖文章，不覆盖代码。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Dependencies listed in the README, no versions given: descriptastorus, matplotlib, networkx, numpy, pandas, prettytable, rdkit, Requests, scikit_learn, scipy, subword_nmt, torch, torch_geometric, torchvision. Python 3.8.",
+          "zh": "README 列出的依赖（未给版本）：descriptastorus、matplotlib、networkx、numpy、pandas、prettytable、rdkit、Requests、scikit_learn、scipy、subword_nmt、torch、torch_geometric、torchvision。Python 3.8。"
+        },
+        {
+          "en": "Note that neither Chemformer nor ESM appears in the dependency list, consistent with the code expecting their embeddings to be pre-computed elsewhere into .npy dictionaries.",
+          "zh": "注意依赖清单里既没有 Chemformer 也没有 ESM，这与代码预期其嵌入已在别处算好并保存为 .npy 字典相一致。"
+        },
+        {
+          "en": "Minimum work to get it running (inferred): edit the four hardcoded paths and the CUDA device in load_graph_data.py and main.py; build <dataset>/alphafold/<target_id>.npy contact matrices from AlphaFold2 structures; build <dataset>/aln/<target_id>.aln alignments; generate the Chemformer and ESM embedding dictionaries; arrange train0/val0/test0.csv with columns SMILES, target_id, target_seq, y.",
+          "zh": "让它跑起来所需的最小工作量（推断）：修改 load_graph_data.py 与 main.py 中的四处硬编码路径与 CUDA 设备号；用 AlphaFold2 结构生成 <dataset>/alphafold/<target_id>.npy 接触矩阵；生成 <dataset>/aln/<target_id>.aln 比对文件；生成 Chemformer 与 ESM 的嵌入字典；按 SMILES、target_id、target_seq、y 四列准备 train0/val0/test0.csv。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# --- From the README, verbatim (this is all it provides) ---\n# Python 3.8; install the listed dependencies, then:\npython main.py\n\n# --- What actually has to be changed first (read off the released code) ---\n# main.py line 2:          os.environ['CUDA_VISIBLE_DEVICES'] = \"1\"\n# main.py:                 dataFolder = ['datasetDTI/DAVIS/5 fold/', 'datasetDTI/BIOSNAP/5 fold/', 'datasetDTI/KIBA/5 fold/']\n# main.py:                 for j in [0]:   # dataset index  -> Davis only\n#                            for i in [0]: # fold index     -> fold 0 only\n# load_graph_data.py:      root='/home/yan/code/DTI/datasetDTI'\n#                          self.msa_path     = '/home/yan/code/DTI/datasetDTI/' + dataset + '/aln'\n#                          self.contact_path = '/home/yan/code/DTI/datasetDTI/' + dataset + '/alphafold'\n#                          self.protein_feature = np.load('.../unsup_feature/davis_protein_feature.npy', allow_pickle=True).item()\n#                          self.drug_feature    = np.load('.../unsup_feature/davis_smiles_feature.npy',  allow_pickle=True).item()\n#                          self.k_hop = 2"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "paragraphs": [
+        {
+          "en": "First, a limitation of this page rather than of the model: the paper's own conclusion and limitations section could not be read. The publisher's article page served only the abstract, introduction, methods through Section 2.4 and part of Section 3.1 with Table 4; the PMC copy was behind a browser check and the Europe PMC full-text service was not reachable from this environment. Everything below is therefore drawn from the parts of the article that were readable and from the released code, and nothing here should be presented as the authors' own stated limitations.",
+          "zh": "首先要说明的是本页的局限，而非模型的局限：论文自己的结论与局限部分无法读取。出版方的文章页面只提供了摘要、引言、方法（至 2.4 节）以及 3.1 节的部分内容和 Table 4；PMC 版本被浏览器校验拦住，Europe PMC 的全文服务在本环境下无法访问。因此以下内容均取自可读部分与已发布代码，不应被当作作者本人陈述的局限。"
+        },
+        {
+          "en": "The heaviest practical limitation is the input pipeline. The model does not take a SMILES string and a sequence: every target needs an AlphaFold2 structure converted to a contact matrix and a multiple sequence alignment, and both drug and target need embeddings from Chemformer and ESM. None of these artefacts are in the repository, and no scripts to produce them are either. For a target with no AlphaFold2 model, or whose structure is unreliable, there is no documented fallback. Note also that the contact map is a static single structure, so conformational change and induced fit are outside what the representation can express (inferred).",
+          "zh": "最重的实际局限在输入流程。该模型并不是「给一个 SMILES 和一条序列」就能用：每个靶点都需要一份转换为接触矩阵的 AlphaFold2 结构，以及一次多序列比对；药物与靶点两侧还都需要 Chemformer 与 ESM 的嵌入。这些产物仓库里一个都没有，生成它们的脚本也没有。对于没有 AlphaFold2 模型、或结构可靠性不足的靶点，文档中没有给出替代方案。另外，接触图取自单一静态结构，因此构象变化与诱导契合不在该表示能力范围之内（推断）。"
+        },
+        {
+          "en": "The gains are also narrower than the headline suggests. The large improvement is on Davis AUPRC (+23.8%); on KIBA the AUROC margin over DGraphDTA is 0.3% and DGraphDTA has the better specificity. Davis has only 68 drugs and 442 proteins, so a result driven mainly by that dataset says less about chemical breadth than the interaction count might suggest. And because the ablation table was unreachable, there is no way from here to attribute the improvement to the NGNN rather than to the pre-trained embeddings, which are a known strong baseline on their own.",
+          "zh": "收益也比标题所示更窄。显著的提升在 Davis 的 AUPRC（+23.8%）；在 KIBA 上相对 DGraphDTA 的 AUROC 差距只有 0.3%，且 DGraphDTA 的 specificity 更好。Davis 只有 68 个药物与 442 个蛋白，因此一个主要由该数据集驱动的结果，对化学空间广度的说明力远不如相互作用总数所暗示的那样强。又因为消融表格无法获取，从这里无法判断提升究竟来自 NGNN，还是来自预训练嵌入——后者本身就是一个已知很强的基线。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "No released weights. The repository ships no checkpoint and no prediction script, so using the model at all means training it from scratch on data you assemble yourself.",
+          "zh": "没有发布权重。仓库既无 checkpoint 也无预测脚本，因此要用这个模型，就意味着在你自己组装的数据上从头训练。"
+        },
+        {
+          "en": "No LICENSE file in the repository, so the reuse terms for the code are unstated. The article is CC BY, but that does not extend to the code.",
+          "zh": "仓库中没有 LICENSE 文件，因此代码的复用条款未作说明。文章为 CC BY，但这并不延伸到代码。"
+        },
+        {
+          "en": "The code as published trains one fold of Davis only (for j in [0], for i in [0]) and hardcodes GPU device 1, so a naive 'python main.py' neither reproduces the paper nor fails informatively.",
+          "zh": "已发布的代码只训练 Davis 的一折（for j in [0]、for i in [0]），并把 GPU 设备号硬编码为 1；因此直接执行 python main.py 既不能复现论文，也不会给出有用的报错。"
+        },
+        {
+          "en": "Code/paper mismatch on the splits: the paper describes a 7:1:2 split with five runs, while the code reads a '5 fold' directory with train0..trainN files. Which protocol produced the published numbers cannot be determined from the repository.",
+          "zh": "代码与论文在数据划分上不一致：论文描述的是 7:1:2 划分、五次运行，而代码读取的是「5 fold」目录下的 train0..trainN 文件。已发表数值究竟由哪种方案产生，无法从仓库中判定。"
+        },
+        {
+          "en": "Code/paper mismatch on features: the paper describes PPM features from multiple sequence alignment, and the code implements this as PSSM_calculation over per-target .aln files - a dependency the paper's description does not make obvious and that the README does not mention at all.",
+          "zh": "代码与论文在特征上的不一致：论文描述的是由多序列比对得到的 PPM 特征，代码则以 PSSM_calculation 在每个靶点的 .aln 文件上实现——这一依赖在论文描述中并不明显，README 更是完全没有提到。"
+        },
+        {
+          "en": "The pre-computed feature dictionaries are loaded with 'davis' in the filename regardless of the dataset selected, which looks like a bug for KIBA and BIOSNAP runs (inferred).",
+          "zh": "预计算特征字典无论选择哪个数据集都按带 davis 的文件名加载，这在跑 KIBA 与 BIOSNAP 时看起来是一个 bug（推断）。"
+        },
+        {
+          "en": "Interpretability is asserted through the cross-attention weights, but the case study demonstrating it was not readable here, so the quality of the attention maps is unverified from this page's sources.",
+          "zh": "可解释性是通过交叉注意力权重来主张的，但展示这一点的案例研究在本页来源中无法读取，因此注意力图的质量在本页所依据的资料范围内未经验证。"
+        },
+        {
+          "en": "GPU required in practice: NGNN over k-hop subgraphs for both graphs, plus two transformer encoders, is not a CPU workload (inferred).",
+          "zh": "实际上需要 GPU：在两张图上都做 k-hop 子图的 NGNN，再加两个 transformer 编码器，不是 CPU 能承担的负载（推断）。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "Davis",
+      "description": {
+        "en": "A kinase inhibitor dataset of drug-target dissociation constants, binarized at pKd >= 7. Only 68 distinct drugs against 442 proteins, and heavily imbalanced (1,506 positives, 28,550 negatives), which is why AUPRC is the metric to read on this set.",
+        "zh": "一个激酶抑制剂数据集，记录药物-靶点解离常数，以 pKd >= 7 二值化。仅含 68 个不同药物、442 个蛋白，且类别严重不平衡（1,506 正、28,550 负），因此在该集上应以 AUPRC 为主要指标。"
+      },
+      "size": "68 drugs, 442 proteins, 30,056 interactions (1,506 positive / 28,550 negative), as stated in Table 1",
+      "role": {
+        "en": "Benchmark; also the only dataset the released main.py is configured to train on",
+        "zh": "基准数据集；同时也是已发布 main.py 唯一配置为训练的数据集"
+      }
+    },
+    {
+      "name": "KIBA",
+      "description": {
+        "en": "A kinase inhibitor bioactivity dataset whose KIBA score integrates several assay types; binding is defined by a threshold of 12.1. The largest of the three by interaction count, and the dataset where iNGNN-DTI's margin over the baselines is smallest.",
+        "zh": "一个激酶抑制剂生物活性数据集，其 KIBA 分数整合了多种实验类型；以阈值 12.1 判定结合。三者中相互作用总数最多，也是 iNGNN-DTI 相对基线优势最小的数据集。"
+      },
+      "size": "2,068 drugs, 229 proteins, 118,254 interactions (22,729 positive / 95,525 negative), as stated in Table 1",
+      "role": {
+        "en": "Benchmark",
+        "zh": "基准数据集"
+      }
+    },
+    {
+      "name": "BIOSNAP",
+      "description": {
+        "en": "A drug-target interaction network in which the source data contains positive pairs only; negatives were randomly sampled to build a roughly balanced set, with some negative pairs removed during preprocessing. The most balanced of the three and the one with the broadest protein coverage.",
+        "zh": "一个药物-靶点相互作用网络，其源数据只含正样本对；负样本通过随机采样构建以得到大致平衡的数据集，预处理中剔除了部分负样本对。三者中最平衡、蛋白覆盖面最广的一个。"
+      },
+      "size": "4,510 drugs, 2,180 proteins, 27,428 interactions (13,817 positive / 13,611 negative), as stated in Table 1",
+      "role": {
+        "en": "Benchmark",
+        "zh": "基准数据集"
+      }
+    },
+    {
+      "name": "AlphaFold2 predicted structures",
+      "description": {
+        "en": "Not a benchmark but a required auxiliary input: the paper builds each target graph from an AlphaFold2 predicted structure, thresholding C-alpha distances at 8 angstroms to get a binary contact map. The structures themselves are not distributed with the repository.",
+        "zh": "它不是基准，而是必需的辅助输入：论文用 AlphaFold2 预测结构构建每个靶点图，以 C-alpha 距离 8 埃为阈值得到二值接触图。这些结构本身并未随仓库发布。"
+      },
+      "size": "One structure per distinct target in each dataset",
+      "role": {
+        "en": "Target graph construction for iNGNN-DTI and for the DGraphDTA baseline",
+        "zh": "用于 iNGNN-DTI 以及 DGraphDTA 基线的靶点图构建"
+      }
+    }
+  ],
+  "sources": [
+    "Publisher article page https://academic.oup.com/bioinformatics/article/40/3/btae135/7625792 - readable portion only: title, authors, abstract, introduction, Methods through Section 2.4 (drug graphs, target graphs, NGNN k-subgraph extractor, cross-AFT, pretrained models, prediction, baselines, evaluation), Table 1 (dataset statistics), Results Section 3.1 and the visible rows of Table 4, Availability and implementation statement",
+    "NOT reachable, and therefore not documented here: the article's ablation study, the unseen-drug / unseen-target experiment, the interpretability case study, the Conclusion and limitations sections, the paper's training hyperparameters, the full BIOSNAP row of Table 4, and Supplementary Table S1. The publisher page is truncated after Table 4; the PMC copies (PMC10957515, pmc.ncbi.nlm.nih.gov) returned a browser-verification interstitial, and the Europe PMC full-text API was blocked by the network policy of this environment. There is no local PDF for this model.",
+    "README at https://github.com/syan1992/iNGNN-DTI (raw at https://raw.githubusercontent.com/syan1992/iNGNN-DTI/master/README.md; the /main/ branch does not exist): introduction, architecture figure, environment dependency list, 'python main.py', acknowledgements",
+    "Repository source read directly to document the real input format and the code/paper differences: main.py (CUDA device, dataFolder list, 'for j in [0]' / 'for i in [0]', param_list, config), load_graph_data.py (DTADataset hardcoded /home/yan/... paths, msa_path, contact_path, unsup_feature .npy dictionaries, k_hop = 2, target_to_graph contact threshold < 8, target_to_feature reading <target_key>.aln, PSSM_calculation, columns SMILES / target_id / target_seq / y), dataset.py (DeepPurpose-derived loaders)",
+    "Repository root file listing checked via https://github.com/syan1992/iNGNN-DTI - code files only; no data directory, no model weights, no LICENSE file"
+  ]
+}

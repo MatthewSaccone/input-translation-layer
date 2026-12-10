@@ -1,0 +1,451 @@
+{
+  "id": "mtb-cgip-pred",
+  "tagline": {
+    "en": "A multi-label D-MPNN that predicts, from structure alone, which of 13 functional gene clusters of Mycobacterium tuberculosis a compound inhibits, as a hypothesis about its mechanism of action.",
+    "zh": "一个多标签 D-MPNN，仅凭分子结构预测化合物会抑制结核分枝杆菌 13 个功能基因簇中的哪些，从而给出其作用机制的假设。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES CSV plus RDKit descriptor .npz",
+      "zh": "CSV 加描述符 .npz"
+    },
+    "outputs": {
+      "en": "13 cluster probabilities, thresholded",
+      "zh": "13 个基因簇概率，按阈值判定"
+    }
+  },
+  "paper": {
+    "title": "Deep learning-driven prediction of drug mechanism of action from large-scale chemical-genetic interaction profiles",
+    "authors": "Chengyou Liu, Andrew M. Hogan, Hunter Sturm, Mohd Wasif Khan, Md. Mohaiminul Islam, A. S. M. Zisanur Rahman, et al.",
+    "venue": "Journal of Cheminformatics 14:12, 2022",
+    "url": "https://doi.org/10.1186/s13321-022-00596-6",
+    "bibtex": "@article{liu2022mtbcgip,\n  title   = {Deep learning-driven prediction of drug mechanism of action from large-scale chemical-genetic interaction profiles},\n  author  = {Liu, Chengyou and Hogan, Andrew M. and Sturm, Hunter and Khan, Mohd Wasif and Islam, Md. Mohaiminul and Rahman, A. S. M. Zisanur and Davis, Rebecca and Cardona, Silvia T. and Hu, Pingzhao},\n  journal = {Journal of Cheminformatics},\n  volume  = {14},\n  pages   = {12},\n  year    = {2022},\n  doi     = {10.1186/s13321-022-00596-6}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Chemical-genetic interaction profiling measures how susceptible a panel of mutants, each depleted in a specific gene product, is to each compound in a library. The logic is that lowering the dose of a biological macromolecule - for instance in a knockdown mutant - changes how the cell responds to chemicals that interact with that macromolecule directly or indirectly. The full set of such changes is a chemical-genetic interaction profile (CGIP), a fingerprint that can be used to characterize a compound's mechanism of action (MOA), and sometimes to identify its target.",
+          "zh": "化学-遗传互作图谱（CGIP）衡量的是：一组各自缺失某个特定基因产物的突变株，对化合物库中每个化合物的敏感程度如何。其原理是，降低某个生物大分子的剂量——例如在敲低突变株中——会改变细胞对那些直接或间接与该大分子相互作用的化学物质的响应。所有这些变化的集合构成一个化学-遗传互作图谱，可作为指纹用于刻画化合物的作用机制（MOA），有时还能确定其靶点。"
+        },
+        {
+          "en": "The method works but is out of reach for an ordinary bioscience laboratory: it needs large-scale genetic manipulation to build the mutant library plus robotics or next-generation sequencing to screen drugs against that collection. The authors' response is to learn the profile instead of measuring it. They take an existing large-scale M. tuberculosis chemical-genetic dataset and train a graph convolutional model to predict the profile from the molecular structure, so a virtual library can be annotated with candidate MOAs without any new screening. They use a directed message-passing neural network (D-MPNN) rather than a descriptor-based model because GCNs operate on the molecular graph directly and so build representations more flexibly; prior work has reported that learnable featurization generally beats fixed descriptors and that graph-based architectures do better on multi-task or larger data.",
+          "zh": "这种方法有效，但普通生物实验室难以企及：它需要大规模遗传操作来构建突变株库，还需要机器人平台或二代测序来把药物逐一筛过该菌株集合。作者的应对思路是「学出」图谱而不是「测出」图谱。他们取用已有的大规模结核分枝杆菌化学-遗传数据，训练一个图卷积模型，从分子结构直接预测图谱，从而在不做任何新筛选的情况下为虚拟化合物库标注候选作用机制。他们选用有向消息传递神经网络（D-MPNN）而非描述符模型，因为图卷积网络直接作用于分子图，构建表示更灵活；已有工作报告，可学习的特征化总体上优于固定描述符，且图结构架构在多任务或更大规模数据上表现更好。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above (Fig 1 of the paper) lays out the framework in three parts, and the order matters: the gene-side clustering happens first and defines the prediction targets, then the molecule-side model is trained against those targets, and finally the trained model is applied to externally curated inhibitors.",
+          "zh": "上方方法图（论文 Fig 1）把框架分为三部分，且顺序本身很重要：先在基因一侧做聚类，由此定义预测目标；再在分子一侧针对这些目标训练模型；最后把训练好的模型用于外部整理的抑制剂集合。"
+        },
+        {
+          "en": "Step one, gene clustering. The 152 hypomorphs are named by the knocked-down essential gene, and 152 separate targets would be laborious to learn and hard to interpret, with no guarantee of correlation between them. So genes are grouped by biological function - and deliberately not by their Z-score values, for two stated reasons: to bring in external biological knowledge, and to avoid using the Z-scores twice (clustering and then training), which would amplify any experimental artifacts in the data. Because M. tuberculosis is not among the 20 organisms Bioconductor's OrgDb covers, the clustering runs through the better-annotated E. coli K12 homologs.",
+          "zh": "第一步，基因聚类。152 个 hypomorph 以被敲低的必需基因命名；若当成 152 个独立目标，既难学也难解释，且无法保证彼此相关。因此按生物学功能对基因分组——并且有意不按 Z-score 分组，论文给出两条理由：一是引入外部生物学知识，二是避免对 Z-score 使用两次（先聚类再训练），否则会放大数据中可能存在的实验假象。由于 Bioconductor 的 OrgDb 所覆盖的 20 种生物不含结核分枝杆菌，聚类改走注释更完善的 E. coli K12 同源基因这条路。"
+        },
+        {
+          "en": "Step two, the model. Molecules go in as graphs with atom features xv and edge features evw; D-MPNN passes messages along directed bonds rather than atoms, which avoids unnecessary loops in message passing and yields a more informative and more efficient molecular representation. Because message passing alone struggles when the dataset is small - the paper notes risk of overfitting, and that local information is hard to propagate to the whole graph in T iterations - 200 RDKit molecular descriptors are concatenated with the graph representation at the readout phase. They are normalized by cumulative density functions first so that wide-range features do not dominate the prediction. The last layer is a vector with one unit per gene cluster; the multi-label problem is treated as 13 parallel binary classifications via a sigmoid and binary cross-entropy loss.",
+          "zh": "第二步，模型。分子以图的形式输入，带原子特征 xv 与边特征 evw；D-MPNN 沿有向键而非原子传递消息，避免消息传递中不必要的环路，得到信息量更大、效率更高的分子表示。由于单靠消息传递在数据量不足时表现不佳——论文指出存在过拟合风险，且在 T 次迭代内局部信息难以传播到整张图——因此在读出阶段把 200 个 RDKit 分子描述符与图表示拼接。这些描述符先按累积分布函数（CDF）归一化，以免取值范围大的特征主导预测。最后一层是一个向量，每个基因簇对应一个输出单元；多标签问题通过 sigmoid 与二元交叉熵损失，被当作 13 个并行的二分类处理。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Homology search: BLAST protein-protein alignment of M. tuberculosis H37Rv (RefSeq NC_000962.3) against E. coli K12 (RefSeq NC_000913.3) at E-value < 0.01, giving 122 homologous E. coli genes.",
+          "zh": "同源搜索：用 BLAST 对 M. tuberculosis H37Rv（RefSeq NC_000962.3）与 E. coli K12（RefSeq NC_000913.3）做蛋白-蛋白比对，E-value < 0.01，得到 122 个 E. coli 同源基因。"
+        },
+        {
+          "en": "Semantic similarity: GOSemSim on Gene Ontology biological process (BP) terms, pairwise similarity by the graph-based measure of Wang et al.; 107 homologs remained for clustering.",
+          "zh": "语义相似度：用 GOSemSim 在 Gene Ontology 的 biological process（BP）条目上计算，两两相似度采用 Wang 等提出的基于图的度量；最终有 107 个同源基因进入聚类。"
+        },
+        {
+          "en": "Clustering: hierarchical clustering with average linkage (R hclust), then dynamic tree cut with minimum cluster size 5 and PAM enabled to place more outlying genes into clusters. Result: 13 clusters. Because fadD30/fadD32 both map to E. coli fadD and kasA/kasB both map to fabF, the 107 homologs correspond to 109 M. tuberculosis genes.",
+          "zh": "聚类：先用平均连接法（average linkage）做层次聚类（R 的 hclust），再用 dynamic tree cut，最小簇规模设为 5 并启用 PAM，以把更多离群基因归入簇中。结果得到 13 个簇。由于 fadD30/fadD32 都映射到 E. coli 的 fadD、kasA/kasB 都映射到 fabF，这 107 个同源基因对应 109 个结核分枝杆菌基因。"
+        },
+        {
+          "en": "Cluster annotation: protein RefSeq IDs submitted to eggNOG-mapper v2 for gene name, function, GO category and COG category; cluster names (e.g. C2 \"Translation and tRNA synthesis\", C11 \"Peptidoglycan and precursor synthesis\") were assigned from the prevailing gene functions and COG categories in each cluster (Table 2).",
+          "zh": "簇注释：把蛋白 RefSeq ID 提交给 eggNOG-mapper v2，获得基因名、功能、GO 类别与 COG 类别；再根据各簇中占主导的基因功能与 COG 类别给簇命名（如 C2「Translation and tRNA synthesis」、C11「Peptidoglycan and precursor synthesis」，见 Table 2）。"
+        },
+        {
+          "en": "Cluster-level target: the median Z-score of the genes in that cluster, binarized at Z-score <= -4 (1 = inhibitory, 0 = no activity). The -4 criterion was chosen after trying several thresholds in an unsupervised way.",
+          "zh": "簇级目标值：取该簇内各基因 Z-score 的中位数，并按 Z-score ≤ −4 二值化（1 = 有抑制作用，0 = 无活性）。−4 这一标准是在以无监督方式试过若干阈值后确定的。"
+        },
+        {
+          "en": "Optimization: Bayesian optimization (Hyperopt, 30 epochs in 20 iterations) over dropout probability [0, 0.4] step 0.05, number of message-passing iterations {2,3,4,5,6}, number of feed-forward layers {1,2,3} and D-MPNN hidden size [300, 2400] step 100; all models trained with ensemble size 5 and averaged.",
+          "zh": "优化：用贝叶斯优化（Hyperopt，20 次迭代 × 30 epoch）搜索 dropout 概率 [0, 0.4] 步长 0.05、消息传递迭代数 {2,3,4,5,6}、前馈层数 {1,2,3}、D-MPNN 隐藏维度 [300, 2400] 步长 100；所有模型均以 size = 5 集成后取平均。"
+        },
+        {
+          "en": "Per-cluster decision thresholds: not 0.5. For each cluster the cut-off is the point on the validation ROC curve maximizing sensitivity + specificity - 1 (Youden's J). The average optimized threshold across clusters is 0.05, and the same validation-derived cut-offs were reused for the test set and the curated compounds.",
+          "zh": "各簇的判定阈值并非 0.5。每个簇的切点取验证集 ROC 曲线上使 sensitivity + specificity − 1 最大的位置（Youden's J）。各簇优化后阈值的平均值为 0.05；测试集与外部整理化合物沿用同一套由验证集得出的阈值。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "Two parts, matching what the repository ships. The dataset is a Chemprop-style CSV: a SMILES column plus 13 label columns, one per gene cluster, each 0 or 1 after binarization at Z-score <= -4. The repository's own splits are Data/ML_data/Data_split/train.csv, val.csv and test.csv, with the label definition in Data/ML_data/binary_13_clusters.csv and the underlying continuous data in Data/CGIP/47K_SMILES_Zscore.csv. The global features are supplied separately as .npz files under Data/ML_data/Data_split/Features/: RN_train.npz, RN_val.npz, RN_test.npz and MB_train.npz, MB_val.npz, MB_test.npz - the RN and MB prefixes correspond to the paper's two global feature sets, the 200 CDF-normalized RDKit descriptors and the binary Morgan fingerprints (inferred from the file names and the paper's model list).",
+          "zh": "输入分两部分，与仓库实际提供的内容一致。数据集是 Chemprop 风格的 CSV：一个 SMILES 列加 13 个标签列（每个基因簇一列），按 Z-score ≤ −4 二值化后取 0 或 1。仓库自带的划分为 Data/ML_data/Data_split/train.csv、val.csv、test.csv；标签定义在 Data/ML_data/binary_13_clusters.csv，底层连续数据在 Data/CGIP/47K_SMILES_Zscore.csv。全局特征以 .npz 文件单独提供，位于 Data/ML_data/Data_split/Features/：RN_train.npz、RN_val.npz、RN_test.npz 与 MB_train.npz、MB_val.npz、MB_test.npz——RN 与 MB 两个前缀对应论文中的两套全局特征，即 200 个 CDF 归一化 RDKit 描述符与 binary Morgan 指纹（由文件名与论文的模型列表推断）。"
+        },
+        {
+          "en": "Preprocessing is the data_processing.ipynb notebook in Codes/Mtb_pred_ML/. The README does not document the notebook's inputs or outputs cell by cell, so read it before relying on it. The 200 RDKit descriptors must be CDF-normalized, which is why training with them also disables any further feature scaling. The example below is a minimal file in the documented shape, not a copy of a repository file.",
+          "zh": "预处理由 Codes/Mtb_pred_ML/ 下的 data_processing.ipynb 完成。README 没有逐单元说明该 notebook 的输入输出，使用前请先通读。200 个 RDKit 描述符必须经 CDF 归一化，这也是用它训练时需要关闭后续特征缩放的原因。下面的示例是按已记录格式写的最小文件，并非仓库文件的复制。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "smiles,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10,C11,C12,C13\nCC(=O)Oc1ccccc1C(=O)O,0,0,0,0,0,0,0,0,0,0,0,0,0\nCOc1cc2c(cc1OC)C(=O)c1ccccc1C2=O,0,1,0,0,0,0,0,1,0,0,0,0,0"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "For each molecule the model emits 13 values, one per gene cluster, each between 0 and 1 and interpretable as the probability of growth inhibitory activity in that cluster's hypomorphs. The clusters are not mutually exclusive: the prediction for each is independent, so a compound can score high on several, and the pattern across the 13 - not any single value - is the MOA hypothesis. A high score on C2 (Translation and tRNA synthesis), for example, suggests the compound inhibits a translation-related essential gene product.",
+          "zh": "模型为每个分子输出 13 个值，对应 13 个基因簇，每个取值 0 到 1，可解读为该簇 hypomorph 被抑制生长的概率。各簇不互斥：彼此的预测相互独立，因此一个化合物可以在多个簇上得高分；构成 MOA 假设的是这 13 个值的整体模式，而不是其中任何单一数值。例如在 C2（Translation and tRNA synthesis）上得分高，提示该化合物抑制了与翻译相关的必需基因产物。"
+        },
+        {
+          "en": "Two readings are possible and the paper is explicit about preferring one. If you binarize, use the per-cluster cut-offs from the validation ROC curves, averaging 0.05, not the default 0.5 - these lenient thresholds are chosen on purpose to reduce false negatives under the skewed class distribution, at the cost of accuracy and precision. But the paper states that in realistic practice it is usually unnecessary to binarize at all: the continuous scores can simply be ranked, and the most promising compounds taken forward. Ranking is the recommended use. Predictions for the paper's curated inhibitors ship in Results/Mtb_inhibitors_pred/ as four CSVs, one per model (DMPNN, MPNN, FFN_MB, FFN_RN).",
+          "zh": "有两种读法，而论文明确偏好其中一种。若要二值化，请使用由验证集 ROC 曲线得出的各簇阈值（平均 0.05），而不是默认的 0.5——这些宽松阈值是有意选定的，用于在类别严重倾斜的情况下减少漏判，代价是准确率与精确率下降。但论文也说明，在实际应用中通常完全不必二值化：直接对连续分数排序，取最有希望的化合物进入后续实验即可。排序是推荐的用法。论文所整理抑制剂的预测结果随仓库提供于 Results/Mtb_inhibitors_pred/，为四个 CSV，分别对应四个模型（DMPNN、MPNN、FFN_MB、FFN_RN）。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "One dataset carries the whole study: the Johnson et al. CGIPs, 47,217 compounds screened against 152 M. tuberculosis H37Rv mutant strains (hypomorphs), downloaded from chemicalgenomicsoftb.com. The screen records maximum likelihood estimates of natural log fold change (LFC) of mutant strain abundance in each compound-strain combination relative to a DMSO control, along with the standard error of the LFC, a Wald test Z-score and a p value. The Z-score - the LFC divided by its standard error, assumed standard normal - is the measure used here as strain fitness; the smaller the Z-score, the more significant the growth inhibition. More than 4,000 of the compounds were active against at least one hypomorph.",
+          "zh": "整项研究由一个数据集支撑：Johnson 等的 CGIP，47,217 个化合物针对 152 株 M. tuberculosis H37Rv 突变株（hypomorph）的筛选结果，下载自 chemicalgenomicsoftb.com。该筛选记录了每个「化合物-菌株」组合相对 DMSO 对照的突变株丰度自然对数倍数变化（LFC）的最大似然估计，以及 LFC 的标准误、Wald 检验 Z-score 与 p 值。本研究采用 Z-score（LFC 除以其标准误，假定服从标准正态分布）作为菌株适应度的度量；Z-score 越小，生长抑制越显著。其中有超过 4,000 个化合物至少对一株 hypomorph 有活性。"
+        },
+        {
+          "en": "The split is scaffold-based 80:10:10, implemented through RDKit Murcko scaffold scores so that the subsets share few scaffolds - a harder and more realistic evaluation than a random split. That gives 37,773 training, 4,721 validation and 4,723 test compounds. Label imbalance is severe: averaged across clusters, 4% of labels are positive. The second evaluation is a ten-fold cross-validation with random splitting, run to reduce noise in the comparison, reusing the thresholds obtained from the scaffold split's validation set. A separate external set of M. tuberculosis inhibitors was curated from the literature, selected for whole-cell inhibitory activity against wild-type M. tuberculosis or M. smegmatis plus biochemical validation of the molecular target.",
+          "zh": "划分按骨架（scaffold）做 80:10:10，通过 RDKit 的 Murcko 骨架分数实现，使各子集之间共享的骨架很少——比随机划分更难、也更贴近实际的评估方式。由此得到训练集 37,773、验证集 4,721、测试集 4,723 个化合物。标签极不平衡：按簇平均，仅 4% 的标签为正。第二套评估是采用随机划分的十折交叉验证，用于降低比较中的噪声，并沿用 scaffold split 验证集得出的阈值。此外还从文献中整理了一组外部结核分枝杆菌抑制剂，筛选标准为：对野生型 M. tuberculosis 或 M. smegmatis 具有整细胞抑制活性，且分子靶点已有生化验证。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Subset",
+            "zh": "子集"
+          },
+          {
+            "en": "Compounds",
+            "zh": "化合物数"
+          },
+          {
+            "en": "Role",
+            "zh": "用途"
+          }
+        ],
+        "rows": [
+          [
+            "Training (scaffold split)",
+            "37,773",
+            {
+              "en": "Model fitting; per-cluster active counts range from 994 (C2) to 2,373 (C11)",
+              "zh": "模型拟合；各簇活性样本数从 994（C2）到 2,373（C11）"
+            }
+          ],
+          [
+            "Validation (scaffold split)",
+            "4,721",
+            {
+              "en": "Hyperparameter selection and the per-cluster Youden's J cut-offs; average AUROC 0.80",
+              "zh": "超参选择与各簇 Youden's J 阈值；平均 AUROC 0.80"
+            }
+          ],
+          [
+            "Test (scaffold split)",
+            "4,723",
+            {
+              "en": "Reported performance; average AUROC 0.82",
+              "zh": "所报告的性能；平均 AUROC 0.82"
+            }
+          ],
+          [
+            "Ten-fold CV (random split)",
+            "47,217 (all)",
+            {
+              "en": "Lower-noise comparison of the six models",
+              "zh": "对六个模型做噪声更低的比较"
+            }
+          ],
+          [
+            "Curated literature inhibitors",
+            "10 examples discussed",
+            {
+              "en": "External check; 6 correct, 4 false negatives",
+              "zh": "外部检验；6 个预测正确、4 个漏判"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Six settings were compared: D-MPNN with RDKit descriptors, D-MPNN, MPNN with RDKit descriptors, MPNN, FFN with RDKit descriptors and FFN with binary Morgan fingerprints. All hyperparameters were optimized on the scaffold split and all models trained with ensemble size 5. D-MPNN with RDKit descriptors scored highest in every cluster by AUROC and was the primary model. The MPNN classifiers were generally second, except in clusters 9 and 11; all six models had the most difficulty with clusters 7 and 11. The one metric where the primary model did not lead was AUPRC, where FFN with binary Morgan fingerprints reached 0.30.",
+          "zh": "共比较六种设置：D-MPNN + RDKit 描述符、D-MPNN、MPNN + RDKit 描述符、MPNN、FFN + RDKit 描述符、FFN + binary Morgan 指纹。所有超参都在 scaffold split 上优化，所有模型都以 size = 5 集成训练。按 AUROC，D-MPNN + RDKit 描述符在每个簇上都最高，被定为主模型。MPNN 分类器总体次之，但簇 9 与簇 11 例外；六个模型在簇 7 与簇 11 上都最吃力。主模型唯一没有领先的指标是 AUPRC——FFN + binary Morgan 指纹达到 0.30。"
+        },
+        {
+          "en": "Model size does not explain the ranking: FFN with RDKit has the fewest parameters (about 0.3 M) and MPNN with RDKit the most (about 5.7 M), yet plain D-MPNN, at about 1.5 M, outperformed FFN with Morgan bits at about 2.3 M on AUROC across the board. On the ten-fold CV the picture holds - D-MPNN with RDKit descriptors is best in every cluster by AUROC, and adding the 200 RDKit descriptors improved D-MPNN in every gene cluster while slightly hurting MPNN. The 95% confidence error bounds were within 0.02 for every metric except the accuracy of FFN on Morgan bits, so the folds converged well.",
+          "zh": "模型规模并不能解释排名：FFN + RDKit 参数最少（约 0.3 M），MPNN + RDKit 最多（约 5.7 M），但约 1.5 M 参数的朴素 D-MPNN 在 AUROC 上全面优于约 2.3 M 参数的 FFN + Morgan bits。十折交叉验证的结论一致——按 AUROC，D-MPNN + RDKit 描述符在每个簇上都最优；加入 200 个 RDKit 描述符对 D-MPNN 在每个基因簇上都有改善，而对 MPNN 略有拖累。除 FFN + Morgan bits 的准确率外，所有指标在 95% 置信水平下的误差界都在 0.02 以内，说明各折结果收敛良好。"
+        },
+        {
+          "en": "The external check on ten curated inhibitors is as informative as the metrics. Six were correctly flagged: octoclothepin (ParA, C5) was predicted active in ten clusters including C5; amsacrine (TopA, C8) was predicted active against all clusters; compound 14_palencia (LeuS, C2) was positive in C2 and also C1, C5, C8, C9, C10, C13; and the three AspS inhibitors GSK85A, GSK92A and GSK97C (C2) were predicted active in every cluster. Four were false negatives: actinonin and BB-3497 (Def, C6) were missed entirely except C11 for BB-3497, and SC-6655281 and VCC234718 (GuaB2, C12) were predicted inactive everywhere. The authors attribute these misses to the absence of such compounds in the training set, or to the model simply failing to learn enough.",
+          "zh": "对十个经整理的抑制剂做的外部检验与指标同样有信息量。六个被正确标出：octoclothepin（靶 ParA，C5）在十个簇被预测为活性，其中包含 C5；amsacrine（靶 TopA，C8）被预测在所有簇上活性；compound 14_palencia（靶 LeuS，C2）在 C2 为正，同时在 C1、C5、C8、C9、C10、C13 也为正；三个 AspS 抑制剂 GSK85A、GSK92A、GSK97C（C2）被预测在全部簇上活性。四个是漏判：actinonin 与 BB-3497（靶 Def，C6）完全未被识别（BB-3497 仅在 C11 为正），SC-6655281 与 VCC234718（靶 GuaB2，C12）在所有簇都被预测为无活性。作者把这些漏判归因于训练集中缺少此类化合物，或模型本身未学到足够信息。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Metric",
+            "zh": "指标"
+          },
+          {
+            "en": "Value",
+            "zh": "数值"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          }
+        ],
+        "rows": [
+          [
+            "Average AUROC across 13 clusters, validation set",
+            "0.80",
+            {
+              "en": "Fig 3A",
+              "zh": "Fig 3A"
+            }
+          ],
+          [
+            "Average AUROC across 13 clusters, test set",
+            "0.82",
+            {
+              "en": "Fig 3B and Fig 5B",
+              "zh": "Fig 3B 与 Fig 5B"
+            }
+          ],
+          [
+            "Average accuracy, test set (at the tuned cut-offs)",
+            "0.75; highest cluster 7 at 0.83, lowest cluster 2 at 0.63",
+            {
+              "en": "Results text and Fig 5B",
+              "zh": "Results 正文与 Fig 5B"
+            }
+          ],
+          [
+            "Average F1, test set",
+            "0.19 (D-MPNN + RDKit); 0.17 for both FFN baselines",
+            {
+              "en": "Fig 5B",
+              "zh": "Fig 5B"
+            }
+          ],
+          [
+            "Best AUPRC, test set",
+            "0.30, by FFN trained on binary Morgan fingerprints",
+            {
+              "en": "Fig 5B",
+              "zh": "Fig 5B"
+            }
+          ],
+          [
+            "Average decision threshold across clusters",
+            "0.05 (Youden's J on the validation ROC curves)",
+            {
+              "en": "Results text; per-cluster values in Additional file 1 Table S3",
+              "zh": "Results 正文；各簇取值见 Additional file 1 Table S3"
+            }
+          ],
+          [
+            "Predicted class balance on the test set",
+            "73% inactive vs 27% active",
+            {
+              "en": "Results text and Fig 4 confusion matrices",
+              "zh": "Results 正文与 Fig 4 混淆矩阵"
+            }
+          ],
+          [
+            "Ten-fold CV, random split (D-MPNN + RDKit)",
+            "AUROC 0.79 ± 0.01, AUPRC 0.29 ± 0.02, F1 0.19 ± 0.01",
+            {
+              "en": "Additional file 1 Fig S3B, quoted in the Results text",
+              "zh": "Additional file 1 Fig S3B，正文引用"
+            }
+          ],
+          [
+            "Accuracy if the default 0.5 cut-off were used instead",
+            "0.96 (stated by the authors, and rejected in favour of lenient cut-offs)",
+            {
+              "en": "Discussion",
+              "zh": "Discussion"
+            }
+          ],
+          [
+            "Model sizes",
+            "FFN+RDKit ~0.3 M, D-MPNN ~1.5 M, FFN+Morgan bits ~2.3 M, MPNN+RDKit ~5.7 M parameters",
+            {
+              "en": "Discussion; Additional file 1 Table S5",
+              "zh": "Discussion；Additional file 1 Table S5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform. Open the model page, read the request format on the Demo tab and use \"Export request JSON\" to take it away. The platform cannot run this model. The cluster probabilities shown in this page's preview are illustrative placeholders - they are not an MOA call for your molecule, and should never be cited as one.",
+          "zh": "在本平台上。打开模型页面，在 Demo 标签页查看请求格式，并用「Export request JSON」导出带走。本平台无法运行该模型。本页预览中显示的簇概率是示意性占位数据——它不是对你分子的作用机制判定，也绝不应被当作判定引用。"
+        },
+        {
+          "en": "Locally. The README at https://github.com/LCY02/Mtb_CGIP_Pred gives the file structure and a short summary, but no dependency list, no installation steps and no run commands - there is nothing to quote verbatim, so plan on reading the notebooks. The work is organized as two notebooks under Codes/Mtb_pred_ML/ (data_processing.ipynb and main.ipynb) for the machine-learning half, and R scripts under Codes/Gene_clustering/ for the gene half: Homology_search/Mtub_Ecoli_homologs_gene.Rmd with its .Rproj, and Hierarchical_clustering/hierarchical_clustering.R. The README points to Chemprop (https://github.com/chemprop) as the source of the message-passing network training code, so the Python environment is effectively Chemprop's (inferred). The tree below is verbatim from the README, abridged to the directories you need to run or retrain the model.",
+          "zh": "在本地运行。https://github.com/LCY02/Mtb_CGIP_Pred 的 README 给出了文件结构和一段简短说明，但没有依赖清单、没有安装步骤、也没有运行命令——没有可逐字照抄的内容，因此请预留时间通读 notebook。机器学习部分由 Codes/Mtb_pred_ML/ 下的两个 notebook 组织（data_processing.ipynb 与 main.ipynb）；基因部分是 Codes/Gene_clustering/ 下的 R 脚本：Homology_search/Mtub_Ecoli_homologs_gene.Rmd 及其 .Rproj，以及 Hierarchical_clustering/hierarchical_clustering.R。README 指向 Chemprop（https://github.com/chemprop）作为消息传递网络训练代码的来源，因此 Python 环境实际上就是 Chemprop 的环境（推断）。下面的目录树逐字取自 README，仅按运行或重训所需做了删减。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "What ships: the preprocessed splits and feature .npz files, the optimized hyperparameters as JSON (DMPNN_RN.json, MPNN_RN.json, FFN_RN.json, FFN_MB.json), the BLAST inputs and homology results, and the predictions for the curated inhibitors.",
+          "zh": "随仓库提供的内容：预处理好的数据划分与特征 .npz 文件、以 JSON 形式给出的最优超参（DMPNN_RN.json、MPNN_RN.json、FFN_RN.json、FFN_MB.json）、BLAST 输入与同源搜索结果，以及对整理抑制剂的预测结果。"
+        },
+        {
+          "en": "Weights: the README lists four ensemble-of-five directories under Results/Trained_model/ (DMPNN_RN_Ensemble_5, MPNN_RN_Ensemble_5 and two entries both printed as FFN_MB_Ensemble_5), but their contents are elided as \"......\" in the tree, and the README describes the repository as containing \"partial results\". Whether a loadable checkpoint is actually present was not verifiable from the sources read here - check the directories before planning around them.",
+          "zh": "权重：README 在 Results/Trained_model/ 下列出四个「五模型集成」目录（DMPNN_RN_Ensemble_5、MPNN_RN_Ensemble_5，以及两个都被打印为 FFN_MB_Ensemble_5 的条目），但目录树中其内容以「......」省略，且 README 自述仓库包含的是「部分结果」。其中是否真有可加载的 checkpoint，无法从此处所读的材料中确认——在依赖它之前请先核对这些目录。"
+        },
+        {
+          "en": "The upstream data: the Johnson et al. dataset is publicly available at https://www.chemicalgenomicsoftb.com, and the repository's Data/Johnson_data/ holds only a README.md pointing there rather than the data itself.",
+          "zh": "上游数据：Johnson 等的数据集可在 https://www.chemicalgenomicsoftb.com 公开获取；仓库的 Data/Johnson_data/ 只有一个指向该网站的 README.md，并不包含数据本身。"
+        },
+        {
+          "en": "No license file appears in the README's file tree, so reuse terms are unstated. The paper itself is CC BY 4.0.",
+          "zh": "README 的文件树中没有 license 文件，因此复用条款未作说明。论文本身为 CC BY 4.0。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "├── Codes/\n│   ├── Gene_clustering/\n│           ├── Hierarchical_clustering/\n│                   └── hierarchical_clustering.R\n│           └── Homology_search/\n│                   ├── Ecoli_homologs_Rproj_020921.Rproj\n│                   └── Mtub_Ecoli_homologs_gene.Rmd\n│   └── Mtb_pred_ML/\n│           ├── main.ipynb\n│           └── data_processing.ipynb\n├── Data/\n│   ├── CGIP/\n│           └── 47K_SMILES_Zscore.csv\n│   └── ML_data/\n│           ├── Data_split/\n│                   ├── Features/\n│                           ├── MB_test.npz\n│                           ├── MB_train.npz\n│                           ├── MB_val.npz\n│                           ├── RN_test.npz\n│                           ├── RN_train.npz\n│                           └── RN_val.npz\n│                   ├── Opt_hyperpars/\n│                           ├── DMPNN_RN.json\n│                           ├── FFN_MB.json\n│                           ├── FFN_RN.json\n│                           └── MPNN_RN.json\n│                   ├── test.csv\n│                   ├── train.csv\n│                   └── val.csv\n│           └── binary_13_clusters.csv\n├── Results/\n│   ├── Mtb_inhibitors_pred/\n│           ├── Mtb_inhibitors_DMPNN_preds.csv\n│           ├── Mtb_inhibitors_FFN_MB_preds.csv\n│           ├── Mtb_inhibitors_FFN_RN_preds.csv\n│           └── Mtb_inhibitors_MPNN_preds.csv\n│   └── Trained_model\n│           ├── DMPNN_RN_Ensemble_5/\n│                   └── ......"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "bullets": [
+        {
+          "en": "Class imbalance is the paper's own leading caveat. With 4% positive labels on average, the authors report difficulty with precision on both the test set and the curated drugs, note that models inevitably learn more of the majority class and tend to produce more false positives when negatives dominate, and state plainly that existing remedies still have shortcomings and the problem has yet to be properly tackled.",
+          "zh": "类别不平衡是论文自述的首要局限。正标签平均仅占 4%，作者报告在测试集与整理药物上都存在精确率方面的困难，并指出模型不可避免地更多学到多数类、在负样本主导时倾向产生更多假阳性；他们明确表示现有缓解方法仍有不足，该问题尚未得到妥善解决。"
+        },
+        {
+          "en": "The accuracy figure depends on a choice, not on the model. The authors state that average accuracy would reach 0.96 at a 0.5 cut-off, but they deliberately chose lenient per-cluster cut-offs (averaging 0.05) to reduce false negatives, accepting relatively poorer accuracy and precision. Quoting 0.75 or 0.96 without the threshold is meaningless.",
+          "zh": "准确率这个数字取决于阈值选择，而不取决于模型本身。作者指出，若用 0.5 作为阈值，平均准确率可达 0.96；但他们有意选择了宽松的各簇阈值（平均 0.05）以减少漏判，接受相对更差的准确率与精确率。脱离阈值引用 0.75 或 0.96 都没有意义。"
+        },
+        {
+          "en": "False negatives are real and not rare: four of the ten curated literature inhibitors were missed entirely, including two GuaB2 inhibitors predicted inactive against every cluster. A negative prediction is weak evidence of inactivity.",
+          "zh": "漏判确实存在且并不少见：十个经整理的文献抑制剂中有四个被完全漏掉，其中两个 GuaB2 抑制剂在所有簇都被预测为无活性。阴性预测只能作为「无活性」的弱证据。"
+        },
+        {
+          "en": "Promiscuous predictions are common on the other side. Amsacrine and the three AspS inhibitors were predicted active against all 13 clusters. The authors offer reasons - DNA replication is a central process with high-order linkages; the AspS inhibitors are linear, highly flexible and highly functionalized - but an all-clusters-positive profile carries almost no MOA information.",
+          "zh": "另一侧的问题是「广谱」预测很常见。amsacrine 与三个 AspS 抑制剂被预测对全部 13 个簇都有活性。作者给出了解释——DNA 复制是具有高阶关联的核心过程；AspS 抑制剂呈线性、高柔性、高度官能化——但一个「所有簇皆为正」的图谱几乎不携带任何作用机制信息。"
+        },
+        {
+          "en": "The clustering has no ground truth. The authors acknowledge the absence of a ground truth for unsupervised clustering and had to validate it indirectly, by pairwise semantic similarity between clusters and by reading the biological functions of their member genes. Cluster similarity scores mostly run 0.2 to 0.5, with clusters 4 and 7 as similar as 0.59 - so the 13 targets are not independent.",
+          "zh": "聚类没有金标准。作者承认无监督聚类缺乏 ground truth，只能间接验证：计算簇间两两语义相似度，并解读各簇成员基因的生物学功能。簇间相似度多在 0.2 到 0.5 之间，而簇 4 与簇 7 高达 0.59——因此这 13 个目标并不彼此独立。"
+        },
+        {
+          "en": "Interpretability stays limited. Because a QSAR/QSPR outcome depends on compound diversity in the data, model capability and the threshold choice, the authors state it is hard to interpret the latent logic of the model rather than just accept the black-box result, and call for more work on interpretation as well as forecasting.",
+          "zh": "可解释性仍然有限。由于 QSAR/QSPR 的结果受数据中化合物多样性、模型能力与阈值选择共同影响，作者表示除了接受黑箱结果之外，很难解读模型的内在逻辑，并呼吁在预测能力之外也要加强可解释性研究。"
+        },
+        {
+          "en": "Scope: everything is defined against M. tuberculosis essential-gene hypomorphs and one screening dataset. A cluster score is a hypothesis about which functional group of essential genes a compound perturbs in this organism - not a target assignment, and not transferable to other species without re-deriving the clusters.",
+          "zh": "适用范围：全部定义都建立在结核分枝杆菌必需基因 hypomorph 与单一筛选数据集之上。簇分数是关于「该化合物在此物种中扰动了哪一类必需基因」的假设——既不是靶点归属，也不能在不重新推导基因簇的情况下迁移到其他物种。"
+        },
+        {
+          "en": "Practical: no end-to-end script, no dependency list and no commands in the README; the workflow spans two Jupyter notebooks and two R scripts, and the R side needs BLAST plus GOSemSim, dynamic tree cut and eggNOG-mapper. The published checkpoint contents are unverified, so plan for the possibility of retraining with the supplied hyperparameter JSONs, which is GPU work (inferred).",
+          "zh": "实际操作层面：README 没有端到端脚本、没有依赖清单、也没有命令；整个流程横跨两个 Jupyter notebook 与两个 R 脚本，R 一侧还需要 BLAST、GOSemSim、dynamic tree cut 与 eggNOG-mapper。已发布权重的具体内容未经核实，因此请预留用所提供的超参 JSON 重新训练的可能，而这是需要 GPU 的工作（推断）。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "Johnson et al. chemical-genetic interaction profiles (M. tuberculosis)",
+      "description": {
+        "en": "Compounds screened against M. tuberculosis H37Rv hypomorphs, each partially depleted of an essential protein. The data provides maximum likelihood estimates of natural log fold change of mutant abundance versus a DMSO control, with standard error, Wald test Z-score and p value; the Z-score is used as the fitness measure, and smaller means stronger growth inhibition. More than 4,000 compounds were active against at least one hypomorph.",
+        "zh": "针对 M. tuberculosis H37Rv hypomorph（各自部分缺失某种必需蛋白）筛选的化合物。数据给出突变株丰度相对 DMSO 对照的自然对数倍数变化的最大似然估计，以及标准误、Wald 检验 Z-score 与 p 值；本研究以 Z-score 作为适应度度量，数值越小表示生长抑制越强。其中超过 4,000 个化合物至少对一株 hypomorph 有活性。"
+      },
+      "size": "47,217 compounds against 152 mutant strains; scaffold split 37,773 / 4,721 / 4,723; 13 cluster-level labels per compound; average 4% positive labels (as stated in paper)",
+      "url": "https://www.chemicalgenomicsoftb.com/",
+      "role": {
+        "en": "Training, validation and test, plus a ten-fold random-split cross-validation",
+        "zh": "训练/验证/测试，并额外做一次随机划分的十折交叉验证"
+      }
+    },
+    {
+      "name": "Curated M. tuberculosis inhibitors from the literature",
+      "description": {
+        "en": "An external set assembled from published work, selected for whole-cell inhibitory activity against wild-type M. tuberculosis or M. smegmatis plus biochemical validation of the molecular target. Only true positives could be assigned, because the complete chemical-genetic profiles of these compounds are unknown.",
+        "zh": "从已发表文献中整理的外部集合，筛选标准为：对野生型 M. tuberculosis 或 M. smegmatis 具有整细胞抑制活性，且分子靶点已有生化验证。由于这些化合物的完整化学-遗传图谱未知，只能标注真阳性。"
+      },
+      "size": "10 examples discussed in the paper (full set in Additional file 4: Table S6)",
+      "role": {
+        "en": "External evaluation of the trained D-MPNN classifier",
+        "zh": "对训练好的 D-MPNN 分类器做外部评估"
+      }
+    },
+    {
+      "name": "E. coli K12 and M. tuberculosis H37Rv reference genomes and proteomes",
+      "description": {
+        "en": "Reference sequences used for the gene-side half of the framework: BLAST protein-protein alignment of M. tuberculosis H37Rv (RefSeq NC_000962.3) against E. coli K12 (RefSeq NC_000913.3) at E-value < 0.01, giving 122 homologous genes. The repository ships the .gff and .faa files plus the BLAST database index under Data/BLAST/.",
+        "zh": "用于框架中基因一侧的参考序列：用 BLAST 对 M. tuberculosis H37Rv（RefSeq NC_000962.3）与 E. coli K12（RefSeq NC_000913.3）做蛋白-蛋白比对，E-value < 0.01，得到 122 个同源基因。仓库在 Data/BLAST/ 下提供了 .gff 与 .faa 文件以及 BLAST 数据库索引。"
+      },
+      "size": "122 homologous genes found; 107 retained for clustering; 13 clusters covering 109 M. tuberculosis genes (as stated in paper)",
+      "url": "https://www.ncbi.nlm.nih.gov/",
+      "role": {
+        "en": "Gene clustering, which defines the 13 prediction targets",
+        "zh": "基因聚类，由此定义 13 个预测目标"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, all 17 pages (text extracted with pdftotext -layout): abstract, introduction, Materials and methods (CGIP-based deep learning framework, datasets, gene clustering, homology search, semantic similarity and hierarchical clustering, dynamic tree cut, annotation of gene clusters, molecular representations, D-MPNN architecture, D-MPNN with global features, model optimization and training, evaluation strategies and metrics, baseline models), Results (gene clustering analysis, Table 2 cluster names and COG categories, data preparation, Table 3 active counts per cluster, model performance, baseline comparison), Discussion, Conclusion, Fig 1-7 captions, Table 1 Bayesian optimization, supplementary file list",
+    "README at https://github.com/LCY02/Mtb_CGIP_Pred (raw README.md; full file-structure tree and summary - it documents no dependencies, environment or commands)",
+    "Not read: Additional files 1-4 (Tables S1-S6, Figs S1-S3) - not included in the PDF supplied; the notebooks and R scripts themselves, and the contents of the Results/Trained_model/ ensemble directories (the GitHub API and repository file listings were blocked for this session), so the presence of a loadable checkpoint is unconfirmed"
+  ]
+}

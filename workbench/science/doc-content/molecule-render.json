@@ -1,0 +1,280 @@
+{
+  "id": "molecule-render",
+  "tagline": {
+    "en": "Parse one small molecule from SMILES or a structure file, draw its 2D depiction with RDKit, and view its 3D coordinates when the file carries them.",
+    "zh": "用 RDKit 解析单个小分子（SMILES 或结构文件），绘制 2D 结构图；若文件自带 3D 坐标，还可直接查看三维结构，适合快速核对结构。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "SMILES or MOL/SDF/CSV/SMI file",
+      "zh": "SMILES 或结构文件"
+    },
+    "outputs": {
+      "en": "2D depiction, formula, weight, 3D view",
+      "zh": "2D 结构图、分子式、3D 视图"
+    }
+  },
+  "sections": [
+    {
+      "key": "overview",
+      "heading": {
+        "en": "What it does",
+        "zh": "功能概述"
+      },
+      "paragraphs": [
+        {
+          "en": "The Small-molecule renderer reads one small molecule at a time, either as a pasted SMILES string or from an uploaded file, and checks that RDKit can parse and sanitize it. A successful parse produces a 2D depiction drawn by RDKit, the molecular formula, the average molecular weight and the heavy-atom count.",
+          "zh": "「小分子 Render」每次处理一个小分子：可以粘贴 SMILES，也可以上传结构文件。工具先用 RDKit 解析并做化学合理性检查（sanitization），成功后给出 RDKit 绘制的 2D 结构图、分子式、平均分子量和重原子数。"
+        },
+        {
+          "en": "If the uploaded MOL or SDF record contains 3D coordinates, the 3D conformer tab shows those coordinates in a 3Dmol.js viewer. The tool does not generate conformers: a SMILES string has no coordinates, so for SMILES input the 3D tab shows \"No 3D coordinates\".",
+          "zh": "如果上传的 MOL 或 SDF 记录本身带有 3D 坐标，「3D 构象」标签页会用 3Dmol.js 显示这些原始坐标。工具不会生成构象：SMILES 不含坐标，因此用 SMILES 输入时 3D 标签页显示「尚无 3D 坐标」。"
+        },
+        {
+          "en": "A parsed structure can be saved to the compound library, which is stored in this browser only.",
+          "zh": "解析成功的结构可以保存到化合物库，数据只存放在当前浏览器中。"
+        }
+      ]
+    },
+    {
+      "key": "steps",
+      "heading": {
+        "en": "Step by step",
+        "zh": "操作步骤"
+      },
+      "bullets": [
+        {
+          "en": "1. Open Applications → Small-molecule renderer. The page opens with Aspirin (CC(=O)Oc1ccccc1C(=O)O) already parsed as an example.",
+          "zh": "1. 进入「应用」→「小分子 Render」。页面打开时已载入并解析阿司匹林示例（CC(=O)Oc1ccccc1C(=O)O）。"
+        },
+        {
+          "en": "2. Under Input method choose SMILES and paste a SMILES string, or choose Upload file and click \"Choose a structure file\". You can also click Built-in structure library at the top to pick one of the bundled small molecules.",
+          "zh": "2. 在「输入方式」中选择 SMILES 并粘贴字符串；或选择「上传文件」，点击「选择结构文件」。也可以点击页面顶部的「内置结构库」，直接选用内置小分子。"
+        },
+        {
+          "en": "3. If the file contains several records, pick one in \"Record to inspect\"; the selected record is parsed immediately.",
+          "zh": "3. 若文件包含多条记录，在「当前查看记录」下拉框中选择要查看的一条，选中后立即解析。"
+        },
+        {
+          "en": "4. Optionally fill in Compound name, then click Parse structure.",
+          "zh": "4. 可选填写「化合物名称」，然后点击「解析结构」。"
+        },
+        {
+          "en": "5. Read the 2D structure tab and the property strip below it (Molecular formula, Molecular weight, Heavy atoms, 3D conformer). Use Zoom in / Zoom out / Fit structure to view to adjust the drawing.",
+          "zh": "5. 在「2D 结构」标签页查看结构图，并查看下方的属性栏（分子式、分子量、重原子数、3D 构象）。可用「放大」「缩小」「适应视窗」调整显示。"
+        },
+        {
+          "en": "6. If the record has 3D coordinates, click View 3D (or the 3D conformer tab): drag to rotate, scroll to zoom. For SMILES input the button reads Generate conformer and opens an explanation instead.",
+          "zh": "6. 若记录带 3D 坐标，点击「查看 3D」（或切到「3D 构象」标签页），拖动旋转、滚轮缩放。SMILES 输入时该按钮显示为「生成构象」，点击后只会弹出说明。"
+        },
+        {
+          "en": "7. Click Validate to open the structure validation report, or Save to compound library to keep the structure in this browser; after saving, Open library jumps to the compound library.",
+          "zh": "7. 点击「校验」可打开结构校验报告；点击「保存到化合物库」可把结构保存在当前浏览器，保存后点击「打开化合物库」即可跳转查看。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入"
+      },
+      "paragraphs": [
+        {
+          "en": "Two input methods are offered. SMILES: one molecule, or one set of connected components written with \".\", per input. Upload file: the file picker accepts .mol, .sdf, .csv, .smi, .smiles and .txt; the page lists the supported formats as SDF, MOL, CSV and SMI.",
+          "zh": "提供两种输入方式。SMILES：每次一个分子，或一组用「.」分隔的片段。上传文件：文件选择框接受 .mol、.sdf、.csv、.smi、.smiles 和 .txt，页面上列出的支持格式为 SDF、MOL、CSV、SMI。"
+        },
+        {
+          "en": "CSV files need a header column named smiles, canonical_smiles or isomeric_smiles (case-insensitive); a column named name, id, compound or compound_id is used as the name. SMI/TXT files are read one record per line as \"SMILES name\", skipping blank lines and lines starting with #. SDF files are split on $$$$; the first line of each record is used as its name.",
+          "zh": "CSV 文件必须有名为 smiles、canonical_smiles 或 isomeric_smiles 的表头列（不区分大小写）；名为 name、id、compound 或 compound_id 的列会作为名称。SMI/TXT 文件每行一条记录，格式为「SMILES 名称」，空行和以 # 开头的行会被跳过。SDF 文件按 $$$$ 拆分，每条记录的第一行作为名称。"
+        },
+        {
+          "en": "Limits from the code: files up to 10 MB; at most 1,000 records per file; a single record longer than 150,000 characters is rejected; a molecule with more than 1,500 atoms is rejected with a hint to use the protein tool.",
+          "zh": "代码中的限制：文件不超过 10 MB；每个文件最多 1,000 条记录；单条记录超过 150,000 个字符会被拒绝；原子数超过 1,500 的分子会被拒绝，并提示改用蛋白工具。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "name,smiles\nAspirin,CC(=O)Oc1ccccc1C(=O)O\nCaffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output and how to read it",
+        "zh": "输出与解读"
+      },
+      "paragraphs": [
+        {
+          "en": "The preview area has two tabs, 2D structure and 3D conformer. Below it the property strip shows the fields in the table.",
+          "zh": "预览区有「2D 结构」和「3D 构象」两个标签页，下方属性栏的字段见下表。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Field",
+            "zh": "字段"
+          },
+          {
+            "en": "Meaning",
+            "zh": "含义"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "en": "2D structure",
+              "zh": "2D 结构"
+            },
+            {
+              "en": "SVG depiction drawn by RDKit with freshly computed 2D coordinates; stereo annotations are drawn.",
+              "zh": "RDKit 重新计算 2D 坐标后绘制的 SVG 结构图，会标注立体信息。"
+            }
+          ],
+          [
+            {
+              "en": "Molecular formula",
+              "zh": "分子式"
+            },
+            {
+              "en": "Counted from the parsed molecular graph (including implicit hydrogens, isotopes and net charge), not from InChI's neutralized formula.",
+              "zh": "按解析后的分子图逐原子统计（含隐式氢、同位素标记和净电荷），而不是取 InChI 中中和后的分子式。"
+            }
+          ],
+          [
+            {
+              "en": "Molecular weight",
+              "zh": "分子量"
+            },
+            {
+              "en": "RDKit average molecular weight (amw), 2 decimals, g/mol.",
+              "zh": "RDKit 平均分子量（amw），保留 2 位小数，单位 g/mol。"
+            }
+          ],
+          [
+            {
+              "en": "Heavy atoms",
+              "zh": "重原子数"
+            },
+            {
+              "en": "RDKit NumHeavyAtoms.",
+              "zh": "RDKit 的 NumHeavyAtoms。"
+            }
+          ],
+          [
+            {
+              "en": "3D conformer",
+              "zh": "3D 构象"
+            },
+            {
+              "en": "\"Imported coordinates\" if the record has 3D coordinates, otherwise \"Not generated\".",
+              "zh": "记录带 3D 坐标时显示「已有导入坐标」，否则显示「尚未生成」。"
+            }
+          ],
+          [
+            {
+              "en": "3D view",
+              "zh": "3D 视图"
+            },
+            {
+              "en": "3Dmol.js stick model of the original coordinates; caption \"Coordinates from uploaded file\".",
+              "zh": "3Dmol.js 棍棒模型，显示原始坐标，下方注明「坐标来源：上传文件」。"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it is calculated",
+        "zh": "计算方法"
+      },
+      "bullets": [
+        {
+          "en": "Parsing: RDKit MinimalLib (WebAssembly) get_mol on the input. If that fails, the input is re-read with sanitize off; success there means the syntax is fine but sanitization (valence/aromaticity) failed, otherwise the syntax itself is wrong.",
+          "zh": "解析：调用 RDKit MinimalLib（WebAssembly）的 get_mol。失败时再以 sanitize 关闭的方式重读一次：能读入说明语法没问题、是价态或芳香性检查失败；读不进来则是语法错误。"
+        },
+        {
+          "en": "Descriptors come from RDKit get_descriptors; the formula is computed from the molecule's JSON graph.",
+          "zh": "描述符来自 RDKit get_descriptors；分子式由分子的 JSON 图结构计算。"
+        },
+        {
+          "en": "3D detection: the record counts as 3D if any conformer in RDKit's JSON has dim = 3 or has_coords() returns 3. The 3D view loads the Molfile written from the original molecule before 2D coordinates are generated for the drawing.",
+          "zh": "3D 判定：RDKit JSON 中任一构象 dim = 3，或 has_coords() 返回 3，即视为带 3D 坐标。3D 视图使用的是在生成绘图用 2D 坐标之前、由原始分子导出的 Molfile。"
+        },
+        {
+          "en": "No force field, embedding or conformer search is run anywhere in this tool.",
+          "zh": "工具中没有任何力场、坐标嵌入或构象搜索步骤。"
+        }
+      ]
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Notes and limits",
+        "zh": "注意事项"
+      },
+      "bullets": [
+        {
+          "en": "All parsing and drawing runs in your browser (RDKit WebAssembly and 3Dmol.js); the runtime badge reads \"Runs locally\". The code sends no structure to a server.",
+          "zh": "解析和绘图都在浏览器中完成（RDKit WebAssembly 与 3Dmol.js），页头徽标显示「本地运行」。代码不会把结构发送到服务器。"
+        },
+        {
+          "en": "Saved structures go to the browser's IndexedDB (database hu-structure-assets). They do not sync to other browsers or devices and are lost if site data is cleared.",
+          "zh": "保存的结构写入浏览器 IndexedDB（数据库 hu-structure-assets），不会同步到其他浏览器或设备，清除网站数据后会丢失。"
+        },
+        {
+          "en": "This browser tool does not generate conformers; to inspect 3D, upload a MOL or SDF with 3D coordinates.",
+          "zh": "此浏览器工具不生成构象；若要查看 3D，请上传带 3D 坐标的 MOL 或 SDF 文件。"
+        },
+        {
+          "en": "Only one record is shown at a time. For batch work use Molecular properties, Substructure search or Molecule deduplication.",
+          "zh": "每次只显示一条记录。批量处理请使用「分子性质计算」「子结构搜索」或「分子批量去重」。"
+        },
+        {
+          "en": "The 3D viewer needs WebGL; without it the page reports that 3D display is unavailable.",
+          "zh": "3D 视图依赖 WebGL；浏览器不支持时会提示 3D 显示不可用。"
+        }
+      ]
+    },
+    {
+      "key": "faq",
+      "heading": {
+        "en": "FAQ",
+        "zh": "常见问题"
+      },
+      "bullets": [
+        {
+          "en": "Q: Why is the 3D tab empty for my SMILES? A: SMILES only describes connectivity. The tool shows 3D only from coordinates stored in an uploaded MOL/SDF record and does not generate conformers.",
+          "zh": "Q：为什么输入 SMILES 后 3D 标签页是空的？A：SMILES 只描述原子连接关系。工具只显示上传 MOL/SDF 中已有的 3D 坐标，不会生成构象。"
+        },
+        {
+          "en": "Q: What does \"Chemical sanitization failed\" mean? A: The text was readable, but RDKit rejected the chemistry, usually an impossible valence or an aromatic ring it cannot kekulize. \"Structure could not be parsed\" means the syntax itself is broken (atom symbols, brackets, ring closures).",
+          "zh": "Q：「化学结构检查失败」是什么意思？A：文本本身能读入，但 RDKit 认为化学上不成立，常见原因是价态不可能或芳香环无法凯库勒化。「无法解析该结构」则表示语法本身有问题（原子符号、括号、成环编号）。"
+        },
+        {
+          "en": "Q: My SDF has 200 molecules. Are all of them parsed? A: The file is split into records (up to 1,000), but only the record selected in \"Record to inspect\" is parsed and displayed; saving keeps only that record.",
+          "zh": "Q：我的 SDF 有 200 个分子，会全部解析吗？A：文件会被拆分成记录（上限 1,000 条），但只有在「当前查看记录」中选中的那一条会被解析和显示；保存时也只保存这一条。"
+        },
+        {
+          "en": "Q: Why does the formula differ from PubChem for a salt or charged species? A: The formula is counted from the graph as entered, including counter-ions and net charge; nothing is neutralized or stripped.",
+          "zh": "Q：盐或带电分子的分子式为什么和 PubChem 不同？A：分子式按输入的分子图统计，包含反离子和净电荷，不做中和或去盐。"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    "src/applicationCatalog.js",
+    "src/ToolPage.jsx",
+    "src/ToolLayout.jsx",
+    "src/StructurePage.jsx",
+    "science/js/chemistry.js (analyzeMolecule, readMoleculeFile)",
+    "src/structureRuntime.js",
+    "src/structureStore.js",
+    "src/StructureCatalog.jsx",
+    "science/js/structureCatalogData.js",
+    "src/translations.js"
+  ]
+}

@@ -1,0 +1,282 @@
+{
+ "id": "deduplication",
+ "tagline": {
+  "en": "Group up to 1,000 molecules by RDKit canonical SMILES to find duplicate structures, with options to strip salts and ignore stereochemistry, and export a unique list plus a row-to-group mapping.",
+  "zh": "按 RDKit 规范 SMILES 对最多 1,000 个分子分组查重，可选择去盐和忽略立体化学，并导出唯一结构列表和「输入行→分组」对应表，适合整理合并后的化合物库。"
+ },
+ "brief": {
+  "inputs": {
+   "en": "SMILES list, one per line",
+   "zh": "SMILES 列表（每行一个）"
+  },
+  "outputs": {
+   "en": "Duplicate groups, unique list, mapping CSV",
+   "zh": "重复组、唯一列表与对应表"
+  }
+ },
+ "sections": [
+  {
+   "key": "overview",
+   "heading": {
+    "en": "What it does",
+    "zh": "功能概述"
+   },
+   "paragraphs": [
+    {
+     "en": "Molecule deduplication computes a comparison key for every record, the RDKit canonical SMILES after the selected options, and groups records with identical keys. Groups with more than one record are listed as duplicates; the first record of each group in input order is marked Kept.",
+     "zh": "「分子批量去重」为每条记录计算一个比较键（按所选选项处理后的 RDKit 规范 SMILES），键相同的记录归为一组。含多条记录的组作为重复组列出；每组中按输入顺序排在最前的记录标记为「保留」。"
+    },
+    {
+     "en": "Two options change what counts as the same structure: Strip salts and solvents (keep the largest fragment of each record, on by default) and Ignore stereochemistry (treat stereoisomers as the same structure, off by default). Changing an option re-runs the grouping when results are already shown.",
+     "zh": "两个选项决定什么算同一结构：「去除盐和溶剂」（每条记录只保留最大片段，默认开启）和「忽略立体化学」（把立体异构体视为同一结构，默认关闭）。已有结果时切换选项会自动重新分组。"
+    },
+    {
+     "en": "The tool never deletes your input. It reports groups; you decide what to keep by downloading the unique list or the mapping CSV.",
+     "zh": "工具不会删除你的输入，只给出分组结果；保留哪些由你决定，可下载唯一结构列表或对应关系 CSV。"
+    }
+   ]
+  },
+  {
+   "key": "steps",
+   "heading": {
+    "en": "Step by step",
+    "zh": "操作步骤"
+   },
+   "bullets": [
+    {
+     "en": "1. Open Applications → Molecule deduplication. An 8-record example (aspirin twice, metformin and its HCl salt, L-alanine and alanine, caffeine, and an invalid ring) is grouped on load.",
+     "zh": "1. 进入「应用」→「分子批量去重」。页面会载入一个 8 条记录的示例（两种写法的阿司匹林、二甲双胍及其盐酸盐、L-丙氨酸与丙氨酸、咖啡因，以及一个无效的环）并自动分组。"
+    },
+    {
+     "en": "2. Paste your list into Input (one SMILES per line, optionally followed by a name), or use Upload file / Load example.",
+     "zh": "2. 把列表粘贴到「输入」框（每行一个 SMILES，可在后面加名称），或使用「上传文件」「载入示例」。"
+    },
+    {
+     "en": "3. Set Strip salts and solvents and Ignore stereochemistry.",
+     "zh": "3. 设置「去除盐和溶剂」和「忽略立体化学」。"
+    },
+    {
+     "en": "4. Click Find duplicates.",
+     "zh": "4. 点击「查找重复」。"
+    },
+    {
+     "en": "5. Read the summary (Input records, Unique structures, Duplicate groups, Could not parse), the group cards and the Could not parse list.",
+     "zh": "5. 查看汇总（输入记录、唯一结构、重复组、无法解析）、各重复组卡片以及「无法解析」列表。"
+    },
+    {
+     "en": "6. Download Unique SMILES (unique-molecules.smi) or Mapping CSV (deduplication.csv).",
+     "zh": "6. 下载「唯一 SMILES」（unique-molecules.smi）或「对应关系 CSV」（deduplication.csv）。"
+    }
+   ]
+  },
+  {
+   "key": "input",
+   "heading": {
+    "en": "Input",
+    "zh": "输入"
+   },
+   "paragraphs": [
+    {
+     "en": "Paste molecules into the text box, one per line: a SMILES, then optionally whitespace and a name. Blank lines and lines starting with # are ignored; lines without a name are named MOL-1, MOL-2, … by position. The counter next to the box label shows how many records will be processed.",
+     "zh": "在文本框中粘贴分子，每行一个：先写 SMILES，后面可隔空白写名称。空行和以 # 开头的行会被忽略；没有名称的行按位置命名为 MOL-1、MOL-2……。输入框标签旁的数字是将要处理的记录数。"
+    },
+    {
+     "en": "Upload file accepts .smi, .smiles, .txt, .csv and .sdf up to 10 MB (\"SMILES, SMI, CSV or SDF · up to 1,000 molecules\"). The file's records replace the text box content. CSV files need a header column named smiles, canonical_smiles or isomeric_smiles (case-insensitive); a column named name, id, compound or compound_id supplies names, and spaces in names are replaced with hyphens. Load example restores the built-in example list.",
+     "zh": "「上传文件」接受 .smi、.smiles、.txt、.csv 和 .sdf，最大 10 MB（界面提示「支持 SMILES、SMI、CSV、SDF · 最多 1,000 个分子」）。文件中的记录会替换文本框内容。CSV 文件须有名为 smiles、canonical_smiles 或 isomeric_smiles 的表头列（不区分大小写）；名为 name、id、compound 或 compound_id 的列作为名称，名称中的空格会被替换为连字符。「载入示例」可恢复内置示例列表。"
+    },
+    {
+     "en": "At most 1,000 molecules per run; more lines give the error \"Use at most 1,000 molecules at a time.\"",
+     "zh": "每次最多 1,000 个分子；超过时提示「一次最多处理 1,000 个分子。」"
+    }
+   ],
+   "code": {
+    "lang": "bash",
+    "text": "CC(=O)Oc1ccccc1C(=O)O Aspirin\nOC(=O)c1ccccc1OC(C)=O Aspirin-reordered\nCN(C)C(=N)N=C(N)N Metformin\nCN(C)C(=N)N=C(N)N.Cl Metformin-HCl\nC[C@H](N)C(=O)O L-Alanine\nCC(N)C(=O)O Alanine\nCn1cnc2c1c(=O)n(C)c(=O)n2C Caffeine\nc1cccc1 Broken-ring"
+   }
+  },
+  {
+   "key": "output",
+   "heading": {
+    "en": "Output and how to read it",
+    "zh": "输出与解读"
+   },
+   "paragraphs": [
+    {
+     "en": "For the example above (verified with the bundled RDKit): default options give 8 records, 5 unique structures, 2 duplicate groups (Aspirin + Aspirin-reordered; Metformin + Metformin-HCl) and 1 unparseable record (Broken-ring). Turning on Ignore stereochemistry adds L-Alanine + Alanine (4 unique, 3 groups); turning off Strip salts leaves only the aspirin group (6 unique).",
+     "zh": "以上示例（用内置 RDKit 实测）：默认选项下为 8 条记录、5 个唯一结构、2 个重复组（阿司匹林两种写法；二甲双胍与其盐酸盐）、1 条无法解析（Broken-ring）。开启「忽略立体化学」后增加 L-丙氨酸 + 丙氨酸一组（4 个唯一结构、3 组）；关闭「去除盐和溶剂」后只剩阿司匹林一组（6 个唯一结构）。"
+    }
+   ],
+   "table": {
+    "head": [
+     {
+      "en": "Item",
+      "zh": "内容"
+     },
+     {
+      "en": "Meaning",
+      "zh": "含义"
+     }
+    ],
+    "rows": [
+     [
+      {
+       "en": "Input records",
+       "zh": "输入记录"
+      },
+      {
+       "en": "Records read from the box.",
+       "zh": "从输入框读入的记录数。"
+      }
+     ],
+     [
+      {
+       "en": "Unique structures",
+       "zh": "唯一结构"
+      },
+      {
+       "en": "Number of distinct keys among parsed records (each singleton counts once).",
+       "zh": "已解析记录中不同比较键的数量（只出现一次的结构也计入）。"
+      }
+     ],
+     [
+      {
+       "en": "Duplicate groups",
+       "zh": "重复组"
+      },
+      {
+       "en": "Keys shared by two or more records.",
+       "zh": "被两条及以上记录共享的比较键数量。"
+      }
+     ],
+     [
+      {
+       "en": "Could not parse",
+       "zh": "无法解析"
+      },
+      {
+       "en": "Records RDKit could not read; listed separately with row number, name and input.",
+       "zh": "RDKit 无法读取的记录，单独列出行号、名称和输入。"
+      }
+     ],
+     [
+      {
+       "en": "Group card",
+       "zh": "重复组卡片"
+      },
+      {
+       "en": "Group number, \"n records\", the key SMILES and its drawing, then each member's row number (#), name and original input; the first member is marked Kept.",
+       "zh": "组号、「n 条记录」、比较键 SMILES 及其结构图，以及每个成员的行号（#）、名称和原始输入；第一个成员标记为「保留」。"
+      }
+     ],
+     [
+      {
+       "en": "Unique SMILES (.smi)",
+       "zh": "唯一 SMILES（.smi）"
+      },
+      {
+       "en": "One line per unique structure: key SMILES + name of the kept record.",
+       "zh": "每个唯一结构一行：比较键 SMILES + 保留记录的名称。"
+      }
+     ],
+     [
+      {
+       "en": "Mapping CSV",
+       "zh": "对应关系 CSV"
+      },
+      {
+       "en": "Columns row, name, input, group, key, kept (yes / no / invalid), sorted by input row. Note: group here numbers all unique structures, so it differs from the group numbers on screen, which count duplicate groups only.",
+       "zh": "列为 row、name、input、group、key、kept（yes / no / invalid），按输入行排序。注意：CSV 中的 group 是对全部唯一结构的编号，与页面上只给重复组编的组号不同。"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "key": "method",
+   "heading": {
+    "en": "How it is calculated",
+    "zh": "计算方法"
+   },
+   "bullets": [
+    {
+     "en": "Each record is parsed with RDKit get_mol. Without options the key is mol.get_smiles(), RDKit's canonical isomeric SMILES.",
+     "zh": "每条记录用 RDKit get_mol 解析。不开启任何选项时，比较键为 mol.get_smiles()，即 RDKit 规范异构 SMILES。"
+    },
+    {
+     "en": "Strip salts and solvents: the molecule is split with get_frags and the fragment with the most atoms (get_num_atoms) is kept; on a tie the first such fragment wins. Its canonical SMILES becomes the key.",
+     "zh": "去除盐和溶剂：用 get_frags 拆分片段，保留原子数（get_num_atoms）最多的片段；原子数相同时保留先出现的那个。该片段的规范 SMILES 作为比较键。"
+    },
+    {
+     "en": "Ignore stereochemistry: the key SMILES is re-parsed and written with doIsomericSmiles = false, which drops stereo labels (and, per RDKit's definition of isomeric SMILES, isotope labels too — inferred).",
+     "zh": "忽略立体化学：把比较键 SMILES 重新解析，并以 doIsomericSmiles = false 输出，从而去掉立体标记（按 RDKit 对 isomeric SMILES 的定义，同位素标记也会一并去掉——推断）。"
+    },
+    {
+     "en": "Records are grouped by exact string equality of the key; group order and the kept record follow input order.",
+     "zh": "按比较键字符串完全相等分组；组的顺序和保留记录都按输入顺序确定。"
+    }
+   ]
+  },
+  {
+   "key": "limits",
+   "heading": {
+    "en": "Notes and limits",
+    "zh": "注意事项"
+   },
+   "bullets": [
+    {
+     "en": "Compared by RDKit canonical SMILES. Charges are not neutralised and tautomers are not standardised, so a neutral acid and its carboxylate, or two tautomers, stay separate.",
+     "zh": "按 RDKit 规范 SMILES 比较。不会中和电荷，也不会做互变异构标准化，因此中性酸与其羧酸根、或两种互变异构体会被视为不同结构。"
+    },
+    {
+     "en": "\"Largest fragment\" is by atom count only. For mixtures of two similar-sized organic components, check which one was kept.",
+     "zh": "「最大片段」只按原子数判断。若记录由两个大小相近的有机组分组成，请核对实际保留的是哪一个。"
+    },
+    {
+     "en": "Known issue in the current code: when an SDF file is uploaded into this batch box, each Molfile record is flattened onto one line and the line is then split on whitespace, so the first word of the title line is taken as the \"SMILES\". In a test with an SDF record, the record came out as unparseable. Until this is fixed, convert SDF to SMILES or CSV (for example with Structure format converter) before batch processing.",
+     "zh": "当前代码的已知问题：把 SDF 文件上传到批量输入框时，每条 Molfile 记录会被压成一行，再按空白切分，结果标题行的第一个词被当作「SMILES」。用一条 SDF 记录测试时，该记录显示为无法解析。在修复之前，请先把 SDF 转成 SMILES 或 CSV（例如用「结构格式转换」）再做批量处理。"
+    },
+    {
+     "en": "Runs you start with the button are recorded in this browser's run history (localStorage, latest 60 runs); the automatic example run when the page opens is not recorded.",
+     "zh": "你手动点击按钮发起的运行会记入本浏览器的运行历史（localStorage，保留最近 60 条）；页面打开时自动运行的示例不会被记录。"
+    },
+    {
+     "en": "All calculations run in your browser with RDKit WebAssembly (badge \"Runs locally\"); the molecules are not uploaded.",
+     "zh": "所有计算都由浏览器中的 RDKit WebAssembly 完成（页头徽标显示「本地运行」），分子不会上传。"
+    }
+   ]
+  },
+  {
+   "key": "faq",
+   "heading": {
+    "en": "FAQ",
+    "zh": "常见问题"
+   },
+   "bullets": [
+    {
+     "en": "Q: Which record is kept in a group? A: The one that appears first in your input. Reorder the input if you prefer another.",
+     "zh": "Q：每组保留哪条记录？A：在输入中排在最前面的那条。若想保留其他记录，请调整输入顺序。"
+    },
+    {
+     "en": "Q: Why are my two tautomers not grouped? A: The tool does not standardize tautomers; only identical canonical SMILES are grouped.",
+     "zh": "Q：为什么两个互变异构体没有被归为一组？A：工具不做互变异构标准化，只有规范 SMILES 完全相同才会归组。"
+    },
+    {
+     "en": "Q: The CSV group numbers don't match the screen. A: The CSV numbers every unique structure; the screen numbers only duplicate groups. Use the key column to match them.",
+     "zh": "Q：CSV 中的组号与页面上的不一致？A：CSV 为每个唯一结构编号，页面只给重复组编号。请用 key 列对应。"
+    },
+    {
+     "en": "Q: Does stripping salts change the structures I export? A: Yes for Unique SMILES and the key column: they contain the largest fragment. The input column of the Mapping CSV keeps the original text.",
+     "zh": "Q：去盐会改变导出的结构吗？A：会。「唯一 SMILES」和 key 列中是最大片段；对应关系 CSV 的 input 列保留原始文本。"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "src/ChemTools.jsx (DeduplicationTool, DEDUP_EXAMPLE, MoleculeListInput)",
+  "science/js/toolChemistry.js (deduplicate, largestFragment)",
+  "science/js/chemistry.js (readMoleculeFile)",
+  "src/runHistory.js",
+  "src/translations.js",
+  "Verified example grouping by running deduplicate with the bundled RDKit 2026.09.1 in Node"
+ ]
+}

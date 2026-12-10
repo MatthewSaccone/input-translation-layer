@@ -1,0 +1,537 @@
+{
+  "id": "cazi-mbn",
+  "tagline": {
+    "en": "A teacher-student framework that predicts several types of interaction at once in a multiplex biological network, including for entities that have no known interactions at all (zero-shot).",
+    "zh": "一个教师-学生框架，在多重生物网络（multiplex biological network）中一次预测多种相互作用类型，并且能对完全没有已知相互作用的实体作预测（零样本）。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "Entity pairs + per-layer labels, sequences",
+      "zh": "实体对、分层标签与序列"
+    },
+    "outputs": {
+      "en": "Per-interaction-type probabilities",
+      "zh": "各相互作用类型的概率"
+    }
+  },
+  "paper": {
+    "title": "Distilling and Adapting: A Topology-Aware Framework for Zero-Shot Interaction Prediction in Multiplex Biological Networks",
+    "authors": "Alana Deng, Sugitha Janarthanan, Yan Sun, Zihao Jing, Pingzhao Hu",
+    "venue": "Published as a conference paper at ICLR 2026; preprint arXiv:2603.06618v1 [cs.LG], 20 Feb 2026",
+    "url": "https://arxiv.org/abs/2603.06618",
+    "bibtex": "@inproceedings{deng2026cazimbn,\n  title     = {Distilling and Adapting: A Topology-Aware Framework for Zero-Shot Interaction Prediction in Multiplex Biological Networks},\n  author    = {Deng, Alana and Janarthanan, Sugitha and Sun, Yan and Jing, Zihao and Hu, Pingzhao},\n  booktitle = {International Conference on Learning Representations (ICLR)},\n  year      = {2026},\n  note      = {arXiv:2603.06618},\n  url       = {https://github.com/alanadeng/CAZI-MBN}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Biological entities do not interact in only one way. The same drug-gene pair can be an agonist relationship in one context and an inhibitor relationship in another, depending on dose, cell type or the presence of cofactors; the same compound-bacterium pair can read as susceptible, intermediate or resistant depending on the assay conditions. A multiplex biological network (MBN) encodes this directly: one layer per interaction type, with the same entities appearing as nodes in several layers. Most existing predictors flatten this structure into a single layer, which discards the relational heterogeneity and the semantic distinction between interaction types.",
+          "zh": "生物实体之间的相互作用并非只有一种形式。同一个药物-基因对，在某种情境下是激动（agonist）关系，在另一种情境下可能是抑制（inhibitor）关系，取决于剂量、细胞类型或辅因子的存在；同一个化合物-细菌对，也可能因实验条件不同而被判为敏感、中介或耐药。多重生物网络（MBN）直接刻画了这一点：每种相互作用类型一层，同一实体以节点形式出现在多个层中。多数现有预测模型把这一结构压平成单层，从而丢掉了关系的异质性以及不同相互作用类型之间的语义差别。"
+        },
+        {
+          "en": "The paper identifies three gaps in the current literature. Single-layer representations cannot do context-dependent reasoning across interaction types. Existing models have limited capacity to combine sequence features (chemical or biological) with network topology. And they struggle with zero-shot prediction: an entirely new compound, gene or protein arrives with no neighbourhood at all, and a model that depends on topology has nothing to work with. Knowledge-graph formulations preserve semantics but flatten layers; multi-layer network models preserve layers but underuse sequence features; and knowledge distillation, although established in vision and NLP, has barely been applied to MBNs. CAZI-MBN - Context-Aware and Zero-shot Interaction prediction in Multiplex Biological Networks - is proposed as the first framework specifically designed for zero-shot multiplex interaction prediction, with four claimed contributions: multiplex-oriented representation learning, unified graph-sequence learning via domain-specific LLMs, knowledge distillation from observed to unobserved regions, and a mixture of experts for multi-label prediction.",
+          "zh": "论文指出当前文献中的三处空白。单层表示无法在不同相互作用类型之间做情境依赖的推理。现有模型将序列特征（化学或生物）与网络拓扑结合的能力有限。而它们在零样本预测上更为吃力：一个全新的化合物、基因或蛋白进入系统时完全没有邻居，依赖拓扑的模型便无从下手。把网络建模为知识图谱能保留语义但压平了层结构；多层网络模型保留了层结构但未充分利用序列特征；而知识蒸馏虽在计算机视觉与 NLP 中已很成熟，在 MBN 上却几乎未被尝试。CAZI-MBN（Context-Aware and Zero-shot Interaction prediction in Multiplex Biological Networks）由此被提出，作者称其为首个专门面向零样本多重相互作用预测的框架，并声明四项贡献：面向多重网络的表示学习、借助领域专用 LLM 的图-序列统一学习、从已观测区域向未观测区域的知识蒸馏，以及用于多标签预测的专家混合（MoE）。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above corresponds to Figure 2 of the paper: panel (a) is the training workflow and panel (b) the two inference settings. The structure to hold onto is the division of knowledge. Sequence information is shared between teacher and student; network topology is teacher-only. That is the whole reason the student can serve unseen entities.",
+          "zh": "上方方法图对应论文 Figure 2：(a) 是训练流程，(b) 是两种推理设定。需要抓住的结构是「知识的分工」：序列信息由教师与学生共享，而网络拓扑只有教师拥有。这正是学生能够服务未见实体的全部原因。"
+        },
+        {
+          "en": "Formally the network is G = {V, P, E_intra} = {G_1, ..., G_L}, with entities P appearing as nodes in multiple layers while node sets and edge sets are disjoint between layers. An inter-layer graph connects the same entity across layers. The layer adjacency matrices A_1..A_L and the inter-layer matrix C are combined into a supra-adjacency matrix A-hat as the direct sum of the A_i plus C (Equation 1, illustrated in Figure 1). Prediction is a multi-label classification task, because one entity pair can carry several interaction types at once.",
+          "zh": "形式上网络记作 G = {V, P, E_intra} = {G_1, ..., G_L}：实体集合 P 中的实体以节点形式出现在多个层中，而各层的节点集与边集互不相交。层间图把同一实体在不同层中的副本连接起来。各层邻接矩阵 A_1..A_L 与层间矩阵 C 合成为超邻接矩阵 A-hat，即各 A_i 的直和加上 C（式 1，示意见 Figure 1）。预测任务是多标签分类，因为一个实体对可以同时具有多种相互作用类型。"
+        },
+        {
+          "en": "Feature representation combines two sources. Sequence embeddings come from three domain-specific pre-trained models: ChemBERTa for drug and metabolite SMILES, DNABERT-2 for gene sequences, and ESM-2 for proteins. For bacteria, genomes are segmented into fixed-length windows of 1024 and fed to DNABERT-2, and the window embeddings are averaged into a genome-level vector. Topology embeddings come from the Unified Graph Tokenizer (UGT), which first builds a smoothed high-order matrix A-tilde = A-bar + A-bar^2 + ... + A-bar^O from the symmetrically normalized supra-adjacency matrix, then projects each node's row together with the SVD factors of A-tilde into a du-dimensional embedding (Equation 3). The order O is 5 and the UGT output dimension is 128.",
+          "zh": "特征表示结合两个来源。序列嵌入来自三个领域专用的预训练模型：药物与代谢物 SMILES 用 ChemBERTa，基因序列用 DNABERT-2，蛋白用 ESM-2。对细菌，其基因组被切成长度为 1024 的固定窗口送入 DNABERT-2，再把各窗口的嵌入取平均得到基因组级向量。拓扑嵌入来自统一图分词器（Unified Graph Tokenizer，UGT）：它先由对称归一化后的超邻接矩阵构建平滑的高阶矩阵 A-tilde = A-bar + A-bar^2 + ... + A-bar^O，再把每个节点对应的行与 A-tilde 的 SVD 因子一起投影为 du 维嵌入（式 3）。阶数 O 取 5，UGT 输出维度为 128。"
+        },
+        {
+          "en": "The Context-Aware Enhancement (CAE) module is where multiplexity is modelled. Each layer is encoded by its own Graph Transformer. Node-level context-aware inter-layer attention then lets node n in layer p attend to its own counterpart in layer q, with weights given by Equation 4. A layer-level attention module aggregates the layer-specific features into H, and the same is done on negatively sampled graphs to produce H-tilde. A discriminator is trained to tell real edge embeddings from perturbed ones, and a consensus regularizer learns a shared embedding Z that maximizes agreement with H and minimizes agreement with H-tilde using a cosine-similarity loss. Algorithm 1 in the paper writes out the forward pass.",
+          "zh": "情境感知增强模块（Context-Aware Enhancement，CAE）是建模多重性的地方。每一层由各自的 Graph Transformer 编码。随后的节点级情境感知跨层注意力，让层 p 中的节点 n 关注它在层 q 中的对应副本，权重由式 4 给出。层级注意力模块把各层特征聚合为 H；同样的流程作用在负采样图上得到 H-tilde。一个判别器被训练来区分真实边嵌入与被扰动的边嵌入；共识正则器则用余弦相似度损失学习一个共享嵌入 Z，使其与 H 的一致性最大、与 H-tilde 的一致性最小。论文的 Algorithm 1 给出了完整的前向过程。"
+        },
+        {
+          "en": "On top of that sits a Mixture of Experts for the multi-label head: each expert f_k produces logits, a gating network gives weights a = softmax(W_g h + b_g), and the prediction is the weighted sum. The teacher is trained with L = L_disc + L_reg + L_cls + beta * ||Theta||^2 (Equation 2), where L_cls is a multi-label soft margin loss and the last term is l2 regularization. The student is topology-agnostic - it has the MoE head and sequence features but no UGT embedding and no direct multimodal integration - and is trained on the sum of an MSE distillation loss against the teacher's latent representation and the same classification loss.",
+          "zh": "之上是用于多标签输出头的专家混合（MoE）：每个专家 f_k 产生 logits，门控网络给出权重 a = softmax(W_g h + b_g)，最终预测为加权和。教师的训练损失为 L = L_disc + L_reg + L_cls + beta * ||Theta||^2（式 2），其中 L_cls 是多标签软间隔损失（multi-label soft margin loss），最后一项为 l2 正则。学生是拓扑无关的——它拥有 MoE 头与序列特征，但没有 UGT 嵌入、也没有直接的多模态融合——其训练损失为「对教师潜在表示的 MSE 蒸馏损失」加上同一个分类损失。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Exact pre-trained checkpoints (Supplementary Section A): DeepChem/ChemBERTa-77M-MLM, zhihan1996/DNABERT-2-117M, facebook/esm2_t30_150M_UR50D.",
+          "zh": "确切的预训练权重（Supplementary Section A）：DeepChem/ChemBERTa-77M-MLM、zhihan1996/DNABERT-2-117M、facebook/esm2_t30_150M_UR50D。"
+        },
+        {
+          "en": "Training details (Table 9): Adam, learning rate 1e-4, batch size 256, up to 10,000 epochs with early stopping, UGT order 5, UGT output dimension 128, CAE readout SAGPool, knowledge-distillation latent dimension 32. Hyperparameters chosen by grid search; all experiments on one NVIDIA A100 with 80GB.",
+          "zh": "训练细节（Table 9）：Adam，学习率 1e-4，batch size 256，最多 10,000 个 epoch 并使用早停，UGT 阶数 5，UGT 输出维度 128，CAE 的 readout 为 SAGPool，知识蒸馏的潜在维度 32。超参数由网格搜索确定；全部实验在一块 80GB 的 NVIDIA A100 上完成。"
+        },
+        {
+          "en": "Negative sampling is defined over node pairs, not per layer: a pair is positive if it appears in at least one layer, and negative if it appears in none (an all-zero label vector). Uniform random sampling at a 1:1 ratio.",
+          "zh": "负采样是在节点对层面定义的，而不是分层定义：若一个对出现在至少一层中即为正样本，若在任何层中都不出现则为负样本（全零标签向量）。采用均匀随机采样，正负比例 1:1。"
+        },
+        {
+          "en": "Two inference settings. Transductive: entities overlap between train/validation/test, only the edges are partitioned, and the UGT embedding is available at test time. Zero-shot: a strict disjoint entity split, where validation and test entities do not appear in the training graph even as neighbours, so no UGT embedding exists and prediction rests on sequence features alone.",
+          "zh": "两种推理设定。Transductive：训练/验证/测试之间实体重叠，只划分边，测试时可用 UGT 嵌入。Zero-shot：严格的实体不相交划分，验证与测试中的实体在训练图中连作为邻居都不出现，因此没有 UGT 嵌入，预测只能依靠序列特征。"
+        },
+        {
+          "en": "Model size (Table 19): the teacher has 2,016-6,046 million parameters depending on dataset, the student 1.04-3.57 million. Teacher training on PINNACLE took 31.34 GPU hours (115 s/epoch) against the student's 0.4275 GPU hours; the paper notes teacher runtime grows more with the number of interaction types than with node count, because a separate Graph Transformer is instantiated per interaction type.",
+          "zh": "模型规模（Table 19）：教师参数量按数据集为 20.17 亿至 60.46 亿，学生为 104 万至 357 万。在 PINNACLE 上教师训练耗时 31.34 GPU 小时（115 秒/epoch），学生为 0.4275 GPU 小时；论文指出教师的运行时间随相互作用类型数的增长快于随节点数的增长，因为每种相互作用类型都会实例化一个独立的 Graph Transformer。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "The README is only the paper's abstract: it contains no input specification, no dependency list and no commands. The format below was read off the released code in utilities/graphHandler.py and utilities/helpers.py, and should be treated as what the code accepts rather than as a documented interface.",
+          "zh": "README 只有论文摘要：既没有输入规范，也没有依赖清单和运行命令。下面的格式是从已发布代码 utilities/graphHandler.py 与 utilities/helpers.py 中读出的，应视为「代码接受什么」，而不是一份有文档的接口。"
+        },
+        {
+          "en": "The interaction table is a pandas DataFrame (so in practice a CSV) with one row per entity pair and one binary column per interaction layer, named by its integer index as a string: '0', '1', ... up to num_layer - 1. GraphHandler.generate_edges iterates over the layers and creates an intra-layer edge whenever row[str(label)] == 1, taking the two entity identifiers from the columns 'drug' and 'gene'. Those two column names are hardcoded, and num_layer defaults to 6, so a dataset with a different number of layers or different entity roles (protein-protein, protein-metabolite, gene-gene) requires editing the handler. A row whose layer columns are all 0 is the negative case described in the paper.",
+          "zh": "相互作用表是一个 pandas DataFrame（实际上即 CSV）：每行一个实体对，每个相互作用层一个二值列，列名就是该层的整数下标的字符串形式：'0'、'1'，直到 num_layer − 1。GraphHandler.generate_edges 遍历各层，当 row[str(label)] == 1 时创建一条层内边，并从 'drug' 与 'gene' 两列取两个实体标识。这两个列名是硬编码的，num_layer 默认为 6；因此层数不同、或实体角色不同（蛋白-蛋白、蛋白-代谢物、基因-基因）的数据集都需要改动这个 handler。某行的所有层列都为 0，即论文所述的负样本情形。"
+        },
+        {
+          "en": "Separately, each entity needs its sequence so that the right language model can embed it: SMILES for compounds and metabolites, nucleotide sequence for genes, amino-acid sequence for proteins, and a genome for bacteria (windowed at length 1024 and averaged). The repository provides no script that downloads the checkpoints or computes these embeddings; helpers.get_llm_features expects them to be supplied. There is also a node_id_map that the CAZI class takes as an argument, mapping entity labels and types to ids.",
+          "zh": "此外，每个实体都需要自己的序列，才能交给对应的语言模型做嵌入：化合物与代谢物用 SMILES，基因用核苷酸序列，蛋白用氨基酸序列，细菌用基因组（按长度 1024 开窗后取平均）。仓库没有提供下载这些权重或计算这些嵌入的脚本；helpers.get_llm_features 预期它们由外部提供。CAZI 类还要求传入一个 node_id_map 参数，用于把实体标签与类型映射到 id。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "# Interaction table as consumed by utilities/graphHandler.py:\n# columns 'drug' and 'gene' are hardcoded entity-id columns;\n# '0'..'(num_layer-1)' are the binary per-interaction-type labels (num_layer defaults to 6).\n# Example shaped like the DGIdb network (5 interaction types: inhibitor, modulator, agonist, activator, other).\ndrug,gene,0,1,2,3,4\nDB00945,PTGS1,1,0,0,0,0\nDB00945,PTGS2,1,1,0,0,0\nDB00316,TRPV1,0,0,1,0,0\nDB01076,HMGCR,0,0,0,0,0\n\n# Supplied separately (no script in the repository): one sequence per entity, for the matching model\n#   compounds / metabolites -> SMILES              -> DeepChem/ChemBERTa-77M-MLM\n#   genes / bacterial genomes -> nucleotide seq    -> zhihan1996/DNABERT-2-117M  (1024-nt windows, averaged)\n#   proteins -> amino-acid sequence                -> facebook/esm2_t30_150M_UR50D"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "For each entity pair the model outputs one score per interaction type, not a single number. This is a multi-label prediction: a drug-gene pair can legitimately come back as both 'inhibitor' and 'modulator', and a pair with every score below threshold is the prediction of no interaction. The MoE head produces the logits as a gated weighted sum of its experts' outputs.",
+          "zh": "对每个实体对，模型为每一种相互作用类型各输出一个分数，而不是一个总分。这是多标签预测：一个药物-基因对完全可以同时被判为 inhibitor 与 modulator；若所有分数都低于阈值，则表示预测为「无相互作用」。MoE 头以门控加权求和各专家输出的方式给出 logits。"
+        },
+        {
+          "en": "Because the output is multi-label, the paper reports four metrics and they do not move together. AUROC and AUPRC are computed per interaction type and measure ranking. Hamming Score (HS) is the fraction of individual labels predicted correctly across all samples and labels, and Subset Accuracy (SA, also called exact match ratio) is the fraction of pairs whose entire label vector is exactly right - a much stricter criterion. On TRRUST, for example, CAZI-MBN has the best AUROC (0.905) but lower HS (0.791) and SA (0.784) than HDMI (0.883 and 0.881). The paper's own explanation is that a single global threshold suits some interaction types badly, and its post-hoc per-label calibration experiment (thresholds swept from 0.2 to 0.8 in steps of 0.1, chosen per interaction type on validation accuracy) recovers much of the gap. If you use this model, choosing a threshold per interaction type rather than one threshold for all is part of reading the output correctly.",
+          "zh": "由于输出是多标签的，论文报告了四项指标，而它们并不同步变化。AUROC 与 AUPRC 按相互作用类型分别计算，衡量的是排序能力。Hamming Score（HS）是在所有样本与所有标签上单个标签被正确预测的比例；Subset Accuracy（SA，又称 exact match ratio）是整条标签向量完全正确的样本比例——这是严格得多的标准。例如在 TRRUST 上，CAZI-MBN 的 AUROC 最高（0.905），但 HS（0.791）与 SA（0.784）低于 HDMI 的 0.883 与 0.881。论文自己的解释是单一全局阈值对部分相互作用类型并不合适；其事后的逐标签校准实验（阈值自 0.2 到 0.8 以 0.1 为步长扫描，按验证集准确率为每种相互作用类型各选一个）大体弥合了这一差距。若要使用该模型，为每种相互作用类型分别选阈值（而不是全体共用一个阈值）是正确解读输出的一部分。"
+        },
+        {
+          "en": "Two interpretive by-products exist. The CAE's layer-specific attention weights show how much each interaction type contributes to the multiplex representation (Supplementary Section E.3.7), and the case study on inflammatory-bowel-disease genes (Supplementary Section E.3.4, Table 18) reports the proportion of known interactions the model recovers in the zero-shot setting: 82.7% on DGIdb, 85.7% on TRRUST, 75.1% on PINNACLE and 62.5% on MetaConserve, along with a literature-supported novel link, GAPDH-Omigapil.",
+          "zh": "另有两类可用于解释的副产物。CAE 的层级注意力权重显示各相互作用类型对多重表示的贡献大小（Supplementary Section E.3.7）；针对炎症性肠病（IBD）相关基因的案例研究（Supplementary Section E.3.4、Table 18）报告了零样本设定下模型召回已知相互作用的比例：DGIdb 82.7%、TRRUST 85.7%、PINNACLE 75.1%、MetaConserve 62.5%，并给出一条有文献支持的新连接 GAPDH–Omigapil。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "The paper states that no standardized benchmark datasets exist for MBNs, so the authors curated five of their own from published high-quality sources: DGIdb 5.0, ChEMBL, PINNACLE, MetaConserve and TRRUST. Table 8 gives the summary statistics, including a 'multiplex rate' - the percentage of unique node pairs that appear in two or more layers - which ranges from 1.34% on DGIdb to 27.10% on MetaConserve, a nearly twenty-fold spread in cross-layer connectivity that the paper uses to argue the method is robust to sparsity.",
+          "zh": "论文指出目前并不存在针对 MBN 的标准化基准数据集，因此作者自行从已发表的高质量数据源整理了五个：DGIdb 5.0、ChEMBL、PINNACLE、MetaConserve、TRRUST。Table 8 给出汇总统计，其中包括「multiplex rate」——即出现在两层及以上的唯一节点对所占百分比——从 DGIdb 的 1.34% 到 MetaConserve 的 27.10%，跨层连通性相差近二十倍；论文以此论证方法对稀疏性具有稳健性。"
+        },
+        {
+          "en": "Preprocessing is substantial and differs per dataset. For DGIdb, entries without interaction-type annotations were removed, semantically similar types merged, interactions in the lowest 15% score quantile excluded, drugs appearing fewer than 7 times and genes fewer than 4 times removed, and the four least prevalent categories collapsed into one 'other' class, leaving five mechanism categories: agonist, activator, modulator, inhibitor/blocker, other. For ChEMBL, only assays with MIC measurements convertible to unified units were kept, units standardized to ug.mL-1, entries required a valid canonical SMILES, and compounds and bacterial strains appearing 11 times or fewer were dropped; the paper is explicit that this is a filtered higher-quality subset and does not reflect the full size of ChEMBL.",
+          "zh": "预处理工作量很大，且各数据集做法不同。DGIdb：剔除没有相互作用类型标注的条目，合并语义相近的类型，排除分数处于最低 15% 分位的相互作用，剔除出现少于 7 次的药物与少于 4 次的基因，并把四个最少见的类别合并为一个 other 类，最终保留五个机制类别：agonist、activator、modulator、inhibitor/blocker、other。ChEMBL：只保留 MIC 测量值可换算为统一单位的实验，单位统一为 ug.mL-1，要求条目具有有效的 canonical SMILES，并剔除出现次数不超过 11 次的化合物与细菌菌株；论文明确说明这是一个经过过滤的较高质量子集，并不反映 ChEMBL 的全部规模。"
+        },
+        {
+          "en": "Two printing errors in the paper are worth flagging rather than silently fixing. First, the ChEMBL phenotype cutoffs are printed as 'Susceptible (S): MIC <= 4; Intermediate (I): 4 < MIC <= 16; Resistant (R): MIC < 16'. As printed, the R condition overlaps both S and I; the intended rule is almost certainly MIC > 16 for resistant (apparent typo in the paper). Second, the experimental settings section states the split proportions as '75%, 15%, and 15%', which sums to 105% (apparent typo in the paper); the true proportions are not recoverable from the text. Note also that the released code's DataSplitter defaults to split_ratio = (8, 1.0, 1.0), i.e. 8:1:1, and its transductive branch returns the same held-out frame as both validation and test set, which matches neither reading.",
+          "zh": "论文中有两处印刷错误，这里如实指出而不做静默修正。其一，ChEMBL 的表型切点被印为「Susceptible (S): MIC <= 4；Intermediate (I): 4 < MIC <= 16；Resistant (R): MIC < 16」。按此印刷，R 的条件与 S、I 都重叠；本意几乎必然是 MIC > 16 判为耐药（论文中的疑似笔误）。其二，实验设置部分把划分比例写作「75%、15%、15%」，三者之和为 105%（论文中的疑似笔误），而正确比例无法从正文中还原。另需注意，已发布代码中 DataSplitter 的默认 split_ratio 为 (8, 1.0, 1.0)，即 8:1:1，并且其 transductive 分支把同一份留出数据同时作为验证集与测试集返回——这与上述两种读法都不一致。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Entities",
+            "zh": "实体类型"
+          },
+          {
+            "en": "Nodes / Edges",
+            "zh": "节点数 / 边数"
+          },
+          {
+            "en": "Interaction types",
+            "zh": "相互作用类型"
+          },
+          {
+            "en": "Multiplex rate",
+            "zh": "Multiplex rate"
+          }
+        ],
+        "rows": [
+          [
+            "DGIdb",
+            "Drug-Gene",
+            "1,846 / 8,443",
+            {
+              "en": "5 interaction mechanisms: Inhibitor (7,004), Modulator (1,439), Agonist (915), Activator (104), Other (170)",
+              "zh": "5 种相互作用机制：Inhibitor (7,004)、Modulator (1,439)、Agonist (915)、Activator (104)、Other (170)"
+            },
+            "1.34%"
+          ],
+          [
+            "ChEMBL",
+            "Compound-Bacteria",
+            "9,368 / 248,582",
+            {
+              "en": "3 response phenotypes: S (120,265), I (33,925), R (94,392)",
+              "zh": "3 种响应表型：S (120,265)、I (33,925)、R (94,392)"
+            },
+            "14.45%"
+          ],
+          [
+            "PINNACLE",
+            "Protein-Protein",
+            "7,044 / 101,443",
+            {
+              "en": "12 cell types: Enterocyte-LI/SI, Goblet-LI/SI, Paneth-LI/SI, CD4-Helper, CD4-Memory, CD8-Cytotoxic, Treg, B, Memory-B",
+              "zh": "12 种细胞类型：Enterocyte-LI/SI、Goblet-LI/SI、Paneth-LI/SI、CD4-Helper、CD4-Memory、CD8-Cytotoxic、Treg、B、Memory-B"
+            },
+            "23.26%"
+          ],
+          [
+            "MetaConserve",
+            "Protein-Metabolite",
+            "329 / 377",
+            {
+              "en": "4 bacterial orders: Campylobacterales (109), Desulfovibrionales (98), Fusobacteriales (94), Veillonellales (76)",
+              "zh": "4 个细菌目：Campylobacterales (109)、Desulfovibrionales (98)、Fusobacteriales (94)、Veillonellales (76)"
+            },
+            "27.10%"
+          ],
+          [
+            "TRRUST",
+            "Gene-Gene",
+            "2,862 / 9,396",
+            {
+              "en": "3 regulatory roles: Activation (3,149), Repression (1,922), Unknown (4,325)",
+              "zh": "3 种调控角色：Activation (3,149)、Repression (1,922)、Unknown (4,325)"
+            },
+            "8.9%"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "CAZI-MBN is benchmarked against 11 models in four categories - sequence-based (MLP, XGBoost), single-graph (GCN, GraphSAGE, Graph Transformer, DGI), multiplex/relation-aware (MultiplexSAGE, DMGI, HDMI, R-GCN, R-GAT) and domain-specific per dataset (CoSMIG and DGCL for drug-gene and compound-bacteria, PIPR and xCAPT5 for protein-protein, DrugBAN and MolTrans for protein-metabolite, DL-GGI and GENER for gene-gene). Because most baselines are not multiplex models, a separate classifier is trained per interaction type, and for zero-shot comparison the authors also build knowledge-distilled variants of baselines that have no native zero-shot ability. Tables 3-7 show only the strongest model per category; full results for all baselines are in Supplementary Section E.3.1 (Tables 10-14). Three repeated trials, mean and SD reported.",
+          "zh": "CAZI-MBN 与四类共 11 个模型对比：基于序列的（MLP、XGBoost）、单图的（GCN、GraphSAGE、Graph Transformer、DGI）、多重/关系感知的（MultiplexSAGE、DMGI、HDMI、R-GCN、R-GAT），以及按数据集选取的领域专用模型（药物-基因与化合物-细菌用 CoSMIG、DGCL；蛋白-蛋白用 PIPR、xCAPT5；蛋白-代谢物用 DrugBAN、MolTrans；基因-基因用 DL-GGI、GENER）。由于多数基线并非多重网络模型，作者为每种相互作用类型各训练一个分类器；在零样本对比中，还为本身不具备零样本能力的基线构造了知识蒸馏变体。Tables 3–7 只展示每一类中最强的模型，全部基线的完整结果见 Supplementary Section E.3.1（Tables 10–14）。三次重复实验，报告均值与标准差。"
+        },
+        {
+          "en": "The paper's headline is that CAZI-MBN consistently outperforms all benchmarks on AUROC and AUPRC, with improvements of 3.1-20.4% across the five networks in both settings. The size of the gain tracks the dataset: on DGIdb, where every baseline hovers near chance (Graph Transformer 0.505, HDMI 0.551, DGCL 0.519 transductive AUROC), CAZI-MBN reaches 0.715 - a large relative gain, but off a very low base. On PINNACLE and TRRUST, where baselines are already strong, the margin is a few points. The honest reading is that the method helps most where multiplexity is the thing being modelled and single-layer baselines have nothing to learn from.",
+          "zh": "论文的核心结论是：CAZI-MBN 在 AUROC 与 AUPRC 上一致优于全部基线，在五个网络、两种设定下的提升幅度为 3.1%–20.4%。提升幅度与数据集相关：在 DGIdb 上所有基线都接近随机水平（transductive AUROC：Graph Transformer 0.505、HDMI 0.551、DGCL 0.519），而 CAZI-MBN 达到 0.715——相对提升很大，但起点极低。在基线本已很强的 PINNACLE 与 TRRUST 上，优势只有几个百分点。诚实的解读是：当多重性本身就是待建模的对象、而单层基线无从学习时，该方法的帮助最大。"
+        },
+        {
+          "en": "The zero-shot numbers are the paper's real claim and they hold up: on every dataset CAZI-MBN's zero-shot AUROC is only a little below its transductive AUROC (DGIdb 0.671 vs 0.715, ChEMBL 0.791 vs 0.812, PINNACLE 0.812 vs 0.831, MetaConserve 0.738 vs 0.752, TRRUST 0.899 vs 0.905), which is what the distillation is for. But the multi-label metrics are not uniformly better than the baselines: on MetaConserve CAZI-MBN's SA is 0.656 transductive and 0.653 zero-shot, below HDMI's 0.718 and 0.707, and on TRRUST its HS and SA are below DGI, HDMI and GENER in both settings. Ablations (Figure 4, Supplementary Section E.3.3) attribute the largest share to the LLM embeddings (15-20% AUROC), then CAE (7-10%), then UGT and MoE (5-8%) - so most of the performance comes from the pre-trained sequence models rather than from the multiplex machinery.",
+          "zh": "零样本结果才是论文真正的主张，而它站得住：在每个数据集上，CAZI-MBN 的零样本 AUROC 只略低于其 transductive AUROC（DGIdb 0.671 对 0.715，ChEMBL 0.791 对 0.812，PINNACLE 0.812 对 0.831，MetaConserve 0.738 对 0.752，TRRUST 0.899 对 0.905），这正是蒸馏的意义所在。但多标签指标并非一律优于基线：在 MetaConserve 上，CAZI-MBN 的 SA 为 transductive 0.656、零样本 0.653，低于 HDMI 的 0.718 与 0.707；在 TRRUST 上，其 HS 与 SA 在两种设定下都低于 DGI、HDMI 与 GENER。消融实验（Figure 4、Supplementary Section E.3.3）把最大贡献归于 LLM 嵌入（AUROC 15%–20%），其次是 CAE（7%–10%），再次是 UGT 与 MoE（5%–8%）——也就是说，性能的大部分来自预训练序列模型，而不是多重网络的那套机制。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Setting",
+            "zh": "设定"
+          },
+          {
+            "en": "CAZI-MBN AUROC / AUPRC / HS / SA",
+            "zh": "CAZI-MBN AUROC / AUPRC / HS / SA"
+          },
+          {
+            "en": "Strongest baseline shown",
+            "zh": "表中最强基线"
+          },
+          {
+            "en": "Source",
+            "zh": "来源"
+          }
+        ],
+        "rows": [
+          [
+            "DGIdb",
+            "T",
+            "0.715±0.007 / 0.729±0.009 / 0.687±0.011 / 0.684±0.015",
+            "HDMI 0.551 / 0.557 / 0.540 / 0.511",
+            "Table 3"
+          ],
+          [
+            "DGIdb",
+            "ZS",
+            "0.671±0.008 / 0.709±0.011 / 0.688±0.009 / 0.663±0.014",
+            "DMGI 0.524 / 0.528 / 0.529 / 0.502",
+            "Table 3"
+          ],
+          [
+            "ChEMBL",
+            "T",
+            "0.812±0.008 / 0.863±0.006 / 0.889±0.014 / 0.757±0.011",
+            "HDMI 0.663 / 0.762 / 0.789 / 0.730",
+            "Table 4"
+          ],
+          [
+            "ChEMBL",
+            "ZS",
+            "0.791±0.018 / 0.839±0.015 / 0.857±0.011 / 0.723±0.009",
+            "DMGI 0.652 / 0.745 / 0.756 / 0.711",
+            "Table 4"
+          ],
+          [
+            "PINNACLE",
+            "T",
+            "0.831±0.018 / 0.845±0.011 / 0.751±0.009 / 0.772±0.013",
+            "xCAPT5 0.781 / 0.804 / 0.726 / 0.752; HDMI HS 0.776 > CAZI-MBN",
+            "Table 5"
+          ],
+          [
+            "PINNACLE",
+            "ZS",
+            "0.812±0.013 / 0.820±0.008 / 0.748±0.010 / 0.763±0.011",
+            "xCAPT5 0.785 / 0.791 / 0.733 / 0.739; HDMI HS 0.757 > CAZI-MBN",
+            "Table 5"
+          ],
+          [
+            "MetaConserve",
+            "T",
+            "0.752±0.020 / 0.744±0.012 / 0.779±0.008 / 0.656±0.014",
+            "DrugBAN 0.737 / 0.714 / 0.710 / 0.711; HDMI SA 0.718 > CAZI-MBN",
+            "Table 6"
+          ],
+          [
+            "MetaConserve",
+            "ZS",
+            "0.738±0.015 / 0.722±0.010 / 0.749±0.020 / 0.653±0.009",
+            "HDMI 0.709 / 0.710 / 0.704 / 0.707 - SA higher than CAZI-MBN",
+            "Table 6"
+          ],
+          [
+            "TRRUST",
+            "T",
+            "0.905±0.013 / 0.872±0.008 / 0.791±0.023 / 0.784±0.015",
+            "HDMI 0.878 / 0.879 / 0.883 / 0.881 - better AUPRC, HS and SA",
+            "Table 7"
+          ],
+          [
+            "TRRUST",
+            "ZS",
+            "0.899±0.017 / 0.869±0.013 / 0.775±0.019 / 0.764±0.007",
+            "HDMI 0.868 / 0.869 / 0.872 / 0.870 - better AUPRC, HS and SA",
+            "Table 7"
+          ],
+          [
+            "Ablation (all five datasets, average AUROC drop)",
+            "T and ZS",
+            "LLMs 15-20%, CAE 7-10%, UGT and MoE 5-8%",
+            "-",
+            "Figure 4, Supplementary E.3.3"
+          ],
+          [
+            "IBD case study: known interactions recovered (zero-shot)",
+            "ZS",
+            "DGIdb 82.7%, TRRUST 85.7%, PINNACLE 75.1%, MetaConserve 62.5%",
+            "Novel literature-supported link reported: GAPDH-Omigapil",
+            "Table 18, Supplementary E.3.4"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform. Open the model page and use the Demo tab to see the request format for this model, then use \"Export request JSON\" to copy that request. The platform cannot run this model. Every model page, this one included, shows an interface preview whose outputs are illustrative placeholders, not predictions - do not read a number from the preview as an interaction probability for your entity pair.",
+          "zh": "在本平台上。打开模型页面，在 Demo 标签页查看该模型的请求格式，再用「Export request JSON」把请求导出。本平台无法实际运行该模型。所有模型页面（包括本页）展示的都是界面预览，其输出是示意性的占位数据而非预测结果——请不要把预览里的数字当成你那一对实体的相互作用概率。"
+        },
+        {
+          "en": "Locally. The repository is https://github.com/alanadeng/CAZI-MBN, released under the MIT license, and it is the URL given in the paper's reproducibility statement. There are no run instructions to quote: the README is only the paper's abstract, with no environment section, no dependency list, no example and no commands. There is also no training entry point - the repository contains model/ (CAZI.py, teacherStudent.py, MultiLabelClassifier.py), module/ (graphTransformer.py, attention.py, discriminator.py, readout.py, loss.py, MoEChain.py, topologyAwareProjection.py) and utilities/ (dataSplitter.py, graphHandler.py, edgeExtractor.py, layerProcessor.py, negativeSampler.py, helpers.py), plus LICENSE and README.md. No main.py, no requirements.txt, no configuration file, no data and no trained weights.",
+          "zh": "在本地运行。仓库地址为 https://github.com/alanadeng/CAZI-MBN，以 MIT 协议发布，也是论文可复现性声明中给出的地址。没有可照抄的运行说明：README 只有论文摘要，没有环境说明、没有依赖清单、没有示例、也没有命令。仓库同样没有训练入口——其内容为 model/（CAZI.py、teacherStudent.py、MultiLabelClassifier.py）、module/（graphTransformer.py、attention.py、discriminator.py、readout.py、loss.py、MoEChain.py、topologyAwareProjection.py）与 utilities/（dataSplitter.py、graphHandler.py、edgeExtractor.py、layerProcessor.py、negativeSampler.py、helpers.py），再加 LICENSE 与 README.md。没有 main.py、没有 requirements.txt、没有配置文件、没有数据、也没有训练好的权重。"
+        },
+        {
+          "en": "So using this code means writing the driver script yourself. The classes are importable: CAZI (model/CAZI.py) and TeacherStudent (model/teacherStudent.py) both take seed, node_id_map, data, device, mode ('transductive' or 'inductive'), gnn, batch_size, readout, num_layers, in_channels, latent_channels, order, reg_coef, cls_coef, lr, l2_coef, llm, path and cls_loss. Several defaults in the code differ from the paper's Table 9 and should be overridden: CAZI defaults to lr = 1e-3 where the paper reports 1e-4, and to device cuda:7 when no device is passed. Defaults that do match the paper are batch_size 256, order 5, latent_channels 32 and readout 'SAGPool'. Required Python packages are not listed anywhere but can be read off the imports: torch, torch_geometric, pandas, numpy, scikit-learn, and the transformers stack for the three checkpoints (inferred).",
+          "zh": "因此使用这份代码意味着自己写驱动脚本。类是可以直接导入的：CAZI（model/CAZI.py）与 TeacherStudent（model/teacherStudent.py）都接受 seed、node_id_map、data、device、mode（'transductive' 或 'inductive'）、gnn、batch_size、readout、num_layers、in_channels、latent_channels、order、reg_coef、cls_coef、lr、l2_coef、llm、path、cls_loss 等参数。代码中有若干默认值与论文 Table 9 不一致，应当显式覆盖：CAZI 的 lr 默认为 1e-3，而论文报告 1e-4；未传 device 时默认使用 cuda:7。与论文一致的默认值有 batch_size 256、order 5、latent_channels 32、readout 'SAGPool'。所需 Python 包在任何地方都没有列出，但可以从 import 语句读出：torch、torch_geometric、pandas、numpy、scikit-learn，以及支撑三个预训练权重的 transformers 技术栈（推断）。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "The three checkpoints to download yourself: DeepChem/ChemBERTa-77M-MLM, zhihan1996/DNABERT-2-117M, facebook/esm2_t30_150M_UR50D - all public on Hugging Face at the URLs printed in Supplementary Section A.",
+          "zh": "需要自行下载的三个预训练权重：DeepChem/ChemBERTa-77M-MLM、zhihan1996/DNABERT-2-117M、facebook/esm2_t30_150M_UR50D——均在 Hugging Face 上公开，地址见 Supplementary Section A。"
+        },
+        {
+          "en": "Hardware: the paper used a single NVIDIA A100 with 80GB. Teacher parameter counts of 2.0-6.0 billion and 31.34 GPU hours for PINNACLE mean this is not a laptop workload. The student, at 1-3.6 million parameters and well under an hour, is cheap once trained.",
+          "zh": "硬件：论文使用一块 80GB 的 NVIDIA A100。教师模型参数量 20 亿至 60 亿、PINNACLE 上耗时 31.34 GPU 小时，说明这不是笔记本能承担的负载。学生模型只有 100 万至 360 万参数、耗时远不足一小时，训练完成后代价很低。"
+        },
+        {
+          "en": "Data has to be rebuilt from the original sources (DGIdb 5.0, ChEMBL, PINNACLE, MetaConserve, TRRUST) following Supplementary Section D, since the curated networks are not distributed with the code.",
+          "zh": "数据需要按 Supplementary Section D 从原始来源（DGIdb 5.0、ChEMBL、PINNACLE、MetaConserve、TRRUST）重新构建，因为整理后的网络并未随代码发布。"
+        },
+        {
+          "en": "GraphHandler's entity columns are hardcoded as 'drug' and 'gene' with num_layer defaulting to 6, so the four non-drug-gene networks need the handler adapted (inferred from the code).",
+          "zh": "GraphHandler 的实体列名被硬编码为 'drug' 与 'gene'，num_layer 默认为 6；因此另外四个非「药物-基因」网络都需要改写该 handler（由代码推断）。"
+        }
+      ],
+      "code": {
+        "lang": "python",
+        "text": "# No runnable example exists in the repository - the README is the paper abstract only.\n# The shape below is inferred from the class signatures in model/CAZI.py and utilities/.\n\nimport pandas as pd\nfrom model.CAZI import CAZI\nfrom utilities.graphHandler import GraphHandler\nfrom utilities.dataSplitter import DataSplitter\n\n# data: one row per entity pair; columns 'drug', 'gene' and '0'..'(L-1)' binary layer labels\ndata = pd.read_csv(\"dgidb_multiplex.csv\")\n\nsplitter = DataSplitter(data, split_ratio=(75, 15, 15), mode=\"transductive\", seed=0)\ntrain_data, val_data, test_data = splitter.split()\n\nhandler = GraphHandler(train_data, val_data, test_data, num_layer=5)  # 5 interaction types for DGIdb\n\nmodel = CAZI(\n    seed=0, node_id_map=node_id_map, data=data,\n    mode=\"transductive\", gnn=\"transformer\",\n    batch_size=256, readout=\"SAGPool\", num_layers=5,\n    latent_channels=32, order=5,\n    lr=1e-4,            # Table 9; the class default is 1e-3\n    llm=llm_embeddings, # computed yourself from the three checkpoints\n)"
+      }
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "paragraphs": [
+        {
+          "en": "The paper's own limitation is short and specific: the framework does not incorporate structural data - no genomic, protein or compound 3D information - which the authors say constrains fine-grained biological modelling. Future work named in the conclusion is to integrate such structural information and to extend to more complex settings such as cross-species networks. Note that 'topology-aware' in the title means network topology, not molecular structure; nothing in CAZI-MBN sees a conformation or a binding pocket.",
+          "zh": "论文自述的局限简短而具体：该框架没有纳入结构数据——没有基因组、蛋白或化合物的 3D 信息——作者认为这限制了细粒度的生物学建模。结论中提到的未来工作是引入此类结构信息，并扩展到跨物种网络等更复杂的设定。注意标题中的「topology-aware」指的是网络拓扑，而不是分子结构；CAZI-MBN 中没有任何部分能看到构象或结合口袋。"
+        },
+        {
+          "en": "Beyond that, the ablation figure is itself a caution about where the performance comes from: removing the LLM embeddings costs 15-20% AUROC while removing UGT or MoE costs 5-8%. The multiplex-specific machinery is the smaller contributor, and on datasets where baselines already do well (TRRUST, PINNACLE) the margin narrows to a few points while HDMI still beats CAZI-MBN on HS and SA. The multi-label metrics are the weak spot generally: the paper acknowledges that CAZI-MBN lags on HS and SA for some datasets and treats per-label threshold calibration as the remedy, which means the model's raw scores are not well calibrated across interaction types out of the box.",
+          "zh": "除此之外，消融图本身也是一处提醒：去掉 LLM 嵌入会损失 15%–20% 的 AUROC，而去掉 UGT 或 MoE 只损失 5%–8%。专门针对多重网络的那套机制贡献更小；在基线本已表现不错的数据集上（TRRUST、PINNACLE），差距缩小到几个百分点，而 HDMI 在 HS 与 SA 上仍优于 CAZI-MBN。多标签指标总体上是弱项：论文承认 CAZI-MBN 在部分数据集的 HS 与 SA 上落后，并以逐标签阈值校准作为补救——这意味着模型的原始分数在不同相互作用类型之间开箱即用时并不校准良好。"
+        },
+        {
+          "en": "Two printing errors in the paper, reported as printed and flagged here rather than corrected. The ChEMBL resistance cutoff is given as 'Resistant (R): MIC < 16' alongside 'Susceptible (S): MIC <= 4' and 'Intermediate (I): 4 < MIC <= 16' - as written, R overlaps both other classes, and the intended rule is almost certainly MIC > 16 (apparent typo). The split proportions are given as '75%, 15%, and 15%', which add to 105% (apparent typo). Since both of these touch how the benchmark was constructed and evaluated, anyone reproducing this work should resolve them with the authors rather than assume a correction.",
+          "zh": "论文中有两处印刷错误，这里按原文如实报告并标出，而非直接修正。ChEMBL 的耐药切点写作「Resistant (R): MIC < 16」，与「Susceptible (S): MIC <= 4」及「Intermediate (I): 4 < MIC <= 16」并列——按字面，R 与另外两类都重叠，本意几乎必然是 MIC > 16（疑似笔误）。划分比例写作「75%、15%、15%」，三者相加为 105%（疑似笔误）。由于这两处都涉及基准的构建与评测方式，任何要复现该工作的人都应向作者确认，而不要自行假定一种修正。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "No benchmark datasets are distributed. The five MBNs are the authors' own curation and must be rebuilt from DGIdb 5.0, ChEMBL, PINNACLE, MetaConserve and TRRUST following Supplementary Section D, including the per-dataset frequency filters and category merges. Small differences in preprocessing will change the numbers.",
+          "zh": "基准数据集并未发布。五个 MBN 是作者自行整理的，必须按 Supplementary Section D 从 DGIdb 5.0、ChEMBL、PINNACLE、MetaConserve、TRRUST 重建，包括各数据集的频次过滤与类别合并。预处理上的细微差别会改变结果数值。"
+        },
+        {
+          "en": "No trained weights, no requirements file and no training entry point in the repository - only the model, module and utilities packages. Running it means writing your own driver and dependency environment.",
+          "zh": "仓库中没有训练好的权重、没有依赖文件、也没有训练入口——只有 model、module、utilities 三个包。要运行它，需要自己写驱动脚本并搭建依赖环境。"
+        },
+        {
+          "en": "Code/paper mismatches to watch: the class default learning rate is 1e-3 against the paper's 1e-4; DataSplitter defaults to an 8:1:1 ratio; and its transductive branch returns the same frame as both validation and test set, so validating and testing on the same data is the default behaviour unless you change it.",
+          "zh": "需要注意的代码与论文不一致：类默认学习率为 1e-3，而论文为 1e-4；DataSplitter 默认比例为 8:1:1；其 transductive 分支把同一份数据同时作为验证集与测试集返回，因此若不修改，默认行为就是在同一份数据上验证和测试。"
+        },
+        {
+          "en": "The code hardcodes entity column names 'drug' and 'gene' and defaults device to cuda:7 and num_layer to 6, none of which generalizes across the five networks without edits (inferred).",
+          "zh": "代码把实体列名硬编码为 'drug' 与 'gene'，默认 device 为 cuda:7、num_layer 为 6；这些在五个网络之间都无法不加修改地通用（推断）。"
+        },
+        {
+          "en": "Teacher cost is driven by the number of interaction types, because one Graph Transformer is instantiated per type: PINNACLE's 12 layers needed 31.34 GPU hours at 115 s/epoch. Adding interaction types is expensive, which matters if you plan to extend a network.",
+          "zh": "教师模型的开销由相互作用类型数决定，因为每种类型都要实例化一个 Graph Transformer：PINNACLE 的 12 层需要 31.34 GPU 小时、每个 epoch 115 秒。增加相互作用类型的代价很高——如果你打算扩展网络，这一点很重要。"
+        },
+        {
+          "en": "Negative labels mean 'not observed in any layer', not 'experimentally shown not to interact'. With 1:1 uniform random sampling from all unobserved pairs, some negatives will be false negatives, which inflates apparent performance in a way the paper does not quantify (inferred).",
+          "zh": "负标签的含义是「在任何层中都未被观测到」，而不是「实验证明不相互作用」。在从全部未观测对中按 1:1 均匀随机采样的情况下，部分负样本其实是假负样本，这会以论文未加量化的方式抬高表观性能（推断）。"
+        },
+        {
+          "en": "The bacteria representation is a genome averaged over 1024-nucleotide windows, which is a very coarse summary of an organism; the paper does not assess how much resolution this loses (inferred).",
+          "zh": "细菌的表示是把基因组按 1024 个核苷酸开窗后取平均，这对一个生物体而言是非常粗糙的概括；论文没有评估这样会损失多少分辨率（推断）。"
+        },
+        {
+          "en": "The IBD case study is computational: recovery rates of known interactions plus one literature-supported novel link (GAPDH-Omigapil). No experimental validation is reported.",
+          "zh": "IBD 案例研究是纯计算的：报告了已知相互作用的召回率，以及一条有文献支持的新连接（GAPDH–Omigapil）。论文没有报告任何实验验证。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "DGIdb (Drug-Gene Interaction Database 5.0)",
+      "description": {
+        "en": "Curated drug-gene interactions and gene druggability. Multiplex because one drug-gene pair can act as agonist, inhibitor, modulator or activator depending on dosage, cellular context or cofactors. Preprocessing removed unannotated entries, merged semantically similar types, dropped the lowest 15% score quantile, removed drugs with fewer than 7 and genes with fewer than 4 occurrences, and merged the four rarest categories into 'other'. Lowest multiplex rate of the five, and the dataset where every baseline is near chance.",
+        "zh": "经人工整理的药物-基因相互作用与基因可成药性数据。之所以是多重网络，是因为同一个药物-基因对可因剂量、细胞情境或辅因子而表现为 agonist、inhibitor、modulator 或 activator。预处理剔除了无标注条目、合并了语义相近的类型、排除了分数最低 15% 分位、剔除出现少于 7 次的药物与少于 4 次的基因，并把四个最稀少的类别合并为 other。它的 multiplex rate 在五者中最低，也是所有基线都接近随机水平的数据集。"
+      },
+      "size": "1,846 nodes, 8,443 edges, 5 interaction types, multiplex rate 1.34% (Table 8)",
+      "url": "https://dgidb.org",
+      "role": {
+        "en": "Benchmark (transductive and zero-shot); IBD case study",
+        "zh": "基准（transductive 与 zero-shot）；IBD 案例研究"
+      }
+    },
+    {
+      "name": "ChEMBL (filtered compound-bacteria subset)",
+      "description": {
+        "en": "Compound-bacteria pairs from the manually curated bioactivity database, layered by response phenotype - susceptible, intermediate, resistant - because the same pair can give different MIC values under different conditions. The authors kept only MIC assays convertible to unified units (standardized to ug.mL-1), required valid canonical SMILES, and dropped compounds and strains appearing 11 times or fewer. The paper states explicitly that this is a filtered higher-quality subset, not the full ChEMBL.",
+        "zh": "取自人工整理的生物活性数据库的化合物-细菌对，按响应表型分层——susceptible、intermediate、resistant——因为同一对在不同条件下可给出不同的 MIC 值。作者只保留 MIC 可换算为统一单位的实验（统一为 ug.mL-1），要求有效的 canonical SMILES，并剔除出现次数不超过 11 次的化合物与菌株。论文明确说明这是一个经过过滤的较高质量子集，而非完整的 ChEMBL。"
+      },
+      "size": "9,368 nodes, 248,582 edges, 3 interaction types, multiplex rate 14.45% (Table 8)",
+      "url": "https://www.ebi.ac.uk/chembl/",
+      "role": {
+        "en": "Benchmark (transductive and zero-shot)",
+        "zh": "基准（transductive 与 zero-shot）"
+      }
+    },
+    {
+      "name": "PINNACLE",
+      "description": {
+        "en": "Context-aware protein-protein interactions, curated from a dataset that originally covered 156 cell types and reduced here to 12 layers, each a cell type (enterocyte, goblet, Paneth, T-cell and B-cell subsets, large and small intestine where applicable). The largest number of interaction types of the five, which makes it the most expensive to train - 31.34 teacher GPU hours.",
+        "zh": "情境感知的蛋白-蛋白相互作用，整理自一个原本覆盖 156 种细胞类型的数据集，在此缩减为 12 层，每层对应一种细胞类型（肠上皮细胞、杯状细胞、潘氏细胞，以及 T 细胞与 B 细胞亚群；适用时区分大肠与小肠）。它的相互作用类型数在五者中最多，因而训练代价最高——教师耗时 31.34 GPU 小时。"
+      },
+      "size": "7,044 nodes, 101,443 edges, 12 interaction types, multiplex rate 23.26% (Table 8)",
+      "role": {
+        "en": "Benchmark (transductive and zero-shot); IBD case study",
+        "zh": "基准（transductive 与 zero-shot）；IBD 案例研究"
+      }
+    },
+    {
+      "name": "MetaConserve",
+      "description": {
+        "en": "Protein-metabolite interactions layered by conservation across four bacterial orders (Campylobacterales, Desulfovibrionales, Fusobacteriales, Veillonellales). By far the smallest of the five networks, and the one with the highest multiplex rate - a pair that appears in one order often appears in others.",
+        "zh": "蛋白-代谢物相互作用，按在四个细菌目（Campylobacterales、Desulfovibrionales、Fusobacteriales、Veillonellales）中的保守性分层。它是五个网络中规模最小的，同时 multiplex rate 最高——在一个目中出现的对，往往也出现在其他目中。"
+      },
+      "size": "329 nodes, 377 edges, 4 interaction types, multiplex rate 27.10% (Table 8)",
+      "role": {
+        "en": "Benchmark (transductive and zero-shot); IBD case study",
+        "zh": "基准（transductive 与 zero-shot）；IBD 案例研究"
+      }
+    },
+    {
+      "name": "TRRUST",
+      "description": {
+        "en": "Transcriptional regulatory gene-gene relationships, layered by regulatory role: activation, repression and unknown. The easiest of the five - baselines already reach AUROC 0.84-0.88 - and the dataset used for the post-hoc per-label threshold calibration experiment.",
+        "zh": "转录调控层面的基因-基因关系，按调控角色分层：activation、repression、unknown。它是五者中最容易的——基线的 AUROC 已达 0.84–0.88——也是用于事后逐标签阈值校准实验的数据集。"
+      },
+      "size": "2,862 nodes, 9,396 edges, 3 interaction types, multiplex rate 8.9% (Table 8)",
+      "url": "https://www.grnpedia.org/trrust/",
+      "role": {
+        "en": "Benchmark (transductive and zero-shot); per-label calibration experiment; IBD case study",
+        "zh": "基准（transductive 与 zero-shot）；逐标签校准实验；IBD 案例研究"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF (ICLR 2026 camera-ready / arXiv:2603.06618v1), text extracted with pdftotext -layout: abstract, Introduction, Related Work, Problem Statement (multiplex network and supra-adjacency definitions, Equation 1, Figure 1), Methods 4.1-4.4 (sequence embeddings, UGT Equation 3, CAE with Algorithm 1 and Figure 3, node- and layer-level attention Equation 4, MoE, knowledge distillation), Experiments 5.1-5.2 (datasets, baselines Table 2, evaluation), Tables 3-7 (per-dataset results), Figure 4 (ablation), Conclusion/Limitations/Future Work, Ethics and Reproducibility statements, and Supplementary Sections A (exact LLM checkpoints), B (multi-label soft margin loss), D (datasets and preprocessing, Table 8), E.1 (evaluation metrics), E.2 (experimental settings, Table 9), E.3.1, E.3.4 (case study recovery rates), E.3.5 (Table 19 parameter counts and GPU time), E.3.6 (post-hoc per-label calibration)",
+    "README at https://github.com/alanadeng/CAZI-MBN (raw at https://raw.githubusercontent.com/alanadeng/CAZI-MBN/main/README.md) - it reproduces the paper's abstract and nothing else: no environment, dependencies, input format, example or commands",
+    "Repository cloned and read to document the real input format and the code/paper differences: utilities/graphHandler.py (hardcoded 'drug' and 'gene' entity columns, per-layer binary columns named '0'..'(num_layer-1)', num_layer default 6), utilities/dataSplitter.py (default split_ratio (8, 1.0, 1.0); the transductive branch returns the same held-out frame as both validation and test), model/CAZI.py (constructor defaults: batch_size 256, readout 'SAGPool', num_layers 6, latent_channels 32, order 5, lr 1e-3, device cuda:7), utilities/helpers.py (get_llm_features, map_to_original), plus the module/ package file list",
+    "Repository file listing: model/, module/, utilities/, LICENSE (MIT), README.md - no data, no requirements file, no training entry point and no model weights"
+  ]
+}

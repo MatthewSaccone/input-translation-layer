@@ -57,6 +57,10 @@ _EXAMPLES = {
 _AFFINITY_UNITS = {"kcal/mol", "kcalmol-1", "kcal·mol-1", "kcal.mol-1"}
 _MAC_COUNT_KEYS = ("num_samples", "sample")
 _MAC_LENGTH_KEYS = ("max_length", "max_seq_len")
+_MAC_FIXED_POLICY_KEYS = (
+    "batch_size", "real_epoch", "sand_box_epoch", "real_train_stage_iteration", "sandbox_iteration",
+    "reward_sample_num", "temperature", "ablation_mode", "experiment", "skip_independent_reviewer", "sample",
+)
 _ALLOWED_RL_CONDITIONS = tuple(CONDITION_NAMES)
 
 
@@ -119,7 +123,7 @@ def map_rl_diffusion(
 
     count = params.get("n_samples")
     if count is None:
-        blockers.append(f"Say how many molecules to generate (1 to {policy.max_molecules}).")
+        count = min(8, int(policy.max_molecules))
     elif not _is_int(count) or count < 1:
         blockers.append("The number of molecules must be a positive whole number.")
     elif count > policy.max_molecules:
@@ -164,7 +168,12 @@ def map_rl_diffusion(
             continue
 
         if isinstance(spec, Mapping):
-            op = str(spec.get("op", "eq")).strip().lower()
+            # The interpreter contract names this key "operator"; accept the legacy "op" too.
+            # Never default a stated comparison to an exact target.
+            if "operator" in spec and "op" in spec and str(spec["operator"]).strip().lower() != str(spec["op"]).strip().lower():
+                blockers.append(f"Objective '{name}' has conflicting operator fields.")
+                continue
+            op = str(spec.get("operator", spec.get("op", "eq"))).strip().lower()
             val = spec.get("value")
             unit = str(spec.get("unit") or "").strip().lower()
             if op not in ("eq", "=", "exact", ""):
@@ -238,25 +247,35 @@ def map_mac_amp(request: Mapping[str, Any]) -> NativeMapping:
         "Submission uses canonical prompt verification and refuses preview/synthetic instances.",
     ]
 
-    for k in _MAC_COUNT_KEYS:
-        if k in params and "count" not in params:
-            blockers.append(f"Ambiguous count parameter '{k}'; provide 'count' (1..1024).")
-    for k in _MAC_LENGTH_KEYS:
-        if k in params and "max_length" not in params:
-            blockers.append(f"Ambiguous length parameter '{k}'; provide 'max_length' (2..40).")
+    # The interpreter reports the peptide count as num_samples and the length as max_seq_len; they
+    # mean the same thing as count / max_length. Conflicting spellings are refused, not guessed.
+    def _pick(names: tuple[str, ...]) -> Any:
+        found = {n: params[n] for n in names if params.get(n) is not None}
+        if len({repr(v) for v in found.values()}) > 1:
+            blockers.append("Conflicting values for " + " / ".join(found) + "; give one value.")
+        return next(iter(found.values()), None)
 
-    count = params.get("count", params.get("n_samples"))
-    if count is None:
-        blockers.append("Specify peptide 'count' (integer 1..1024).")
+    count = _pick(("count", "num_samples", "n_samples"))
+    if count is None and "sample" in params:
+        blockers.append("Ambiguous count parameter 'sample'; provide 'count' (1..1024).")
+    for k in _MAC_FIXED_POLICY_KEYS:
+        if k == "sample" and count is None:
+            continue  # reported above as an ambiguous count
+        if params.get(k) is not None:
+            blockers.append(
+                f"MAC-AMP setting '{k}' cannot be changed from chat; runs use MAC-AMP's fixed policy. Remove it from the request.")
+    if count is None and "sample" not in params:
+        count = 4
     elif not _is_int(count) or not (1 <= count <= 1024):
         blockers.append("Peptide 'count' must be a whole number from 1 to 1024.")
 
-    max_length = params.get("max_length", 40)
+    max_length = _pick(("max_length", "max_seq_len"))
+    length_given = max_length is not None
     if max_length is None:
         max_length = 40
     if not _is_int(max_length) or not (2 <= max_length <= 40):
         blockers.append("'max_length' must be a whole number from 2 to 40.")
-    elif "max_length" not in params:
+    elif not length_given:
         notes.append("Defaulting max_length to 40.")
 
     raw_target = request.get("target") or params.get("target") or params.get("target_organism")

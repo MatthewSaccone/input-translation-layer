@@ -1,0 +1,545 @@
+{
+  "id": "rl-diffusion",
+  "tagline": {
+    "en": "An uncertainty-aware reinforcement-learning layer that steers a 3D equivariant diffusion model toward QED, synthetic accessibility and EGFR binding at the same time.",
+    "zh": "一个带不确定性感知的强化学习层，引导三维等变扩散模型同时优化 QED、合成可及性与 EGFR 结合亲和力。"
+  },
+  "brief": {
+    "inputs": {
+      "en": "3D molecules in SDF, docking target",
+      "zh": "SDF 三维分子与对接靶蛋白"
+    },
+    "outputs": {
+      "en": "Generated 3D molecules plus metrics",
+      "zh": "生成的三维分子与评估指标"
+    }
+  },
+  "paper": {
+    "title": "Uncertainty-Aware Multi-Objective Reinforcement Learning-Guided Diffusion Models for 3D De Novo Molecular Design",
+    "authors": "Lianghong Chen, Dongkyu Eugene Kim, Mike Domaratzki, Pingzhao Hu",
+    "venue": "39th Conference on Neural Information Processing Systems (NeurIPS 2025)",
+    "url": "https://arxiv.org/abs/2510.21153",
+    "bibtex": "@inproceedings{chen2025rldiffusion,\n  title     = {Uncertainty-Aware Multi-Objective Reinforcement Learning-Guided Diffusion Models for 3D De Novo Molecular Design},\n  author    = {Chen, Lianghong and Kim, Dongkyu Eugene and Domaratzki, Mike and Hu, Pingzhao},\n  booktitle = {Advances in Neural Information Processing Systems 39 (NeurIPS 2025)},\n  year      = {2025},\n  eprint    = {2510.21153},\n  archivePrefix = {arXiv}\n}"
+  },
+  "sections": [
+    {
+      "key": "background",
+      "heading": {
+        "en": "Background",
+        "zh": "研究背景"
+      },
+      "paragraphs": [
+        {
+          "en": "Diffusion models are good at capturing molecular distributions and generating diverse, high-quality 3D samples, but the paper's complaint is that most existing work stops at basic chemical validity and does not explicitly control several drug-relevant objectives at once. For a target such as EGFR, a useful candidate has to combine drug-likeness, synthetic accessibility and binding affinity, and those three pull against each other.",
+          "zh": "扩散模型擅长刻画分子分布、生成多样且高质量的三维样本，但论文指出：现有工作大多停在基本的化学有效性上，并未显式地同时控制多个与成药性相关的目标。对 EGFR 这类靶标而言，一个有用的候选分子必须兼顾类药性、合成可及性与结合亲和力，而这三者彼此拉扯。"
+        },
+        {
+          "en": "Two families of prior fixes fall short for a specific reason. Flow matching and energy-guided generation work under particular conditions but generally need explicit, differentiable reward functions, which makes them poorly suited to the objectives that actually matter here: QED, SAS and binding affinity are produced by external computational tools and are black boxes. Reinforcement learning handles non-differentiable rewards and can rebalance objectives dynamically, and it has been applied to RNN, VAE and transformer generators - but almost always over 1D SMILES or 2D graphs. The authors argue that 1D and 2D representations cannot serve downstream tasks such as docking and molecular dynamics, which need real geometry, and that RL-guided optimisation of diffusion models for de novo 3D molecules had not been properly explored. Their contribution is described as the first end-to-end framework combining RL, diffusion models and uncertainty quantification for multi-objective 3D generation.",
+          "zh": "此前两类修补方案各有其具体短板。流匹配（flow matching）与能量引导生成在特定条件下有效，但通常需要显式可微的奖励函数，因而不适用于这里真正重要的目标：QED、SAS 与结合亲和力都由外部计算工具给出，是黑盒。强化学习可以处理不可微奖励、并动态平衡多个目标，也已被用于 RNN、VAE 与 Transformer 生成器——但几乎都基于一维 SMILES 或二维图。作者认为一维/二维表示无法支撑对接与分子动力学等需要真实几何结构的下游任务，而用强化学习引导扩散模型做 de novo 三维分子生成尚未被充分探索。他们把自己的贡献描述为：首个把强化学习、扩散模型与不确定性量化结合起来做多目标三维生成的端到端框架。"
+        }
+      ]
+    },
+    {
+      "key": "method",
+      "heading": {
+        "en": "How it works",
+        "zh": "方法原理"
+      },
+      "paragraphs": [
+        {
+          "en": "The figure above has two halves. In panel (a) a conditional Equivariant Diffusion Model (EDM) is trained to turn random atoms into 3D molecules under a target-property condition: the forward process q(z_t | z_t-1) adds Gaussian noise to atomic coordinates and features x = (r, h), where r are positions and h are atom features, and the reverse process p_theta(z_t-1 | z_t, c) denoises them, with the condition vector c concatenated to the atom features and the noise predicted by an E(n)-equivariant graph neural network (EGNN). EDM was chosen as the backbone because most current 3D molecular diffusion models build on it, which keeps the framework compatible with future architectures - and indeed GeoLDM and GFMDiff were also trained to show the method transfers.",
+          "zh": "上方方法图分为两半。图 (a) 中，条件等变扩散模型（EDM）被训练为在目标性质条件下把随机原子变成三维分子：前向过程 q(z_t | z_t-1) 对原子坐标与特征 x = (r, h) 添加高斯噪声（r 为坐标、h 为原子特征），反向过程 p_theta(z_t-1 | z_t, c) 对其去噪，其中条件向量 c 被拼接到原子特征上，噪声由 E(n) 等变图神经网络（EGNN）预测。选择 EDM 作为骨干，是因为当前多数三维分子扩散模型都建立在它之上，这样框架能兼容后续架构——论文也确实训练了 GeoLDM 与 GFMDiff 来证明方法可迁移。"
+        },
+        {
+          "en": "Panel (b) is the RL phase, and the key idea is that the reward is a probability rather than a predicted value. Chemprop's Directed Message Passing Neural Network (D-MPNN) is used as a surrogate predictor; each surrogate estimates both a predictive mean and a variance for one property of one molecule. Assuming a Gaussian predictive distribution, the single-property reward is the tail probability that the property exceeds its threshold delta (Equation 2), with a direction flag eta = +1 for properties where higher is better (QED) and eta = -1 where lower is better (SAS, binding affinity). The three single-property probabilities are then multiplied into the joint satisfaction probability U_multi in [0, 1] (Equation 3), which the paper also calls the overall uncertainty: the likelihood that the molecule satisfies all desired thresholds at once. That is what makes the signal smooth where a hard multi-threshold filter would be sparse.",
+          "zh": "图 (b) 是强化学习阶段，其关键思想在于：奖励是一个概率，而不是一个预测值。论文用 Chemprop 的有向消息传递神经网络（D-MPNN）作为代理预测器；每个代理模型对某个分子的某一性质同时估计预测均值与方差。在预测分布为高斯的假设下，单性质奖励定义为该性质超过阈值 delta 的尾概率（式 2），并用方向标记 eta：越大越好的性质（QED）取 eta = +1，越小越好的（SAS、结合亲和力）取 eta = -1。三个单性质概率相乘，得到 [0, 1] 区间的联合满足概率 U_multi（式 3），论文也称之为总体不确定性，即该分子同时满足所有期望阈值的可能性。正是这一点让信号变得平滑——若改用硬性的多阈值过滤，奖励会非常稀疏。"
+        },
+        {
+          "en": "Three auxiliary components sit on top of that probability, and the ablation shows they are not decoration. The total reward (Equation 5) is R_total = U_multi * R_bonus(m) - lambda(t_episode) * D(m). R_bonus rises with how many of validity, uniqueness and novelty the molecule satisfies. D(m) is the average Tanimoto similarity between the molecule and the others in its batch, so it penalises mode collapse; its weight decays as lambda(t) = lambda_0 * exp(-alpha * t) over episodes, which the authors frame as early-stage exploration giving way to later-stage exploitation. The thresholds delta_i are themselves dynamic, updated from a moving average of the corresponding property values of previously generated molecules.",
+          "zh": "在该概率之上还有三个辅助组件，消融实验表明它们并非装饰。总奖励（式 5）为 R_total = U_multi * R_bonus(m) - lambda(t_episode) * D(m)。R_bonus 随分子满足有效性、唯一性、新颖性的条件数增加而提高。D(m) 是该分子与同一 batch 内其他分子的平均 Tanimoto 相似度，用于惩罚模式塌缩；其权重按 lambda(t) = lambda_0 * exp(-alpha * t) 随 episode 衰减，作者把这解释为前期探索逐步让位于后期利用。阈值 delta_i 本身也是动态的，依据此前生成分子相应性质值的滑动平均更新。"
+        },
+        {
+          "en": "For the policy update, the reverse transition is rewritten in explicit probability-density form (Equation 4) so that gradients can be estimated at all; in each episode n molecules are sampled with their full denoising trajectories {z_T, ..., z_0} and the transition probabilities at every timestep are recorded. Rewards are multiplied along a trajectory and combined with the transition log-probabilities into a PPO-style clipped surrogate loss (Equation 6), where r(m) is the likelihood ratio between current and previous policy and epsilon is the clipping range. Training conditions are sampled from property combinations in the training set that already exceed the predefined cutoffs.",
+          "zh": "在策略更新上，反向转移被改写为显式的概率密度形式（式 4），否则无法估计梯度；每个 episode 采样 n 个分子及其完整去噪轨迹 {z_T, ..., z_0}，并记录每个时间步的转移概率。奖励沿轨迹相乘，再与转移对数概率一起构成 PPO 风格的裁剪替代损失（式 6），其中 r(m) 是当前策略与旧策略的似然比，epsilon 为裁剪范围。训练所用的条件，取自训练集中已超过预设 cutoff 的性质组合。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Backbone: conditional EDM with an EGNN noise predictor; GeoLDM and GFMDiff were also trained to test generality.",
+          "zh": "骨干：条件 EDM，噪声预测器为 EGNN；另训练 GeoLDM 与 GFMDiff 以检验通用性。"
+        },
+        {
+          "en": "Surrogates: Chemprop D-MPNN, one model per property per dataset, nine in total; hyperparameters chosen by grid search.",
+          "zh": "代理模型：Chemprop 的 D-MPNN，每个数据集的每个性质一个模型，共九个；超参数由网格搜索选定。"
+        },
+        {
+          "en": "Properties optimised: QED (higher better), SAS (lower better) and binding affinity to EGFR (lower, i.e. more negative, better).",
+          "zh": "优化的性质：QED（越高越好）、SAS（越低越好）、与 EGFR 的结合亲和力（越低即越负越好）。"
+        },
+        {
+          "en": "Reward components: joint satisfaction probability, validity/uniqueness/novelty bonus, batch Tanimoto diversity penalty with a decaying weight, and dynamic thresholds from a moving average.",
+          "zh": "奖励组件：联合满足概率、有效性/唯一性/新颖性加分、带衰减权重的 batch 内 Tanimoto 多样性惩罚、以及由滑动平均得到的动态阈值。"
+        },
+        {
+          "en": "Policy update: PPO-style clipped surrogate loss over full denoising trajectories.",
+          "zh": "策略更新：在完整去噪轨迹上的 PPO 风格裁剪替代损失。"
+        },
+        {
+          "en": "Hardware used: NVIDIA A100 GPUs with 80 GB memory.",
+          "zh": "所用硬件：NVIDIA A100 GPU，80 GB 显存。"
+        }
+      ]
+    },
+    {
+      "key": "input",
+      "heading": {
+        "en": "Input",
+        "zh": "输入格式"
+      },
+      "paragraphs": [
+        {
+          "en": "Two kinds of input. The diffusion model consumes 3D molecular structures, downloaded in SDF format from QM9, ZINC15 or PubChem per the README's data-source list; the surrogate models consume SMILES strings with property labels. After preprocessing, each molecule is represented by its SMILES string, its 3D structure (atom types and coordinates) and its drug-related properties - the SMILES going to the surrogates, the 3D structure to the diffusion model.",
+          "zh": "输入分两类。扩散模型使用三维分子结构，按 README 的数据源清单从 QM9、ZINC15 或 PubChem 下载 SDF 格式；代理模型使用带性质标签的 SMILES 字符串。预处理之后，每个分子由三部分表示：SMILES 字符串、三维结构（原子类型与坐标）、以及与成药性相关的性质——SMILES 供代理模型使用，三维结构供扩散模型使用。"
+        },
+        {
+          "en": "The preprocessing chain is specific and must be run before training. Invalid molecules (missing 3D coordinates or broken structures) and duplicates are removed. Three properties are then annotated per molecule: QED and SAS computed with RDKit, binding affinity predicted by AutoDock Vina through docking against the EGFR site. All hydrogen atoms are then removed from the 3D structures, to cut computational overhead and simplify the graphs, on the grounds that hydrogens carry limited topological information and can be reconstructed later from valency rules. Finally dataset-level configuration files are built from the hydrogen-removed molecules: each distinct atom type gets a numerical encoding through an atom encoder and its decoder, and the atom count per molecule is used to set the maximum graph size for the dataset.",
+          "zh": "预处理链条很具体，必须在训练前完成。先移除无效分子（缺三维坐标或结构损坏）与重复项。然后为每个分子标注三个性质：QED 与 SAS 用 RDKit 计算，结合亲和力由 AutoDock Vina 对 EGFR 位点做对接预测。接着从三维结构中去除所有氢原子，以降低计算开销并简化分子图——理由是氢原子携带的拓扑信息有限，且之后可依价键规则重建。最后基于去氢分子构建数据集级配置文件：每种不同的原子类型通过 atom encoder 及其 decoder 获得数值编码，并用每个分子的原子数确定该数据集的最大图规模。"
+        },
+        {
+          "en": "The docking target also needs preparation. The paper uses PDB 6VHN, the kinase domain of a mutant human EGFR bound to a small-molecule inhibitor, at 2.5 angstrom resolution. Water molecules, ions and co-crystallised ligands not involved in the binding site were removed; non-standard residues were converted to canonical forms and missing side chains reconstructed by geometry-based modelling; polar hydrogens were added throughout; and partial atomic charges were assigned with a method compatible with docking engines.",
+          "zh": "对接靶标同样需要准备。论文使用 PDB 6VHN，即一个突变型人 EGFR 激酶结构域与小分子抑制剂的共晶结构，分辨率 2.5 埃。处理步骤：移除水分子、离子以及与结合位点无关的共晶配体；把非标准残基转为标准形式，并用基于几何的建模补全缺失侧链；全局添加极性氢；用与对接引擎兼容的方法赋予部分原子电荷。"
+        },
+        {
+          "en": "Splits differ by model, on purpose. Surrogate models use scaffold-based splitting: each molecule gets a Bemis-Murcko scaffold, molecules sharing a scaffold are grouped, and groups are assigned so that no scaffold appears in more than one set - so the surrogate is tested on structurally novel scaffolds. The diffusion model uses species-based splitting: molecules are grouped by the unique set of atom types they contain, and those groups go to disjoint partitions. Both use 80% / 10% / 10%.",
+          "zh": "两类模型的数据划分有意不同。代理模型用骨架划分：为每个分子计算 Bemis-Murcko 骨架，同骨架分子归为一组，再把组分配到各子集，使任何骨架都不跨子集出现——因此代理模型是在结构上全新的骨架上被评测。扩散模型用物种划分：按分子所含原子类型的唯一集合分组，再把这些组分到互不相交的子集。两者都按 80% / 10% / 10% 划分。"
+        },
+        {
+          "en": "The code block below shows the shape of both inputs: a minimal SDF record (hydrogens removed, as the pipeline expects) and the SMILES-plus-label CSV that a Chemprop surrogate is trained on.",
+          "zh": "下面的代码块给出两类输入的形态：一条最小的 SDF 记录（已去氢，与流程要求一致），以及训练 Chemprop 代理模型所用的 SMILES 加标签 CSV。"
+        }
+      ],
+      "code": {
+        "lang": "csv",
+        "text": "# (1) 3D structure for the diffusion model: SDF, hydrogens removed\nmol-0001\n     RDKit          3D\n\n  3  2  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n    1.5000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.1000    1.2000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  1  0\n  2  3  1  0\nM  END\n$$$$\n\n# (2) labels for one Chemprop surrogate: SMILES plus the one property it predicts\nsmiles,qed\nCCO,0.4068\nCC(=O)Oc1ccccc1C(=O)O,0.5501"
+      }
+    },
+    {
+      "key": "output",
+      "heading": {
+        "en": "Output",
+        "zh": "输出说明"
+      },
+      "paragraphs": [
+        {
+          "en": "Generation produces 3D molecules - atom types with coordinates, from which SMILES follow - together with the evaluation metrics the paper reports. The evaluation protocol is itself part of the output's meaning: 2,000 molecules are generated per run, across three independent runs, and results are given as mean with a 95% confidence interval.",
+          "zh": "生成环节产出三维分子——原子类型与坐标，并由此得到 SMILES——以及论文所报的评估指标。评估协议本身也构成输出含义的一部分：每次运行生成 2,000 个分子，共三次独立运行，结果以均值加 95% 置信区间给出。"
+        },
+        {
+          "en": "Seven metrics are reported. Val, Uni and Nov are the percentages of valid, unique and novel molecules; VUN is their joint metric, computed as Val x Uni x Nov, the percentage that are simultaneously valid, unique and novel. ASta and MSta are atom-level and molecule-level stability. Top is the proportion of generated molecules satisfying all three property constraints at once; the paper uses relaxed cutoffs for it, QED > 0.4, SAS < 8 and binding affinity < -4.5 kcal/mol, explicitly to avoid missing potentially useful candidates (Appendix B states the same cutoffs as QED >= 0.4, SAS <= 8.0 and binding affinity <= -4.5 kcal/mol). All seven are percentages and higher is better.",
+          "zh": "共报告七个指标。Val、Uni、Nov 分别是有效、唯一、新颖分子的百分比；VUN 是三者的联合指标，按 Val x Uni x Nov 计算，表示同时满足有效、唯一、新颖的比例。ASta 与 MSta 分别是原子级与分子级稳定性。Top 是同时满足三项性质约束的分子占比；论文为此使用放宽的 cutoff：QED > 0.4、SAS < 8、结合亲和力 < -4.5 kcal/mol，并明确说明这是为了避免漏掉潜在有用的候选（附录 B 把同样的阈值写为 QED >= 0.4、SAS <= 8.0、结合亲和力 <= -4.5 kcal/mol）。七个指标都是百分比，越高越好。"
+        },
+        {
+          "en": "The property values attached to candidates come from the same tools used in preprocessing, which is what keeps them comparable: QED and SAS from RDKit, binding affinity from AutoDock Vina docking. Appendix Table B.8 gives reference ranges and their interpretation; the paper's reasoning for each cutoff is stated plainly - QED at least 0.4 for baseline drug-likeness, SAS at most 8.0 to filter molecules that are prohibitively difficult to synthesise, and -4.5 kcal/mol to retain candidates thermodynamically capable of engaging the target, while noting that docking scores are inherently approximate.",
+          "zh": "候选分子上附带的性质值来自与预处理相同的工具，这保证了可比性：QED 与 SAS 来自 RDKit，结合亲和力来自 AutoDock Vina 对接。附录表 B.8 给出各性质的参考区间及其解释；论文对每个 cutoff 的理由也说得很直白——QED 至少 0.4 以保证基本类药性，SAS 最多 8.0 以滤掉合成难度过高的分子，-4.5 kcal/mol 用于保留在热力学上有能力结合靶标的候选，同时指出对接打分本身只是近似。"
+        },
+        {
+          "en": "Separately, the surrogate models output a predicted property value with its uncertainty, and that uncertainty is not incidental: the reward is built from it. The paper evaluates the surrogates with R-squared, residual analysis and AUCE (Area Under the Calibration Error curve), reporting R-squared of 0.95-0.99 for QED and SAS, 0.86-0.88 for binding affinity, and AUCE of 0.02-0.10 across datasets and properties.",
+          "zh": "此外，代理模型输出的是预测性质值及其不确定性，而这个不确定性并非附带信息：奖励正是由它构造的。论文用 R 方、残差分析与 AUCE（校准误差曲线下面积）评估代理模型，报告 QED 与 SAS 的 R 方为 0.95-0.99、结合亲和力为 0.86-0.88，各数据集与性质上的 AUCE 为 0.02-0.10。"
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "heading": {
+        "en": "Data and benchmarks",
+        "zh": "训练数据与基准"
+      },
+      "paragraphs": [
+        {
+          "en": "Three molecular datasets and one protein structure. QM9 supplies small organic molecules with quantum chemical properties; ZINC15 supplies commercially available, lead-like molecules, downloaded as 3D lead-like, neutral or +0 charged, mid-range logP, in-stock, standard reactivity; PubChem supplies a small-molecule subset with bioactivity annotations. The spread in size is the point of the comparison: QM9 molecules typically have fewer than 10 heavy atoms while ZINC15 and PubChem span a far broader range, and some PubChem structures exceed 40 atoms.",
+          "zh": "三个分子数据集加一个蛋白结构。QM9 提供带量子化学性质的小型有机分子；ZINC15 提供可商业购买的类先导分子，下载条件为三维类先导、中性或 +0 电荷、中等 logP、现货、标准反应性；PubChem 提供带生物活性注释的小分子子集。规模跨度正是这组对比的用意：QM9 分子通常少于 10 个重原子，而 ZINC15 与 PubChem 覆盖的范围宽得多，部分 PubChem 结构超过 40 个原子。"
+        },
+        {
+          "en": "Unique atom types after hydrogen removal differ accordingly (Table B.2): QM9 has C, N, O, F; ZINC15 and PubChem each have C, N, O, F, P, S, Cl, Br, I. The target is PDB 6VHN, the kinase domain of mutant human EGFR, chosen for its clinical importance in cancer and its 2.5 angstrom resolution, and used as the receptor for binding affinity prediction by docking.",
+          "zh": "去氢后的唯一原子类型随之不同（表 B.2）：QM9 为 C、N、O、F；ZINC15 与 PubChem 均为 C、N、O、F、P、S、Cl、Br、I。靶标为 PDB 6VHN——突变型人 EGFR 的激酶结构域，选择理由是其在肿瘤中的临床重要性与 2.5 埃的分辨率，用作对接预测结合亲和力的受体。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset",
+            "zh": "数据集"
+          },
+          {
+            "en": "Total molecules",
+            "zh": "分子总数"
+          },
+          {
+            "en": "Max heavy atoms",
+            "zh": "最大重原子数"
+          },
+          {
+            "en": "Train (80%)",
+            "zh": "训练集（80%）"
+          },
+          {
+            "en": "Validation (10%)",
+            "zh": "验证集（10%）"
+          },
+          {
+            "en": "Test (10%)",
+            "zh": "测试集（10%）"
+          }
+        ],
+        "rows": [
+          [
+            "QM9",
+            "132,251",
+            "9",
+            "105,800",
+            "13,226",
+            "13,225"
+          ],
+          [
+            "ZINC15",
+            "198,626",
+            "26",
+            "158,900",
+            "19,864",
+            "19,862"
+          ],
+          [
+            "PubChem",
+            "444,287",
+            "50",
+            "355,429",
+            "44,430",
+            "44,428"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Source of the table: Table B.3, dataset statistics after preprocessing; hydrogen atoms are excluded from the max atom count.",
+          "zh": "上表来源：表 B.3，预处理后的数据集统计；最大原子数不计氢原子。"
+        },
+        {
+          "en": "QM9 download: http://deepchem.io.s3-website-us-west-1.amazonaws.com/datasets/gdb9.tar.gz (whole dataset, SDF).",
+          "zh": "QM9 下载：http://deepchem.io.s3-website-us-west-1.amazonaws.com/datasets/gdb9.tar.gz （整个数据集，SDF）。"
+        },
+        {
+          "en": "ZINC15 download: https://zinc15.docking.org/tranches/home/# (3D lead-like, SDF).",
+          "zh": "ZINC15 下载：https://zinc15.docking.org/tranches/home/# （三维类先导，SDF）。"
+        },
+        {
+          "en": "PubChem download: https://pubchem.ncbi.nlm.nih.gov/#query=small%20molecule&tab=compound (small-molecule subset, SDF).",
+          "zh": "PubChem 下载：https://pubchem.ncbi.nlm.nih.gov/#query=small%20molecule&tab=compound （小分子子集，SDF）。"
+        },
+        {
+          "en": "EGFR target: https://www.rcsb.org/structure/6VHN, downloadable as .pdb.",
+          "zh": "EGFR 靶标：https://www.rcsb.org/structure/6VHN ，可下载为 .pdb 格式。"
+        }
+      ]
+    },
+    {
+      "key": "results",
+      "heading": {
+        "en": "Key results",
+        "zh": "主要结果"
+      },
+      "paragraphs": [
+        {
+          "en": "Table 1 compares the framework against four RL baselines adapted from image generation (SFT-PG, DDPO-SF, DDPO-IS, DPOK) and a vanilla diffusion model, on all three datasets. The gains are uneven in an informative way. On QM9 validity rises to 98.17% from about 88% for every baseline, VUN to 88.90% and the top-molecule share to 28.33%, while uniqueness drops from about 97% to 90.90% - the paper accepts that trade-off explicitly. On ZINC15 the effect is dramatic: validity 99.02% against roughly 30% for the vanilla model and three of the baselines, molecular stability 98.08% against about 12%, and a 33.40% top-molecule ratio against about 8%; the authors attribute the fit to ZINC15's drug-like nature matching the property objectives.",
+          "zh": "表 1 在三个数据集上，把本框架与四个从图像生成改编来的强化学习基线（SFT-PG、DDPO-SF、DDPO-IS、DPOK）以及原始扩散模型做对比。增益的分布不均，但信息量很大。在 QM9 上，有效性从各基线约 88% 升至 98.17%，VUN 升至 88.90%，top 分子占比升至 28.33%，而唯一性从约 97% 降到 90.90%——论文明确接受这一权衡。在 ZINC15 上效果显著：有效性 99.02%，而原始模型与三个基线约为 30%；分子级稳定性 98.08%，而后者约 12%；top 分子比例 33.40%，而后者约 8%；作者把这一契合归因于 ZINC15 的类药特性与性质目标相匹配。"
+        },
+        {
+          "en": "PubChem is where the method is honest about its ceiling. Validity reaches only 16.23% with a wide interval (+/- 9.72), still better than every baseline, with uniqueness and novelty at 100%; the paper attributes the low validity to the mismatch between pretraining on simpler molecules and PubChem's high diversity. It also explains a discrepancy a careful reader will notice between Figure 2c and Table 1: the evaluation uses a larger sample (2,000 molecules) than training (128).",
+          "zh": "PubChem 是该方法坦诚承认其上限的地方。有效性仅 16.23%，区间很宽（+/- 9.72），但仍优于所有基线，同时唯一性与新颖性均为 100%；论文把低有效性归因于预训练所用分子较简单与 PubChem 高度多样之间的不匹配。论文还解释了细心读者会注意到的图 2c 与表 1 之间的差异：评估用的样本量（2,000 个分子）比训练时（128 个）更大。"
+        },
+        {
+          "en": "Figure 3 compares property distributions of 2,000 valid molecules with and without RL guidance across three trials: RL guidance consistently improved QED and reduced SAS and binding affinity, with the extent varying by dataset.",
+          "zh": "图 3 在三次试验中比较了有无强化学习引导时 2,000 个有效分子的性质分布：强化学习引导一致地提高了 QED、降低了 SAS 与结合亲和力，幅度随数据集而异。"
+        }
+      ],
+      "table": {
+        "head": [
+          {
+            "en": "Dataset / method",
+            "zh": "数据集 / 方法"
+          },
+          {
+            "en": "Val %",
+            "zh": "Val %"
+          },
+          {
+            "en": "Uni %",
+            "zh": "Uni %"
+          },
+          {
+            "en": "Nov %",
+            "zh": "Nov %"
+          },
+          {
+            "en": "VUN %",
+            "zh": "VUN %"
+          },
+          {
+            "en": "ASta %",
+            "zh": "ASta %"
+          },
+          {
+            "en": "MSta %",
+            "zh": "MSta %"
+          },
+          {
+            "en": "Top %",
+            "zh": "Top %"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "en": "QM9, without RL",
+              "zh": "QM9，无强化学习"
+            },
+            "88.55 +/- 0.65",
+            "97.57 +/- 0.30",
+            "99.75 +/- 0.15",
+            "86.19 +/- 1.02",
+            "99.34 +/- 0.11",
+            "95.90 +/- 0.34",
+            "25.17 +/- 1.17"
+          ],
+          [
+            {
+              "en": "QM9, ours",
+              "zh": "QM9，本方法"
+            },
+            "98.17 +/- 0.07",
+            "90.90 +/- 0.72",
+            "99.63 +/- 0.04",
+            "88.90 +/- 0.68",
+            "99.87 +/- 0.03",
+            "99.17 +/- 0.27",
+            "28.33 +/- 0.61"
+          ],
+          [
+            {
+              "en": "ZINC15, without RL",
+              "zh": "ZINC15，无强化学习"
+            },
+            "30.05 +/- 1.34",
+            "100.00 +/- 0.00",
+            "100.00 +/- 0.00",
+            "30.05 +/- 1.34",
+            "88.36 +/- 0.40",
+            "12.00 +/- 1.33",
+            "8.02 +/- 0.46"
+          ],
+          [
+            {
+              "en": "ZINC15, ours",
+              "zh": "ZINC15，本方法"
+            },
+            "99.02 +/- 0.46",
+            "99.75 +/- 0.06",
+            "100.00 +/- 0.00",
+            "98.77 +/- 0.49",
+            "99.86 +/- 0.03",
+            "98.08 +/- 0.63",
+            "33.40 +/- 0.89"
+          ],
+          [
+            {
+              "en": "PubChem, without RL",
+              "zh": "PubChem，无强化学习"
+            },
+            "7.18 +/- 4.78",
+            "99.67 +/- 0.65",
+            "100.00 +/- 0.00",
+            "7.17 +/- 4.80",
+            "94.51 +/- 0.16",
+            "38.18 +/- 0.92",
+            "2.23 +/- 1.65"
+          ],
+          [
+            {
+              "en": "PubChem, ours",
+              "zh": "PubChem，本方法"
+            },
+            "16.23 +/- 9.72",
+            "100.00 +/- 0.00",
+            "100.00 +/- 0.00",
+            "16.23 +/- 9.72",
+            "99.04 +/- 0.13",
+            "88.65 +/- 0.59",
+            "2.97 +/- 1.60"
+          ]
+        ]
+      },
+      "bullets": [
+        {
+          "en": "Source of the table: Table 1, the 'W/O RL' and 'Ours' rows for each dataset. The best baseline is SFT-PG on ZINC15 (validity 41.25%, top 10.43%) and DDPO-IS on PubChem (validity 10.50%); on QM9 all four baselines sit within about a point of the vanilla model's validity.",
+          "zh": "上表来源：表 1 中每个数据集的 W/O RL 与 Ours 两行。最强基线在 ZINC15 上是 SFT-PG（有效性 41.25%、top 10.43%），在 PubChem 上是 DDPO-IS（有效性 10.50%）；在 QM9 上四个基线的有效性都与原始模型相差约一个百分点以内。"
+        },
+        {
+          "en": "Ablation (Table 2) replaces the multi-objective module with scalarization-based (WS, POO, MMM, LSDW), constraint-based (NMD, NMD-WS, CP, PFM), gradient-based (SVD, PCGrad, CAGrad, GradVac) and uncertainty-based (UCB, EI, MVC, BORE) alternatives, and separately disables reward boosting, the diversity penalty and the dynamic cutoff. The paper reports that its full design wins across key metrics and that simplified variants show clear drops, with a slight decrease in uniqueness as the accepted trade-off.",
+          "zh": "消融实验（表 2）把多目标模块替换为标量化类（WS、POO、MMM、LSDW）、约束类（NMD、NMD-WS、CP、PFM）、梯度类（SVD、PCGrad、CAGrad、GradVac）与不确定性类（UCB、EI、MVC、BORE）等替代方案，并另外分别关闭奖励加分、多样性惩罚与动态 cutoff。论文报告完整设计在关键指标上全面占优，简化变体有明显下降，唯一性略降是被接受的权衡。"
+        },
+        {
+          "en": "Surrogate quality: R-squared 0.95-0.99 for QED and SAS, 0.86-0.88 for binding affinity; AUCE 0.02-0.10. The paper reports that residual plots and predictive variance analysis confirm uncertainty correlates with prediction error.",
+          "zh": "代理模型质量：QED 与 SAS 的 R 方为 0.95-0.99，结合亲和力为 0.86-0.88；AUCE 为 0.02-0.10。论文报告残差图与预测方差分析确认不确定性与预测误差相关。"
+        },
+        {
+          "en": "MD and ADMET (Section 4.2.4, Figure 4): simulations with AmberTools and OpenMM, ligands and receptors parameterised with ff14SB and GAFF, solvated with TIP3P water, at 300 K and 1 bar for 4,000 ps total (about 1,000,000 steps); ADMET predicted with ADMET-AI. All candidates maintained stable protein-ligand complexes with RMSD within or below the reference inhibitor ranges, stabilising around 0.20-0.30 nm after relaxation, with good absorption, low CYP inhibition and minimal toxicity.",
+          "zh": "分子动力学与 ADMET（4.2.4 节、图 4）：用 AmberTools 与 OpenMM 做模拟，配体与受体分别用 ff14SB 与 GAFF 参数化，用 TIP3P 水溶剂化，在 300 K、1 bar 下共模拟 4,000 ps（约 1,000,000 步）；ADMET 用 ADMET-AI 预测。所有候选分子都维持了稳定的蛋白-配体复合物，RMSD 处于或低于参考抑制剂的区间，经初始松弛后稳定在约 0.20-0.30 nm，并表现出良好吸收、低 CYP 抑制与极小毒性。"
+        }
+      ]
+    },
+    {
+      "key": "usage",
+      "heading": {
+        "en": "How to run it",
+        "zh": "使用方法"
+      },
+      "paragraphs": [
+        {
+          "en": "On this platform: open the RL-Diffusion model page and use the Demo tab to see the request format, then Export request JSON. The preview output here is an illustrative placeholder, not generated by RL-Diffusion. Research models run separately on your own machine.",
+          "zh": "在本平台上：打开 RL-Diffusion 模型页，在 Demo 标签页查看请求格式，再用 Export request JSON 导出。此处的预览输出是示意性的占位内容，并非由 RL-Diffusion 生成。研究模型需在自己的机器上单独运行。"
+        },
+        {
+          "en": "Locally: two conda environments are needed because chemprop is kept separate, plus QuickVina2-GPU-2.1 for docking - which is why an NVIDIA GPU is mandatory rather than merely convenient. The README's commands are reproduced verbatim below; the bracketed arguments are the ones you have to fill in, and the README does not list their allowed values, so read the shell scripts in uncertainty/ and scripts/ before the first run.",
+          "zh": "本地运行：需要两个 conda 环境，因为 chemprop 被单独隔离；此外还需用于对接的 QuickVina2-GPU-2.1——这也是 NVIDIA GPU 必备而非可选的原因。README 的命令逐字转录如下；方括号中的参数需你自行填写，而 README 未列出其可取值，因此首次运行前请先阅读 uncertainty/ 与 scripts/ 下的 shell 脚本。"
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "text": "# Environment and external tool setup (verbatim from README)\nconda env create -f environment.yml\nconda env create -f chemprop.yml\n# Install QuickVina2-GPU-2.1: https://github.com/DeltaGroupNJUPT/Vina-GPU-2.1\n\n# Uncertainty prediction (install chemprop: https://github.com/chemprop/chemprop)\ncd uncertainty\n./train_surrogates.sh [datasetName] [property]\n\n# Diffusion models\ncd scripts\n./a_run_zz_train.sh [dataset] [removeH] [batchsize] [n_layers] [nf] [n_epoch] [CUDA_DEVICES] [properties]\n./a_run_zz_optimize.sh\n./a_run_zz_evaluate.sh [exp_name]"
+      },
+      "bullets": [
+        {
+          "en": "Order matters: surrogates first (they supply the reward), then diffusion pretraining, then RL optimisation, then generation and evaluation. Appendix Figure B.1 lays out the same five stages: data preprocessing, surrogate training, diffusion pretraining, RL-guided optimisation, generation with in silico evaluation.",
+          "zh": "顺序很重要：先训代理模型（它们提供奖励），再预训练扩散模型，然后做强化学习优化，最后生成并评估。附录图 B.1 给出的正是这五个阶段：数据预处理、代理模型训练、扩散模型预训练、强化学习引导优化、生成与计算机内评估。"
+        },
+        {
+          "en": "Data and the 6VHN target are not shipped with the repository; download them from the URLs in the Data and benchmarks section above, then run the preprocessing described under Input.",
+          "zh": "数据与 6VHN 靶标并未随仓库一起提供；请从上文「训练数据与基准」一节的链接下载，再执行「输入格式」一节所述的预处理。"
+        },
+        {
+          "en": "Nine surrogate models are needed to reproduce the paper (three properties x three datasets), one train_surrogates.sh invocation each.",
+          "zh": "复现论文需要九个代理模型（三个性质 x 三个数据集），每个对应一次 train_surrogates.sh 调用。"
+        },
+        {
+          "en": "The authors' hardware was NVIDIA A100 GPUs with 80 GB memory; the a_run_zz_train.sh arguments include batch size, layer count and CUDA devices, so the memory footprint is yours to tune.",
+          "zh": "作者所用硬件为 80 GB 显存的 NVIDIA A100 GPU；a_run_zz_train.sh 的参数含 batch size、层数与 CUDA 设备号，因此显存占用需由你自行调节。"
+        }
+      ]
+    },
+    {
+      "key": "limits",
+      "heading": {
+        "en": "Limitations",
+        "zh": "局限与注意事项"
+      },
+      "paragraphs": [
+        {
+          "en": "The paper's own limitation is specific: results on PubChem suggest that existing diffusion architectures may struggle with large, complex molecules containing many heavy atoms, and the authors locate the cause in backbone scalability rather than in the RL framework, pointing to scalable diffusion architectures as future work. The numbers back this up - 16.23% validity on PubChem with a +/- 9.72 interval, against 99.02% on ZINC15. If your chemistry of interest sits at the large end, expect the PubChem column rather than the ZINC15 column.",
+          "zh": "论文自述的局限很具体：PubChem 上的结果表明，现有扩散架构在处理含大量重原子的大型复杂分子时可能力不从心；作者把原因定位在骨干模型的可扩展性，而非强化学习框架本身，并把可扩展的扩散架构列为未来工作。数据也支持这一点——PubChem 上有效性为 16.23%、区间 +/- 9.72，而 ZINC15 上为 99.02%。如果你关注的化学空间偏向大分子，应以 PubChem 一列而非 ZINC15 一列作为预期。"
+        },
+        {
+          "en": "Beyond that, the whole reward signal is predicted rather than measured. Binding affinity comes from AutoDock Vina docking, and the paper itself notes that docking scores are inherently approximate; QED and SAS are RDKit heuristics; the surrogate adds its own error on top, with binding affinity the weakest at R-squared 0.86-0.88. The MD and ADMET analysis in Section 4.2.4 is also in silico, comparing against known EGFR inhibitors; no wet-lab validation is reported. The authors' broader-impact statement acknowledges the ethical implications of powerful generative tools and supports their responsible use within appropriate regulatory and safety frameworks.",
+          "zh": "除此之外，整个奖励信号都是预测得来、而非实测。结合亲和力来自 AutoDock Vina 对接，论文自己也指出对接打分本身只是近似；QED 与 SAS 是 RDKit 的启发式指标；代理模型又叠加了自身误差，其中结合亲和力最弱，R 方为 0.86-0.88。4.2.4 节的分子动力学与 ADMET 分析同样是计算机内的，对照对象是已知 EGFR 抑制剂；论文未报告湿实验验证。作者的广泛影响声明承认了强生成工具的伦理含义，并支持在适当的监管与安全框架内负责任地使用。"
+        }
+      ],
+      "bullets": [
+        {
+          "en": "Target-bound by construction. The whole pipeline is built around EGFR (PDB 6VHN) as the docking receptor; retargeting means redoing the docking annotation for every training molecule and retraining the binding-affinity surrogate, not changing a flag.",
+          "zh": "构造上与靶标绑定。整条流程围绕以 EGFR（PDB 6VHN）为对接受体而建；换靶标意味着为每个训练分子重做对接标注、并重新训练结合亲和力代理模型，而不是改一个开关。"
+        },
+        {
+          "en": "NVIDIA GPU mandatory. QuickVina2-GPU-2.1 is a required external install, and training was done on 80 GB A100s.",
+          "zh": "必须有 NVIDIA GPU。QuickVina2-GPU-2.1 是必装的外部工具，训练也是在 80 GB 的 A100 上完成的。"
+        },
+        {
+          "en": "Heavy preprocessing before any training: docking every molecule in a dataset of up to 444,287 structures with AutoDock Vina is the dominant up-front cost.",
+          "zh": "训练前的预处理很重：用 AutoDock Vina 对一个最多 444,287 个结构的数据集逐分子做对接，是最主要的前期开销。"
+        },
+        {
+          "en": "No published weights. The README documents training, optimisation and evaluation scripts but ships no checkpoint, so you start from surrogate and diffusion pretraining.",
+          "zh": "无公开权重。README 给出了训练、优化与评估脚本，但未附带任何检查点，因此只能从代理模型与扩散模型的预训练开始。"
+        },
+        {
+          "en": "Uniqueness is traded away on QM9 (97.57% to 90.90%). The diversity penalty exists to limit this, and its weight decays over episodes, so late-stage runs push exploitation over exploration by design.",
+          "zh": "在 QM9 上唯一性被牺牲（从 97.57% 降至 90.90%）。多样性惩罚正是为抑制这一点而设，且其权重随 episode 衰减，因此后期训练在设计上就偏向利用而非探索。"
+        },
+        {
+          "en": "Hydrogens are stripped during preprocessing and must be reconstructed from valency rules afterwards, which matters if your downstream step needs explicit hydrogens.",
+          "zh": "预处理阶段会去除氢原子，之后需依价键规则重建；若你的下游步骤需要显式氢，这一点需要注意。"
+        },
+        {
+          "en": "The 'Top' metric uses relaxed cutoffs chosen to avoid missing useful candidates; it is a screening-level filter, not a claim about potency.",
+          "zh": "Top 指标使用的是为避免漏掉有用候选而放宽的阈值；它是筛选级别的过滤条件，而非对活性强度的论断。"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "name": "QM9",
+      "description": {
+        "en": "Quantum chemical properties of small organic molecules; widely used to develop and evaluate molecular property prediction models.",
+        "zh": "小型有机分子的量子化学性质数据集；广泛用于开发与评测分子性质预测模型。"
+      },
+      "size": "132,251 molecules after preprocessing, max 9 heavy atoms; 105,800 / 13,226 / 13,225 train / validation / test (as stated in Table B.3)",
+      "url": "http://deepchem.io.s3-website-us-west-1.amazonaws.com/datasets/gdb9.tar.gz",
+      "role": {
+        "en": "Diffusion pretraining, surrogate training and benchmark",
+        "zh": "扩散模型预训练、代理模型训练与基准测试"
+      }
+    },
+    {
+      "name": "ZINC15",
+      "description": {
+        "en": "Free database of commercially available molecules for virtual screening; downloaded as 3D lead-like, neutral or +0 charged, mid-range logP, in-stock, standard reactivity.",
+        "zh": "面向虚拟筛选的可商购分子免费数据库；下载条件为三维类先导、中性或 +0 电荷、中等 logP、现货、标准反应性。"
+      },
+      "size": "198,626 molecules after preprocessing, max 26 heavy atoms; 158,900 / 19,864 / 19,862 train / validation / test (as stated in Table B.3)",
+      "url": "https://zinc15.docking.org/tranches/home/#",
+      "role": {
+        "en": "Diffusion pretraining and benchmark; the dataset where the method performs best",
+        "zh": "扩散模型预训练与基准测试；本方法表现最好的数据集"
+      }
+    },
+    {
+      "name": "PubChem",
+      "description": {
+        "en": "Public chemical database with bioactivity data and annotations for small molecules; the small-molecule subset was used.",
+        "zh": "含小分子生物活性数据与注释的公共化学数据库；使用其小分子子集。"
+      },
+      "size": "444,287 molecules after preprocessing, max 50 heavy atoms; 355,429 / 44,430 / 44,428 train / validation / test (as stated in Table B.3)",
+      "url": "https://pubchem.ncbi.nlm.nih.gov/#query=small%20molecule&tab=compound",
+      "role": {
+        "en": "Diffusion pretraining and the hardest benchmark; source of the paper's stated limitation",
+        "zh": "扩散模型预训练与最难的基准；论文自述局限的来源"
+      }
+    },
+    {
+      "name": "EGFR structure 6VHN",
+      "description": {
+        "en": "Crystallographic structure of the kinase domain of mutant human EGFR, co-crystallised with a small-molecule inhibitor, at 2.5 angstrom resolution.",
+        "zh": "突变型人 EGFR 激酶结构域的晶体结构，与小分子抑制剂共晶，分辨率 2.5 埃。"
+      },
+      "size": "One structure (PDB ID 6VHN), downloadable as .pdb",
+      "url": "https://www.rcsb.org/structure/6VHN",
+      "role": {
+        "en": "Receptor target for binding affinity prediction by docking, and for the MD simulations",
+        "zh": "对接预测结合亲和力与分子动力学模拟所用的受体靶标"
+      }
+    }
+  ],
+  "sources": [
+    "Paper PDF, local copy at workbench/science/paper-sources/rl-diffusion.pdf, 41 pages, read as text: abstract, Sections 1-5 (including Tables 1-2 and the captions of Figures 1-4), the Limitations and Broader Impact paragraphs, and Appendix B.1-B.3 plus the metric definitions and Table B.8 discussion; Appendix A derivations and Appendix C extended results were read only in part",
+    "README at https://github.com/Kyle4490/RL-Diffusion (raw file from the main branch)",
+    "Teammate-verified method summary for rl-diffusion in workbench/design/paper-briefs-property-design.json"
+  ]
+}
