@@ -99,6 +99,9 @@ Always preserve the intended scientific requirements:
   metric, comparison operator, numeric value, upper_value (null unless a range),
   and unit (null when none specified). DO NOT manufacture numbers, units, or bounds.
   Numerical goals are research intent, NOT confirmed executable native options.
+  A metric followed by a bare number ('QED 0.9', 'QED of 0.9', 'SAS 3') is a
+  target value: use operator '='. Use '>', '>=', '<' or '<=' only when the user
+  states a bound ('at least', 'above', 'under', 'at most', or the symbol).
 - If the user asks for other settings/requirements that this extraction schema cannot
   represent, put brief accurate summaries of EACH in unhandled_requirements.
   Do NOT discard them silently, and do NOT invent arbitrary schema keys.
