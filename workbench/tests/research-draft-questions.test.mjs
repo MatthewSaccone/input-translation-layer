@@ -17,6 +17,11 @@ test('account suggestions populate the composer, never submit a turn',async()=>{
   assert.ok(line.includes('ownerMode&&canEditDraft&&!direct'));
   assert.ok(line.includes('setDraft(question)'));
   assert.ok(!line.includes('send('));
-  assert.ok(source.includes('const canSend=!ownerMode&&'));
-  assert.ok(source.includes('if(!ownerMode)send(draft)'));
+  // Sending is allowed only when the server reports a verified runtime and a saved draft agent.
+  assert.ok(source.includes('const canSend=ownerMode?canResearch&&'));
+  assert.ok(source.includes('const canResearch=researchAvailable&&Boolean(chat?.isDraft)&&!researchActive'));
+  assert.ok(source.includes("chats.status?.chatAvailable===true"));
+  assert.ok(source.includes('if(!ownerMode||canSend)send(draft)'));
+  // Owner-mode sends go through the authenticated turn route, never a browser-side provider call.
+  assert.ok(source.includes('await chats.sendTurn(chat,value,language)'));
 });

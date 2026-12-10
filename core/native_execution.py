@@ -475,7 +475,9 @@ class RlDiffusionAdapter:
             args.extend([f"--{cond_name}", str(cond_val)])
 
         cmd = [str(python_bin), str(gen_script), *args]
-        env = dict(os.environ)
+        # Research subprocesses never need provider credentials, so do not pass them on.
+        env = {k: v for k, v in os.environ.items()
+               if not k.upper().endswith(("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))}
         if self.settings.env:
             env.update(self.settings.env)
         env["CUDA_VISIBLE_DEVICES"] = env.get("CUDA_VISIBLE_DEVICES", "0")
@@ -594,6 +596,13 @@ class RlDiffusionAdapter:
                 "output_dir": str(out_dir),
                 "validity_definition": data.get("validity_definition") or "RDKit sanitization only",
                 "rdkit_validity_percent": data.get("rdkit_validity_percent"),
+                "num_generated": data.get("num_generated"),
+                "num_valid": data.get("num_valid"),
+                "device": device,
+                "seed": data.get("seed"),
+                "diffusion_steps": data.get("diffusion_steps"),
+                "checkpoint": data.get("checkpoint"),
+                "condition_overrides": dict(data.get("condition_overrides") or {}),
                 "molecules": molecules,
             },
             "historical_reference": historical_ref,
@@ -855,6 +864,7 @@ class NativeExecutionBridge:
         confirmed_plan_digest: str,
         conversation_id: str | None = None,
         turn_id: str | None = None,
+        run_id: str | None = None,
     ) -> dict[str, Any]:
         mapping = self.map_request(algorithm_id, request_payload)
         if not mapping.runnable or mapping.native_request is None:
@@ -872,7 +882,7 @@ class NativeExecutionBridge:
                 preflight_info.get("reason") or f"Preflight failed for '{algorithm_id}'."
             )
 
-        run_id = str(uuid.uuid4())
+        run_id = run_id or str(uuid.uuid4())
         self.store.create_run(
             run_id=run_id,
             algorithm_id=algorithm_id,
@@ -885,13 +895,23 @@ class NativeExecutionBridge:
             turn_id=turn_id,
         )
 
-        with cross_algorithm_gpu_lock(self.settings.lock_path):
-            handle_ref = adapter.submit(run_id, mapping.native_request)
-            return self.store.update_run(
+        try:
+            with cross_algorithm_gpu_lock(self.settings.lock_path):
+                handle_ref = adapter.submit(run_id, mapping.native_request)
+                return self.store.update_run(
+                    run_id,
+                    state="RUNNING",
+                    external_ref=handle_ref,
+                )
+        except Exception as exc:
+            # Never leave a created run stranded in READY_CHECKED (timeout, lock failure, crash).
+            self.store.update_run(
                 run_id,
-                state="RUNNING",
-                external_ref=handle_ref,
+                state="FAILED",
+                error_code="NATIVE_SUBMIT_FAILED",
+                error_message=f"{type(exc).__name__}: {exc}"[:500],
             )
+            raise
 
     def poll_run(self, run_id: str) -> dict[str, Any]:
         record = self.store.get_run(run_id)

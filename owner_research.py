@@ -1,0 +1,323 @@
+"""Research chat runtime for the authenticated owner workbench.
+
+One chat turn = interpret (LLM) -> validate -> map -> start a native run on a background worker
+-> verify the output -> write a Markdown reply that carries the run's provenance.
+
+Nothing here simulates a result. A reply claims a run only when ``NativeExecutionBridge`` reports
+COMPLETE_VERIFIED for it; every other outcome is written as a clearly labelled failure.
+"""
+from __future__ import annotations
+
+import copy
+import os
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable, Mapping
+
+import owner_chat_store as store
+from core.native_execution import NativeError, NativeExecutionBridge
+from core.validator import validate_translation_request
+from llm.interpreter import interpret_user_prompt
+from llm.prompts import DEFAULT_ALGORITHM_SPECS
+
+MAX_TEXT = 4000
+# Only agents whose algorithm has a verified native adapter may run. Chat never trusts a
+# client-supplied algorithm: the agent is read from the saved draft.
+AGENT_ALGORITHMS = {"rl-diffusion-sampling": "rl_diffusion", "resource-rl-diffusion-sampling": "rl_diffusion"}
+ALGORITHM_LABELS = {"rl_diffusion": "RL-Diffusion"}
+# The bridge validates paths itself; this is an opaque, application-supplied reference.
+MODEL_REFS = {"rl_diffusion": "local-package:rl_diffusion"}
+SAMPLE_DESCRIPTIONS = {
+    "rl_diffusion": "Sample new 3D small molecules with the supplied RL-Diffusion inference model "
+                    "(exact qed / sas / affinity conditioning targets only).",
+}
+TERMINAL_RUN_STATES = {"COMPLETE_VERIFIED", "FAILED", "CANCELLED", "LOST"}
+
+
+class Busy(Exception):
+    """Another research request or run is in progress."""
+
+
+class ProviderUnavailable(Exception):
+    """The language model could not interpret the request; no turn was recorded."""
+
+
+def _t(lang: str, en: str, zh: str) -> str:
+    return zh if lang == "zh" else en
+
+
+def _cell(value: Any) -> str:
+    return str(value if value is not None else "").replace("|", "¦").replace("\n", " ")
+
+
+def _short(value: Any, n: int = 12) -> str:
+    return str(value or "")[:n]
+
+
+def _fmt(value: Any, digits: int = 3) -> str:
+    return f"{value:.{digits}f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "—"
+
+
+# ---------------------------------------------------------------------------------------------
+# Reply formatting (Markdown rendered by the existing chat component)
+# ---------------------------------------------------------------------------------------------
+def needs_input_reply(lang: str, issues: list[str]) -> str:
+    lines = [_t(lang, "**No run was started.** I need the following before this can run:",
+                "**尚未开始运行。** 运行前还需要：")]
+    lines += [f"- {i}" for i in issues]
+    lines.append(_t(lang, "Nothing was executed and no results were produced.", "未执行任何计算，也没有产生结果。"))
+    return "\n".join(lines)
+
+
+def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str) -> str:
+    label = ALGORITHM_LABELS.get(algorithm, algorithm)
+    req = mapping.native_request or {}
+    targets = req.get("conditions") or {}
+    rows = [
+        (_t(lang, "Molecules", "分子数"), req.get("num_molecules")),
+        (_t(lang, "Batch size", "批大小"), req.get("batch_size")),
+        (_t(lang, "Conditioning targets", "条件目标"),
+         ", ".join(f"{k} = {v:g}" for k, v in sorted(targets.items())) or _t(lang, "package defaults (sampled)", "使用包默认分布")),
+        (_t(lang, "Seed", "随机种子"), req.get("seed") if req.get("seed") is not None else _t(lang, "assigned at run time and recorded", "运行时指定并记录")),
+        (_t(lang, "Device policy", "设备策略"), "cuda:0 (no CPU fallback)"),
+        (_t(lang, "Plan digest", "计划摘要"), _short(digest)),
+    ]
+    out = [_t(lang, f"**Running {label} locally.** This request was mapped to the plan below; the run must match it exactly.",
+              f"**正在本地运行 {label}。** 请求已映射为下列计划，运行必须与之完全一致。"),
+           "", "| " + _t(lang, "Setting", "设置") + " | " + _t(lang, "Value", "值") + " |", "|---|---|"]
+    out += [f"| {_cell(k)} | {_cell(v)} |" for k, v in rows]
+    out += ["", _t(lang, "Results appear here only after the output files have been verified.",
+                   "只有在输出文件通过验证后，结果才会显示在这里。")]
+    for note in mapping.notes:
+        out.append(f"- {note}")
+    return "\n".join(out)
+
+
+def result_reply(lang: str, record: Mapping[str, Any]) -> str:
+    result = record.get("result") or {}
+    prov = record.get("provenance") or {}
+    pre = prov.get("preflight") or {}
+    label = ALGORITHM_LABELS.get(record.get("algorithm_id"), record.get("algorithm_id"))
+    molecules = result.get("molecules") or []
+    out = [_t(lang, f"**{label} run complete. Output files verified.**",
+              f"**{label} 运行完成，输出文件已验证。**"), "",
+           "| # | SMILES | " + _t(lang, "RDKit valid", "RDKit 有效") + " | " + _t(lang, "Conditioning targets (qed / sas / affinity)", "条件目标 (qed / sas / affinity)") + " | " + _t(lang, "Flags", "标记") + " |",
+           "|---|---|---|---|---|"]
+    for m in molecules:
+        t = m.get("conditioning_targets") or {}
+        out.append("| {} | {} | {} | {} / {} / {} | {} |".format(
+            m.get("index"), _cell(m.get("smiles")) or "—", "yes" if m.get("valid") else "no",
+            _fmt(t.get("qed")), _fmt(t.get("sas")), _fmt(t.get("affinity"), 2),
+            _cell(", ".join(m.get("flags") or [])) or "—"))
+    out += ["", _t(lang, "**Provenance**", "**来源信息**"),
+            f"- {_t(lang, 'Run ID', '运行 ID')}: {record.get('run_id')}",
+            f"- {_t(lang, 'Device (read from output)', '设备（取自输出）')}: {result.get('device')}",
+            f"- {_t(lang, 'Seed', '随机种子')}: {result.get('seed')}; {_t(lang, 'diffusion steps', '扩散步数')}: {result.get('diffusion_steps')}",
+            f"- {_t(lang, 'Checkpoint', '检查点')}: {result.get('checkpoint')} (SHA-256 {_short(pre.get('checkpoint_sha256'))}…)",
+            f"- generate.py SHA-256: {_short(pre.get('generate_py_sha256'))}…",
+            f"- {_t(lang, 'Elapsed', '耗时')}: {prov.get('elapsed_seconds')} s",
+            f"- {_t(lang, 'Valid / generated', '有效 / 生成')}: {result.get('num_valid')} / {result.get('num_generated')} ({_fmt(result.get('rdkit_validity_percent'), 1)}%)",
+            f"- {_t(lang, 'Validity means', '有效性含义')}: {result.get('validity_definition')}",
+            f"- {_t(lang, 'Output folder', '输出目录')}: {result.get('output_dir')}",
+            "", _t(lang, "**Reading these results**", "**如何解读结果**"),
+            "- " + _t(lang, "qed / sas / affinity are the conditioning targets the model was given, not measured properties of these molecules.",
+                     "qed / sas / affinity 是给模型的条件目标，不是这些分子的实测性质。"),
+            "- " + _t(lang, "These are in-silico model outputs. They have not been docked, synthesised or experimentally tested.",
+                     "这些是计算机模型输出，未经对接、合成或实验验证。")]
+    hist = (record.get("historical_reference") or {}).get("historical_rl_validity_percent")
+    if hist is not None:
+        out.append("- " + _t(lang, f"The original experiment logged {hist}% validity. That is history, not a metric of this run.",
+                              f"原始实验记录的有效率为 {hist}%，这只是历史参考，不是本次运行的指标。"))
+    return "\n".join(out)
+
+
+def failure_reply(lang: str, message: str, code: str | None = None, run_id: str | None = None) -> str:
+    detail = " ".join(str(message or "").split())[-600:]
+    head = _t(lang, "**The run did not complete. No results were produced.**", "**运行未完成，没有产生结果。**")
+    out = [head, ""]
+    if code:
+        out.append(f"- {_t(lang, 'Error code', '错误代码')}: {code}")
+    if detail:
+        out.append(f"- {_t(lang, 'Detail', '详情')}: {_cell(detail)}")
+    if run_id:
+        out.append(f"- {_t(lang, 'Run ID', '运行 ID')}: {run_id}")
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------------------------
+class ResearchRuntime:
+    """Connects authenticated chat turns to the native execution bridge."""
+
+    def __init__(self, bridge: NativeExecutionBridge, provider: Any, connect: Callable[[], Any],
+                 *, enable_numeric_objectives: bool = True) -> None:
+        self.bridge = bridge
+        self.provider = provider
+        self._connect = connect
+        # Exact numeric qed/sas/affinity targets are what generate.py conditions on. The mapper
+        # still blocks thresholds and ranges. See LLM_SETUP.md for the approval note.
+        self.enable_numeric_objectives = enable_numeric_objectives
+        self._lock = threading.Lock()
+        self._active: str | None = None
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-run")
+
+    # -- status --------------------------------------------------------------------------------
+    def _provider_configured(self) -> bool:
+        if getattr(self.provider, "mode", "") != "openai_api":
+            return True
+        return bool(os.environ.get("OPENAI_API_KEY", "").strip())
+
+    def status(self) -> dict[str, Any]:
+        algorithms: dict[str, Any] = {}
+        for aid in sorted(set(AGENT_ALGORITHMS.values())):
+            adapter = self.bridge.adapters.get(aid)
+            try:
+                info = adapter.preflight() if adapter else {"ready": False, "reason": "No adapter registered."}
+            except Exception as exc:  # preflight must never break the status route
+                info = {"ready": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}
+            algorithms[aid] = {"ready": bool(info.get("ready")), "reason": None if info.get("ready") else info.get("reason")}
+        algorithms.setdefault("mac_amp", {"ready": False, "reason": "No MAC-AMP agent is enabled in this build; its checkpoint and WSL service are unverified."})
+        configured = self._provider_configured()
+        any_ready = any(v["ready"] for v in algorithms.values())
+        return {"chat_available": configured and any_ready, "provider_configured": configured,
+                "native_execution": True, "algorithms": algorithms}
+
+    # -- startup recovery ----------------------------------------------------------------------
+    def reconcile(self) -> None:
+        """A run cannot survive a server restart. Resolve every turn left in 'running'."""
+        with self._connect() as db:
+            pending = store.running_turns(db)
+        for cid, turn_id, run_id in pending:
+            record = None
+            if run_id:
+                try:
+                    record = self.bridge.store.get_run(run_id)
+                except NativeError:
+                    record = None
+            if record and record["state"] == "COMPLETE_VERIFIED":
+                state, reply = "complete", result_reply("en", record)
+            else:
+                if record and record["state"] not in TERMINAL_RUN_STATES:
+                    self.bridge.store.update_run(run_id, state="LOST", error_code="APP_RESTARTED",
+                                                 error_message="The application stopped before this run finished.")
+                state = "interrupted"
+                reply = failure_reply("en", "The application stopped before this run finished. Check the output folder before relying on any partial files.",
+                                      "APP_RESTARTED", run_id)
+            with self._connect() as db:
+                store.finish_turn(db, cid, turn_id, state, reply, run_id)
+
+    # -- one turn ------------------------------------------------------------------------------
+    def start_turn(self, cid: str, text: Any, revision: Any, request_id: Any, language: str = "en") -> dict[str, Any]:
+        lang = "zh" if language == "zh" else "en"
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Enter a research request.")
+        if len(text) > MAX_TEXT:
+            raise ValueError(f"Keep the request under {MAX_TEXT} characters.")
+        if not isinstance(request_id, str) or not store.REQUEST_ID.fullmatch(request_id):
+            raise ValueError("Invalid request identifier.")
+        if type(revision) is not int:
+            raise ValueError("Invalid revision.")
+        text = text.strip()
+        if not self._lock.acquire(blocking=False):
+            raise Busy("Another research request is being processed.")
+        try:
+            if self._active is not None:
+                raise Busy("A research run is already in progress.")
+            with self._connect() as db:
+                chat = store.fetch_chat(db, cid)
+                if chat is None:
+                    raise LookupError("Conversation not found")
+                if store.has_request(db, cid, request_id):
+                    return chat  # idempotent retry: never interpret or run twice
+                if chat.get("runActive"):
+                    raise store.Conflict("A research run is still active in this conversation")
+                if chat["revision"] != revision:
+                    raise store.Conflict("Conversation changed; reload history.")
+                algorithm = AGENT_ALGORITHMS.get(store.draft_agent_id(db, cid) or "")
+            if algorithm is None:
+                raise ValueError("This agent is not connected to a verified research runtime. Choose the RL-Diffusion Agent.")
+
+            request = self._interpret(text, algorithm)
+            state, reply, mapping, digest, report = "needs_input", "", None, "", None
+            report = validate_translation_request(request)
+            if not report.valid:
+                issues = [str(i) for i in request.get("unresolved", [])] or list(report.errors)
+                reply = needs_input_reply(lang, issues)
+            elif report.request.get("algorithm_id") != algorithm:
+                reply = needs_input_reply(lang, [f"This agent runs {ALGORITHM_LABELS[algorithm]} only."])
+            else:
+                mapping = self.bridge.map_request(algorithm, report.request)
+                if not mapping.runnable:
+                    reply = needs_input_reply(lang, list(mapping.blockers))
+                else:
+                    digest = mapping.digest()
+                    state, reply = "running", plan_reply(lang, algorithm, mapping, digest)
+
+            turn_id = uuid.uuid4().hex
+            with self._connect() as db:
+                updated, duplicate = store.begin_turn(db, cid, revision, request_id, turn_id, text, reply, state,
+                                                      algorithm_id=algorithm, request=dict(request))
+            if state == "running" and not duplicate:
+                self._active = turn_id
+                self._executor.submit(self._run, cid, turn_id, algorithm, dict(report.request), digest, lang)
+            return updated
+        finally:
+            self._lock.release()
+
+    def _interpret(self, text: str, algorithm: str) -> dict[str, Any]:
+        specs = {algorithm: copy.deepcopy(DEFAULT_ALGORITHM_SPECS[algorithm])}
+        specs[algorithm]["description"] = SAMPLE_DESCRIPTIONS[algorithm]
+        try:
+            return interpret_user_prompt(
+                text, specs, provider=self.provider,
+                trusted_inputs={"model_ref": MODEL_REFS[algorithm]},
+                enable_numeric_objectives=self.enable_numeric_objectives)
+        except RuntimeError as exc:  # messages from OpenAIIntentProvider are already credential-free
+            raise ProviderUnavailable(str(exc)) from None
+        except ValueError:
+            raise ProviderUnavailable("The request could not be interpreted. Rephrase it and try again.") from None
+
+    # -- background worker ---------------------------------------------------------------------
+    def _run(self, cid: str, turn_id: str, algorithm: str, request: dict[str, Any], digest: str, lang: str) -> None:
+        run_id = str(uuid.uuid4())
+        state, reply = "failed", ""
+        try:
+            with self._connect() as db:
+                store.link_run(db, cid, turn_id, run_id)
+            self.bridge.start_run(algorithm_id=algorithm, request_payload=request, confirmed_plan_digest=digest,
+                                  conversation_id=cid, turn_id=turn_id, run_id=run_id)
+            polled = self.bridge.poll_run(run_id)
+            record = polled if polled["state"] in TERMINAL_RUN_STATES else self.bridge.collect_run(run_id)
+            if record["state"] == "COMPLETE_VERIFIED":
+                state, reply = "complete", result_reply(lang, record)
+            else:
+                reply = failure_reply(lang, record.get("error_message") or "", record.get("error_code") or record["state"], run_id)
+        except NativeError as exc:
+            reply = failure_reply(lang, self._stored_error(run_id) or str(exc), self._stored_code(run_id) or type(exc).__name__, run_id)
+        except Exception as exc:  # includes subprocess timeouts; never leave the turn 'running'
+            reply = failure_reply(lang, self._stored_error(run_id) or f"{type(exc).__name__}: {exc}",
+                                  self._stored_code(run_id) or "RESEARCH_RUN_ERROR", run_id)
+        finally:
+            try:
+                with self._connect() as db:
+                    store.finish_turn(db, cid, turn_id, state, reply or failure_reply(lang, "Unknown error."), run_id)
+            finally:
+                self._active = None
+
+    def _stored(self, run_id: str) -> Mapping[str, Any] | None:
+        try:
+            return self.bridge.store.get_run(run_id)
+        except Exception:
+            return None
+
+    def _stored_error(self, run_id: str) -> str | None:
+        rec = self._stored(run_id)
+        return rec.get("error_message") if rec else None
+
+    def _stored_code(self, run_id: str) -> str | None:
+        rec = self._stored(run_id)
+        return rec.get("error_code") if rec else None
+
+    def close(self) -> None:
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        self.bridge.close()

@@ -7,7 +7,7 @@
     "dev": "node scripts/local-review-preview.mjs",
     "dev:desktop": "node scripts/local-review-preview.mjs",
     "build": "vite build",
-    "test": "node --test tests/local-preview.test.mjs tests/chat-archive.test.mjs tests/local-encoding.test.mjs tests/theme.test.mjs tests/platform-icons.test.mjs tests/research-draft-questions.test.mjs tests/owner-resource-status.test.mjs tests/owner-model-preferences.test.mjs tests/owner-run-inventory.test.mjs && node --test --test-name-pattern=\"static translated|dynamic result|all application|workflow canvas\" tests/i18n.test.mjs"
+    "test": "node --test tests/local-preview.test.mjs tests/chat-archive.test.mjs tests/local-encoding.test.mjs tests/theme.test.mjs tests/platform-icons.test.mjs tests/research-draft-questions.test.mjs tests/owner-resource-status.test.mjs tests/owner-model-preferences.test.mjs tests/owner-run-inventory.test.mjs tests/owner-turns.test.mjs && node --test --test-name-pattern=\"static translated|dynamic result|all application|workflow canvas\" tests/i18n.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

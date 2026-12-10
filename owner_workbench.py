@@ -1,4 +1,4 @@
-"""Local single-operator account service with research chat unavailable until integration is verified."""
+"""Local single-operator account service. Research chat runs only when a verified native runtime is attached."""
 from __future__ import annotations
 import argparse
 import getpass
@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, FileResponse, Response
 from starlette.concurrency import run_in_threadpool
+from owner_research import Busy, ProviderUnavailable
 from owner_chat_store import setup as setup_chats, list_chats, delete_chat, select_draft_agent, Conflict
 
 ROOT = Path(__file__).resolve().parent
@@ -171,8 +172,10 @@ async def body_json(request, max_bytes=4096):
     return value
 
 
-def make_app(state, dist, root=ROOT, port=PORT):
+def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
     initialize(state)
+    if runtime is not None:
+        runtime.reconcile()
     host=f'127.0.0.1:{port}'
     origin='http://'+host
     app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
@@ -197,7 +200,8 @@ def make_app(state, dist, root=ROOT, port=PORT):
     @app.get('/api/hulab/owner-status')
     def owner_status(req:Request):
         if not current(req):return unauthorized()
-        return {'mode':'local-owner','chat_available':False,'native_execution':False,'multi_user':False}
+        if runtime is None:return {'mode':'local-owner','chat_available':False,'native_execution':False,'multi_user':False}
+        return {'mode':'local-owner','multi_user':False,**runtime.status()}
     @app.get('/api/auth/get-session')
     def session(req:Request): return {'user':current(req)}
     @app.get('/api/auth/providers')
@@ -288,7 +292,24 @@ def make_app(state, dist, root=ROOT, port=PORT):
     @app.post('/api/hulab/owner-chats/{cid}/turn')
     async def chat_turn(cid:str,req:Request):
         if not current(req):return unauthorized()
-        return JSONResponse({'error':'Algorithm execution is not connected to the account workbench.', 'code':'research_chat_unavailable'},503)
+        if runtime is None:
+            return JSONResponse({'error':'Algorithm execution is not connected to the account workbench.', 'code':'research_chat_unavailable'},503)
+        try:
+            data=await body_json(req,16384)
+            if set(data)-{'text','language','revision','request_id'} or not {'text','revision','request_id'}<=set(data):raise ValueError()
+            if type(data['revision']) is not int or not isinstance(data['request_id'],str) or not isinstance(data['text'],str):raise ValueError()
+            if data.get('language') not in (None,'en','zh'):raise ValueError()
+        except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid research request','code':'invalid_request'},400)
+        def start():
+            try:
+                if not current(req):return unauthorized()
+                return runtime.start_turn(cid,data['text'],data['revision'],data['request_id'],data.get('language') or 'en')
+            except Busy as e:return JSONResponse({'error':str(e),'code':'run_in_progress'},409)
+            except Conflict as e:return JSONResponse({'error':str(e) or 'Conversation changed; reload history.','code':'conflict'},409)
+            except LookupError:return JSONResponse({'error':'Conversation not found','code':'not_found'},404)
+            except ProviderUnavailable as e:return JSONResponse({'error':str(e),'code':'interpretation_failed'},503)
+            except ValueError as e:return JSONResponse({'error':str(e),'code':'invalid_request'},400)
+        return await run_in_threadpool(start)
     @app.delete('/api/hulab/owner-chats/{cid}')
     async def remove_chat(cid:str,req:Request):
         if not current(req):return unauthorized()
@@ -346,13 +367,32 @@ def check_prerequisites(root,state):
     with socket.socket() as sock:
         try:sock.bind(('127.0.0.1',PORT))
         except OSError:raise SystemExit('Port 4174 is in use. Stop the account server before checking startup.')
-    print('Account workbench prerequisites present; algorithm execution not connected.')
+    print('Account workbench prerequisites present. Native execution readiness is reported after sign-in.')
+
+
+def build_runtime(root,state):
+    """Attach the native research runtime: configured packages, local run store, OpenAI interpreter."""
+    from dotenv import load_dotenv
+    from core.integration_manager import resolve_directory
+    from core.native_execution import NativeExecutionBridge, NativeSettings
+    from llm.interpreter import OpenAIIntentProvider
+    from owner_research import ResearchRuntime
+    load_dotenv(dotenv_path=root/'.env',override=False)
+    if not os.environ.get('OPENAI_API_KEY','').strip():
+        print('Warning: OPENAI_API_KEY is not configured; research requests cannot be interpreted.')
+    runs=root/'data'/'native-runs';runs.mkdir(parents=True,exist_ok=True)
+    rl,_=resolve_directory(root,'rl_diffusion');mac,_=resolve_directory(root,'mac_amp')
+    bridge=NativeExecutionBridge(NativeSettings(runs_dir=runs,db_path=root/'data'/'native-runs.sqlite3',
+        rl_package_dir=rl,mac_package_dir=mac,mac_port=8766,lock_path=runs/'.gpu.lock'))
+    return ResearchRuntime(bridge,OpenAIIntentProvider(os.environ.get('OPENAI_MODEL') or 'gpt-4o-mini'),lambda:connect(state),
+        enable_numeric_objectives=os.environ.get('HULAB_NUMERIC_OBJECTIVES','1')!='0')
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--create-owner',action='store_true')
     parser.add_argument('--check',action='store_true')
+    parser.add_argument('--no-research',action='store_true',help='Start without native algorithm execution (research chat unavailable)')
     args=parser.parse_args();state=default_state()
     if args.create_owner and args.check:parser.error('--create-owner must be used alone')
     if args.check:
@@ -373,7 +413,10 @@ def main():
     check_prerequisites(ROOT,state)
     build(ROOT)
     import uvicorn
-    print('Authenticated local workbench: http://127.0.0.1:4174/ (algorithm execution not connected)')
-    uvicorn.run(make_app(state,ROOT/'workbench/dist/owner'),host='127.0.0.1',port=PORT,proxy_headers=False,server_header=False)
+    runtime=None if args.no_research else build_runtime(ROOT,state)
+    print('Authenticated local workbench: http://127.0.0.1:4174/ ('+('native algorithm execution attached' if runtime else 'algorithm execution not connected')+')')
+    try:uvicorn.run(make_app(state,ROOT/'workbench/dist/owner',runtime=runtime),host='127.0.0.1',port=PORT,proxy_headers=False,server_header=False)
+    finally:
+        if runtime:runtime.close()
 
 if __name__=='__main__':main()

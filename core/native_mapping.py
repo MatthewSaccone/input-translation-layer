@@ -164,7 +164,12 @@ def map_rl_diffusion(
             continue
 
         if isinstance(spec, Mapping):
-            op = str(spec.get("op", "eq")).strip().lower()
+            # The interpreter contract names this key "operator"; accept the legacy "op" too.
+            # Never default a stated comparison to an exact target.
+            if "operator" in spec and "op" in spec and str(spec["operator"]).strip().lower() != str(spec["op"]).strip().lower():
+                blockers.append(f"Objective '{name}' has conflicting operator fields.")
+                continue
+            op = str(spec.get("operator", spec.get("op", "eq"))).strip().lower()
             val = spec.get("value")
             unit = str(spec.get("unit") or "").strip().lower()
             if op not in ("eq", "=", "exact", ""):
