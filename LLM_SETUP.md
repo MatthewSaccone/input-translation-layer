@@ -1311,3 +1311,12 @@ Fix (2026-12-10): AGENT_ALGORITHMS in owner_research.py now accepts resource-rl-
 - Preserve the existing research runtime credential resolver and provider routing. Personal settings do not enable inference or scientific execution. Single local owner only; no shared multi-user account support.
 - Add credential lifecycle regression tests using an in-memory fake vault; real OS vault and frontend build require local verification.
 
+
+
+## 73. Cross-platform desktop review shell — 2026-12-10
+
+- Added a separate Electron desktop review launcher under `desktop/`, with Windows NSIS and macOS DMG packaging configurations.
+- Reuses the authenticated React workspace with the existing non-executing startup mode. Does not attach scientific runtimes, add remote cluster submission, change credentials, or replace any existing frontend/backend files.
+- Added a trusted project-folder picker, loopback-only navigation, sandboxed renderer, explicit review-mode readiness checks and owned-child shutdown.
+- Kept platform-specific environments and owner data outside the launcher package. Native builds, live startup and OS-level cleanup require local verification.
+- Added 11 isolated launcher tests; all passed in the source-only test environment.
