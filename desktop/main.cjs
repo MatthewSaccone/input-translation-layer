@@ -4,8 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {ORIGIN,localURL,launchSpec,portFree,startReview,waitForReview,stopReview} = require('./review-shell.cjs');
+const {openSettings} = require('./alliance/window.cjs');
 let window = null, child = null, closing = false;
 const title = 'HU LAB — Desktop Review';
+// Research execution is on by default; set HULAB_DESKTOP_REVIEW_ONLY=1 to start the non-executing review mode.
+const research = process.env.HULAB_DESKTOP_REVIEW_ONLY !== '1';
 const loading = path.join(__dirname,'loading.html');
 const loadingURL = pathToFileURL(loading).href;
 function settingsFile() { return path.join(app.getPath('userData'),'project.json'); }
@@ -16,13 +19,14 @@ function saveRoot(root) {
   fs.mkdirSync(app.getPath('userData'),{recursive:true});
   fs.writeFileSync(settingsFile(),JSON.stringify({projectRoot:root},null,2),{mode:0o600});
 }
+function spec_(root) { return launchSpec(root,process.platform,process.env,{research}); }
 async function selectProject(force=false) {
   const candidates = force ? [] : [savedRoot(), ...(!app.isPackaged ? [path.resolve(__dirname,'..')] : [])];
-  for(const candidate of candidates) { try { return launchSpec(candidate); } catch {} }
+  for(const candidate of candidates) { try { return spec_(candidate); } catch {} }
   while(!closing) {
     const result = await dialog.showOpenDialog({title:'Select the existing input-translation-layer folder',properties:['openDirectory']});
     if(result.canceled) return null;
-    try { return launchSpec(result.filePaths[0]); }
+    try { return spec_(result.filePaths[0]); }
     catch(error) { dialog.showErrorBox(title,error.message); }
   }
   return null;
@@ -55,7 +59,7 @@ async function boot() {
   const current = child;
   // Install a permanent error listener so post-start errors cannot be unhandled.
   current.on('error',()=>{if(!closing){dialog.showErrorBox(title,'The local review process failed.');app.quit();}});
-  await waitForReview(current);
+  await waitForReview(current,180000,spec.ready);
   if(closing || !window || current.exitCode!==null || current.signalCode!==null) return;
   current.on('exit',()=>{if(!closing){dialog.showErrorBox(title,'The local review workspace stopped.');app.quit();}});
   await window.loadURL(ORIGIN+'/');
@@ -67,6 +71,7 @@ else {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform==='darwin'?[{role:'appMenu'}]:[]),
       {label:'File',submenu:[{label:'Forget project folder',click:()=>{try{fs.rmSync(settingsFile(),{force:true});}catch{}dialog.showMessageBox({message:'The folder preference was cleared. Reopen the app to choose a different folder.'});}},{role:'quit'}]},
+      {label:'Settings',submenu:[{label:'Compute Canada…',click:()=>openSettings(window,savedRoot())}]},
       {role:'editMenu'}, {label:'View',submenu:[{role:'reload'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]}
     ]));
     try { await boot(); } catch(error) { if(!closing){dialog.showErrorBox(title,error.message);app.quit();} }

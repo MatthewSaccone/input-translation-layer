@@ -1,12 +1,20 @@
 'use strict';
-// Desktop UI only. No scientific runtime, cluster commands, or execution bridge.
+// Desktop launcher. Starts the existing backend either with native research execution attached (default)
+// or in the non-executing review mode. It contains no scientific code and no cluster commands.
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 const {spawn} = require('node:child_process');
 const ORIGIN = 'http://127.0.0.1:4174';
-const READY = 'Authenticated local workbench: http://127.0.0.1:4174/ (algorithm execution not connected)';
+const READY_REVIEW = 'Authenticated local workbench: http://127.0.0.1:4174/ (algorithm execution not connected)';
+const READY_RESEARCH = 'Authenticated local workbench: http://127.0.0.1:4174/ (native algorithm execution attached)';
+const READY = READY_REVIEW;
 const LISTENING = 'Uvicorn running on http://127.0.0.1:4174';
+// Non-secret, project-specific settings the research backend reads. Provider keys (OPENAI_API_KEY etc.) are
+// never forwarded; the backend loads its own key from the project's git-ignored .env.
+const forwardedPrefixes = ['hulab_macamp','hulab_numeric_objectives'];
+const forwardedExact = new Set(['openai_model']);
+const secretSuffix = /(_api_key|_key|_secret|_password)$/i;
 const allowedEnvironment = new Set('path systemroot windir systemdrive comspec pathext temp tmp tmpdir home userprofile appdata localappdata homedrive homepath programdata programfiles programfiles(x86) lang lc_all term number_of_processors processor_architecture'.split(' '));
 function localURL(value) {
   try {
@@ -15,7 +23,8 @@ function localURL(value) {
   } catch { return false; }
 }
 function childEnvironment(source = process.env, platform = process.platform) {
-  const out = Object.fromEntries(Object.entries(source).filter(([k]) => allowedEnvironment.has(k.toLowerCase())));
+  const allowed = k => { const l = k.toLowerCase(); if (allowedEnvironment.has(l)) return true; if (secretSuffix.test(l)) return false; return forwardedExact.has(l) || forwardedPrefixes.some(p => l.startsWith(p)); };
+  const out = Object.fromEntries(Object.entries(source).filter(([k]) => allowed(k)));
   if (platform === 'darwin') {
     out.PATH = [...new Set([...(out.PATH || '').split(':').filter(Boolean), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])].join(':');
   }
@@ -35,9 +44,9 @@ function projectInfo(root, platform = process.platform) {
   if (!fs.readFileSync(entry,'utf8').includes('--no-research')) throw new Error('This source does not expose the supported review-only startup mode.');
   return {dir, python, entry};
 }
-function launchSpec(root, platform = process.platform, env = process.env) {
+function launchSpec(root, platform = process.platform, env = process.env, {research = true} = {}) {
   const {dir, python, entry} = projectInfo(root, platform);
-  return {command:python, args:['-u',entry,'--no-research'], options:{cwd:dir, env:childEnvironment(env,platform), shell:false, windowsHide:true, detached:platform!=='win32', stdio:['ignore','pipe','pipe']}};
+  return {research, ready:research ? READY_RESEARCH : READY_REVIEW, command:python, args:research ? ['-u',entry] : ['-u',entry,'--no-research'], options:{cwd:dir, env:childEnvironment(env,platform), shell:false, windowsHide:true, detached:platform!=='win32', stdio:['ignore','pipe','pipe']}};
 }
 function portFree() {
   return new Promise((resolve,reject) => {
@@ -46,17 +55,17 @@ function portFree() {
     s.listen({host:'127.0.0.1',port:4174,exclusive:true}, () => s.close(err => err ? reject(err) : resolve()));
   });
 }
-function readiness() {
+function readiness(ready = READY) {
   let stdout = '', stderr = '', review = false, listening = false;
   return {push(channel, chunk) {
-    if (channel === 'stdout') { stdout = (stdout + String(chunk)).slice(-8192); review ||= stdout.includes(READY); }
+    if (channel === 'stdout') { stdout = (stdout + String(chunk)).slice(-8192); review ||= stdout.includes(ready); }
     else { stderr = (stderr + String(chunk)).slice(-8192); listening ||= stderr.includes(LISTENING); }
     return review && listening;
   }};
 }
-function waitForReview(child, timeout = 180000) {
+function waitForReview(child, timeout = 180000, ready = READY) {
   return new Promise((resolve,reject) => {
-    const state = readiness();
+    const state = readiness(ready);
     let done = false;
     const timer = setTimeout(() => finish(new Error('The review workspace did not start. Check the existing project prerequisites.')),timeout);
     const onOut = chunk => { if(state.push('stdout',chunk)) finish(); };
@@ -96,4 +105,4 @@ function stopReview(child, platform = process.platform) {
     } catch { try {child.kill();}catch{} }
   });
 }
-module.exports = {ORIGIN, localURL, childEnvironment, projectInfo, launchSpec, readiness, waitForReview, portFree, startReview, stopReview};
+module.exports = {READY_REVIEW, READY_RESEARCH, ORIGIN, localURL, childEnvironment, projectInfo, launchSpec, readiness, waitForReview, portFree, startReview, stopReview};

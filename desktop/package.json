@@ -19,10 +19,27 @@
     "appId": "ca.uwo.hulab.desktop.review",
     "productName": "HU LAB Desktop Review",
     "asar": true,
-    "directories": {"output": "dist"},
-    "files": ["main.cjs", "review-shell.cjs", "loading.html", "package.json"],
-    "win": {"target": "nsis"},
-    "nsis": {"oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true},
-    "mac": {"target": "dmg", "category": "public.app-category.education"}
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "review-shell.cjs",
+      "loading.html",
+      "package.json",
+      "alliance/**"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.education"
+    }
   }
 }

@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {EventEmitter} = require('node:events');
 const {PassThrough} = require('node:stream');
-const {localURL,childEnvironment,launchSpec,readiness,waitForReview,stopReview} = require('../review-shell.cjs');
+const {READY_RESEARCH,localURL,childEnvironment,launchSpec,readiness,waitForReview,stopReview} = require('../review-shell.cjs');
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'hulab-review-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -25,11 +25,11 @@ test('only allowlisted environment metadata is forwarded',()=>{
   const env=childEnvironment({PATH:'/bin',OPENAI_API_KEY:'fake',ANTHROPIC_API_KEY:'fake',VITE_TEST:'fake',PYTHONPATH:'/bad',HOME:'/home/test'},'darwin');
   assert.equal(env.HOME,'/home/test');assert(env.PATH.includes('/opt/homebrew/bin'));assert.equal(env.PYTHONUNBUFFERED,'1');assert.equal(env.OPENAI_API_KEY,undefined);assert.equal(env.PYTHONPATH,undefined);assert.equal(env.VITE_TEST,undefined);
 });
-test('Windows uses existing venv and only review flag',t=>{
-  const spec=launchSpec(fixture(t),'win32',{});assert(spec.command.endsWith(path.join('Scripts','python.exe')));assert.deepEqual(spec.args,['-u',spec.args[1],'--no-research']);assert.equal(spec.options.shell,false);assert.equal(spec.options.windowsHide,true);
+test('Windows uses existing venv and review flag when research is off',t=>{
+  const spec=launchSpec(fixture(t),'win32',{},{research:false});assert(spec.command.endsWith(path.join('Scripts','python.exe')));assert.deepEqual(spec.args,['-u',spec.args[1],'--no-research']);assert.equal(spec.options.shell,false);assert.equal(spec.options.windowsHide,true);
 });
-test('macOS uses existing venv and only review flag',t=>{
-  const spec=launchSpec(fixture(t),'darwin',{});assert(spec.command.endsWith(path.join('bin','python')));assert.deepEqual(spec.args,['-u',spec.args[1],'--no-research']);assert.equal(spec.options.detached,true);
+test('macOS uses existing venv and review flag when research is off',t=>{
+  const spec=launchSpec(fixture(t),'darwin',{},{research:false});assert(spec.command.endsWith(path.join('bin','python')));assert.deepEqual(spec.args,['-u',spec.args[1],'--no-research']);assert.equal(spec.options.detached,true);
 });
 test('missing project dependencies fail closed',t=>{
   const root=fixture(t);fs.rmSync(path.join(root,'.venv','Scripts','python.exe'));assert.throws(()=>launchSpec(root,'win32',{}),/venv is missing/);
@@ -52,3 +52,16 @@ test('synthetic startup timeout is reported',async()=>{
   const c=fakeChild();await assert.rejects(waitForReview(c,5),/did not start/);
 });
 test('no process is killed if no child exists',async()=>{await stopReview(null);});
+
+test('research is the default: no review flag and research readiness marker',t=>{
+  const spec=launchSpec(fixture(t),'win32',{});assert.deepEqual(spec.args,['-u',spec.args[1]]);assert.equal(spec.research,true);assert.equal(spec.ready,READY_RESEARCH);
+});
+test('research readiness rejects the review-only banner and vice versa',()=>{
+  const r=readiness(READY_RESEARCH);assert(!r.push('stdout',review));assert(!r.push('stderr',listener));
+  const ok=readiness(READY_RESEARCH);ok.push('stderr',listener);assert(ok.push('stdout',READY_RESEARCH));
+});
+test('project settings are forwarded but provider keys and secrets are not',()=>{
+  const env=childEnvironment({PATH:'/bin',HULAB_MACAMP:'1',HULAB_MACAMP_TIMEOUT_HOURS:'6',HULAB_NUMERIC_OBJECTIVES:'1',OPENAI_MODEL:'gpt-4o-mini',OPENAI_API_KEY:'fake',HULAB_MACAMP_OPENAI_API_KEY:'fake',HULAB_OTHER_SECRET:'fake',HULAB_UNRELATED:'x'},'win32');
+  assert.equal(env.HULAB_MACAMP,'1');assert.equal(env.HULAB_NUMERIC_OBJECTIVES,'1');assert.equal(env.OPENAI_MODEL,'gpt-4o-mini');
+  for(const k of ['OPENAI_API_KEY','HULAB_MACAMP_OPENAI_API_KEY','HULAB_OTHER_SECRET','HULAB_UNRELATED'])assert.equal(env[k],undefined,k);
+});

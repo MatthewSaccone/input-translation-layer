@@ -1320,3 +1320,23 @@ Fix (2026-12-10): AGENT_ALGORITHMS in owner_research.py now accepts resource-rl-
 - Added a trusted project-folder picker, loopback-only navigation, sandboxed renderer, explicit review-mode readiness checks and owned-child shutdown.
 - Kept platform-specific environments and owner data outside the launcher package. Native builds, live startup and OS-level cleanup require local verification.
 - Added 11 isolated launcher tests; all passed in the source-only test environment.
+
+
+## 74. Desktop Alliance connection profiles and network diagnostics — 2026-12-10
+
+- Added a sandboxed Compute Canada settings window in the Electron Settings menu, with five predefined cluster names, OS-user-local connection profiles and a native key-path picker.
+- Added bounded TCP reachability diagnostics only; no authentication, remote shell, credential reads, scientific jobs or changes to the research backend.
+- Added 10 isolated tests using temporary files and simulated network events. Windows/macOS live GUI and packaging require local verification.
+
+## 75. Nibi terminal diagnostic foundation — 2026-12-10
+
+- Added optional Paramiko transport with known-host verification, interactive authentication, reusable session, bounded command output and SFTP diagnostic log retrieval.
+- Added fixed H100 SLURM diagnostic submission/status/cancellation and a terminal-only opt-in entry point. No scientific execution or desktop wiring; existing local execution unchanged.
+- Install `python -m pip install -r requirements-hpc.txt`; run `python run_hpc_diagnostic.py --username YOUR_USERNAME --account YOUR_GPU_ACCOUNT` (optional `--key PATH`). Existing verified OpenSSH known_hosts required. Live MFA and transport behavior require local verification.
+
+## 76. Nibi desktop diagnostic integration — 2026-12-10
+
+- Extended the existing Electron Compute Canada settings with saved GPU allocation, key-based SSH and interactive Duo prompts, explicit H100 diagnostic submission, job status/cancellation and bounded SFTP log downloads.
+- Added a private JSON-lines Python subprocess bridge (no HTTP listener or arbitrary shell IPC), existing known-host verification, single active transport, and local SQLite job records scoped to saved profile, cluster, username and allocation. Authentication responses are not persisted. Closing the settings window disconnects but leaves SLURM jobs running.
+- Prefer live queue state over delayed accounting records; poll one active job per 30 seconds round-robin and provide manual refresh. Download only terminal-state jobs and report missing output, without overwriting existing local files.
+- No scientific execution, browser-mode changes, or algorithm adapter integration. Existing terminal jobs are not imported. The live Electron/MFA workflow needs local validation. Keep the existing user-side test correction and optional pytest discovery settings; this patch does not replace either.

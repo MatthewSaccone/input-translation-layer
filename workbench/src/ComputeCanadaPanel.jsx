@@ -12,9 +12,27 @@ export const isComputeCanadaRoute = path => path === computeCanadaRoute || path 
 const labels = {
   username: ['Username', '用户名'],
   customHost: ['Login host', '登录主机'], root: ['Deployment folder', '部署目录'],
-  modules: ['Modules', '加载模块'],
+  modules: ['Modules', '加载模块'], keyPath: ['SSH key file', 'SSH 密钥文件'],
 };
-const placeholders = {username: 'e.g. jsmith', customHost: 'login.cluster.example'};
+const placeholders = {username: 'e.g. jsmith', customHost: 'login.cluster.example', keyPath: '~/.ssh/id_ed25519'};
+
+function PromptForm({prompt, disabled, onSubmit, onCancel, copy}) {
+  const [answers, setAnswers] = useState(()=>prompt.questions.map(()=>''));
+  return <form className="cc-card" onSubmit={event=>{event.preventDefault(); onSubmit(answers);}} aria-labelledby="cc-prompt-title">
+    <h2 id="cc-prompt-title">{prompt.title}</h2>
+    {prompt.instructions&&<p>{prompt.instructions}</p>}
+    {prompt.questions.map((question, index)=><div className="cc-field" key={index}>
+      <label htmlFor={`cc-prompt-${index}`}>{question.text}</label>
+      <input id={`cc-prompt-${index}`} type={question.echo ? 'text' : 'password'} value={answers[index]} autoFocus={index===0} disabled={disabled}
+        autoComplete="off" spellCheck={false} onChange={event=>setAnswers(current=>current.map((value, i)=>i===index ? event.target.value : value))}/>
+    </div>)}
+    <div className="cc-actions">
+      <button type="submit" className="cc-primary" disabled={disabled}>{copy('Continue', '继续')}</button>
+      <button type="button" disabled={disabled} onClick={onCancel}>{copy('Cancel', '取消')}</button>
+    </div>
+    <p className="cc-path-help">{copy('Answers go straight to the SSH login and are never saved. Approve the Duo push on your phone if asked.', '回答会直接用于 SSH 登录，不会保存。如需 Duo 推送，请在手机上确认。')}</p>
+  </form>;
+}
 
 export function ComputeCanadaPanel({language, tab}) {
   const en = language !== 'zh';
@@ -25,6 +43,7 @@ export function ComputeCanadaPanel({language, tab}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [cancelJob, setCancelJob] = useState(null);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [deleteModel, setDeleteModel] = useState(null);
   const requestVersion = useRef(0);
   const running = useRef(false);
@@ -59,7 +78,7 @@ export function ComputeCanadaPanel({language, tab}) {
     return ()=>clearInterval(timer);
   }, [online, tab, language]);
 
-  async function act(action, {jobId, modelId, deployment, save = false} = {}) {
+  async function act(action, {jobId, modelId, deployment, answers, save = false} = {}) {
     if (running.current) return;
     running.current = true;
     requestVersion.current += 1;
@@ -70,6 +89,7 @@ export function ComputeCanadaPanel({language, tab}) {
       if (save) {
         body.changes = changes.root === defaultRoot ? {...changes, root: ''} : changes;
       }
+      if (answers) body.answers = answers;
       if (modelId) body.modelId = modelId;
       if (deployment) {
         body.destination = deployment.destination;
@@ -135,7 +155,7 @@ export function ComputeCanadaPanel({language, tab}) {
   return <section className="cc-panel" aria-labelledby="cc-title">
     <header className="cc-header">
       <div><h1 id="cc-title">Compute Canada</h1>
-        <p>{copy('Deploy each model once to a fixed folder in your own Alliance account, then run jobs from there on cluster GPUs. Results come back to this Mac.', '每个模型只需部署一次，放在你自己 Alliance 账号下的固定目录里，之后作业都从这个目录在集群 GPU 上运行，结果拉回到这台 Mac。')}</p>
+        <p>{copy('Deploy each model once to a fixed folder in your own Alliance account, then run jobs from there on cluster GPUs. Results come back to this computer.', '每个模型只需部署一次，放在你自己 Alliance 账号下的固定目录里，之后作业都从这个目录在集群 GPU 上运行，结果拉回到这台电脑。')}</p>
       </div>
       {dirty&&<button className="cc-primary" disabled={blocked} onClick={()=>act('save',{save:true})}>{copy('Save settings', '保存设置')}</button>}
     </header>
@@ -144,9 +164,11 @@ export function ComputeCanadaPanel({language, tab}) {
       <a href={`#${computeCanadaJobsRoute}`} aria-current={tab==='jobs'?'page':undefined}>{copy('Jobs', '作业')}{activeJobs ? ` · ${activeJobs}` : ''}</a>
     </nav>
     <div className="cc-body">
-      {unavailable==='offline'&&<p role="status" className="cc-notice">{copy('Open the updated HU LAB macOS app to load its cluster settings and jobs. This panel reconnects automatically.', '打开更新后的 HU LAB macOS 客户端即可读取集群设置和作业，面板会自动重新连接。')}</p>}
-      {unavailable==='unpaired'&&<p role="status" className="cc-notice">{copy('Open the desktop preview link printed in the preview terminal to pair this browser.', '请使用预览终端中打印的桌面版预览链接配对此浏览器。')}</p>}
+      {unavailable==='offline'&&<p role="status" className="cc-notice">{nativeCluster ? copy('Open the updated HU LAB macOS app to load its cluster settings and jobs. This panel reconnects automatically.', '打开更新后的 HU LAB macOS 客户端即可读取集群设置和作业，面板会自动重新连接。') : copy('The cluster service is not reachable. Make sure the HU LAB workbench is running and you are signed in; this panel reconnects automatically.', '无法连接集群服务。请确认 HU LAB 工作台正在运行且已登录，面板会自动重新连接。')}</p>}
+      {unavailable==='unpaired'&&<p role="status" className="cc-notice">{copy('Sign in again to manage Compute Canada.', '请重新登录后再管理 Compute Canada。')}</p>}
       {!data&&!unavailable&&<p role="status">{copy('Loading cluster settings…', '正在载入集群设置…')}</p>}
+      {data?.prompt&&<PromptForm key={data.prompt.id} prompt={data.prompt} disabled={pending} copy={copy}
+        onSubmit={answers=>act('answer',{answers})} onCancel={()=>act('cancelConnect')}/>}
       {data&&tab==='account'&&<>
         <section className="cc-card" aria-labelledby="cc-account-title">
           <h2 id="cc-account-title">{copy('Alliance account', 'Alliance 账号')}</h2>
@@ -172,9 +194,10 @@ export function ComputeCanadaPanel({language, tab}) {
           </div>
           {sameAccount&&data.allocationError&&<p role="status" className="cc-notice">{data.allocationError}</p>}
           {settings.clusterID==='other'&&field('customHost')}
-          <p>{copy('macOS prompts for your password or SSH key and Duo approval. The app reuses the connection for uploads, submissions and status checks.', '密码或 SSH 密钥以及 Duo 验证通过 macOS 完成。上传、提交和状态检查会复用这条连接。')}</p>
+          {!nativeCluster&&field('keyPath')}
+          <p>{nativeCluster ? copy('macOS prompts for your password or SSH key and Duo approval. The app reuses the connection for uploads, submissions and status checks.', '密码或 SSH 密钥以及 Duo 验证通过 macOS 完成。上传、提交和状态检查会复用这条连接。') : copy('You sign in with your SSH key (passphrase if it has one) and Duo approval, right here. The connection is kept for the whole app session and reused for submissions and status checks.', '在此处使用 SSH 密钥（如有口令）和 Duo 验证登录。连接在整个应用会话中保持，并用于提交和状态检查。')}</p>
           {connection}
-          {!connected&&!connecting&&<button className="cc-text" disabled={blocked||!ready} onClick={()=>act('terminal',{save:true})}>{copy('Connect in Terminal instead', '改用终端连接')}</button>}
+          {nativeCluster&&!connected&&!connecting&&<button className="cc-text" disabled={blocked||!ready} onClick={()=>act('terminal',{save:true})}>{copy('Connect in Terminal instead', '改用终端连接')}</button>}
         </section>
         <section className="cc-card" aria-labelledby="cc-deploy-title">
           <h2 id="cc-deploy-title">{copy('Model deployments', '模型部署')}</h2>
@@ -208,11 +231,19 @@ export function ComputeCanadaPanel({language, tab}) {
       {data&&tab==='jobs'&&<>
         <section className="cc-card">
           {connection}
+          <div className="cc-actions">
+            {!nativeCluster&&!confirmSubmit&&<button className="cc-primary" disabled={blocked||dirty||!connected||!settings.allocation}
+              onClick={()=>setConfirmSubmit(true)}>{copy('Submit H100 diagnostic', '提交 H100 诊断作业')}</button>}
+            {!nativeCluster&&confirmSubmit&&<><button className="cc-primary" disabled={blocked||dirty||!connected||!settings.allocation}
+              onClick={()=>{setConfirmSubmit(false); act('submit');}}>{copy(`Confirm: 5 min on one H100 (${settings.allocation})`, `确认：一块 H100，5 分钟（${settings.allocation}）`)}</button>
+              <button onClick={()=>setConfirmSubmit(false)}>{copy('Keep as is', '不提交')}</button></>}
+            {connected&&!settings.allocation&&<small>{copy('Choose and save an allocation on the Account tab first.', '请先在“账号与连接”中选择并保存 Allocation。')}</small>}
+          </div>
           <div className="cc-actions"><button disabled={blocked||!ready} onClick={()=>act('refresh')}>{copy('Refresh', '刷新状态')}</button>
             {data.lastRefresh&&<small>{copy('Updated', '更新于')} {new Date(data.lastRefresh).toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'})}</small>}
           </div>
         </section>
-        {!jobs.length&&<p className="cc-empty">{copy('No jobs yet. Deploy a model, then choose Compute Canada as the run location on its page and submit a job.', '还没有作业。先部署模型，再在模型页面把运行位置选为 Compute Canada 并提交作业。')}</p>}
+        {!jobs.length&&<p className="cc-empty">{copy('No jobs yet. Connect, choose an allocation and submit an H100 diagnostic. Algorithm jobs are not available yet.', '还没有作业。请先连接、选择 Allocation 并提交 H100 诊断作业。算法作业暂不可用。')}</p>}
         {jobs.map(job=><article className="cc-card" key={job.id}>
           <div className="cc-job-header"><h2>{job.summary}</h2><span className="cc-status">{job.label}</span></div>
           <p className="cc-job-detail">#{job.slurmID} · {job.user}@{job.cluster} · {job.gpu} · {job.timeLimit}

@@ -309,6 +309,23 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
         if runtime is None or not runtime.macamp_enabled:return JSONResponse({'error':'MAC-AMP is not enabled on this server.'},404)
         runtime.macamp_credentials().clear()
         return await run_in_threadpool(runtime.macamp_connection)
+    cluster=None
+    def cluster_service():
+        nonlocal cluster
+        if cluster is None:
+            from core.execution.cluster_service import ClusterService
+            cluster=ClusterService(state.parent)
+            import atexit;atexit.register(cluster.close)
+        return cluster
+    @app.post('/api/local/compute-canada')
+    async def compute_canada(req:Request):
+        if not current(req):return unauthorized()
+        from core.execution.cluster_service import ClusterError
+        try:
+            data=await body_json(req,16384)
+            return {'data':await run_in_threadpool(cluster_service().handle,data)}
+        except ClusterError as e:return JSONResponse({'error':str(e)},400)
+        except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid request'},400)
     @app.get('/api/hulab/owner-chats')
     def chats(req:Request):
         if not current(req):return unauthorized()

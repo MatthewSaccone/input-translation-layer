@@ -1,6 +1,8 @@
 # HU LAB Desktop Review
 
-This is a cross-platform Electron **review-only** desktop shell for the existing authenticated local HU LAB workspace. It opens the existing React interface in a normal desktop window. The existing backend is started only with its non-executing review mode; scientific execution, model deployment and remote cluster submission are not enabled by this shell. Browser-mode startup and research code are not changed.
+> **Update 2026-12-10:** the shell now starts the backend with native research execution attached by default, so Agent Chats can run the same verified local runs as the browser workbench. Set `HULAB_DESKTOP_REVIEW_ONLY=1` before launching to get the old non-executing review mode. Project settings `HULAB_MACAMP*`, `HULAB_NUMERIC_OBJECTIVES` and `OPENAI_MODEL` are forwarded to the backend; provider keys are not (the backend reads `OPENAI_API_KEY` from the project's git-ignored `.env`). Chat runs locally only; Compute Canada routing for chat is not implemented. The older review-only wording below applies to review-only mode.
+
+This is a cross-platform Electron desktop shell for the existing authenticated local HU LAB workspace. It opens the existing React interface in a normal desktop window. The existing backend is started only with its non-executing review mode; scientific execution and model deployment are not enabled by this shell. The Compute Canada settings window supports explicitly confirmed Nibi diagnostic submissions only. Browser-mode startup and research code are not changed.
 
 The original HU LAB macOS project uses Swift and a native macOS target; this separate shell shares the React interface across Windows and macOS. This is a desktop launcher/installer, not a self-contained distribution of the Python backend. The source folder and its platform-specific environment must remain available. Do not copy a Windows `.venv` to macOS. The desktop app uses a separate browser profile; the existing owner database is unchanged, but browser-local agents and settings are not automatically migrated. Sign in with the existing owner account.
 
@@ -67,3 +69,7 @@ This targets a DMG containing a `.app`, built for the build Mac's architecture. 
 - Electron security guidance: https://www.electronjs.org/docs/latest/tutorial/security/
 - Electron releases: https://releases.electronjs.org/
 - electron-builder packaging: https://www.electron.build/docs/
+
+## Nibi diagnostic settings
+
+Install the optional Python dependency in the project environment (`python -m pip install -r requirements-hpc.txt`). Open Settings → Compute Canada, save a Nibi profile with the Alliance username, GPU allocation and existing private-key path, then Connect. Approve the interactive Duo challenge. The trusted host key must already exist in the OS user's OpenSSH `known_hosts`. Submit one H100 diagnostic explicitly, monitor its queue state, and download a finished job's log to a new filename. Closing the settings window disconnects SSH but does not cancel submitted jobs. Reconnect using the same saved profile and allocation to recover its locally registered job history. The history is in `hpc-jobs.sqlite` under Electron userData; terminal-submitted jobs are not imported. Only Nibi diagnostic execution is implemented, not algorithm dispatch.
