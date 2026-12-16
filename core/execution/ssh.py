@@ -58,6 +58,19 @@ class SSHSession:
                 data=src.read(1024*1024+1)
                 if len(data)>1024*1024: raise RuntimeError('Diagnostic log exceeds limit')
                 dst.write(data)
+    def upload(self, local, remote):
+        """Upload one file atomically (temporary name, then rename) and check the size."""
+        import os, paramiko
+        with paramiko.SFTPClient.from_transport(self.transport) as sftp:
+            sftp.get_channel().settimeout(120)
+            part = remote + '.part'
+            sftp.put(str(local), part)
+            if sftp.stat(part).st_size != os.path.getsize(local): raise RuntimeError('Upload size mismatch: ' + os.path.basename(str(local)))
+            sftp.posix_rename(part, remote)
+    def upload_bytes(self, data, remote):
+        import io, paramiko
+        with paramiko.SFTPClient.from_transport(self.transport) as sftp:
+            sftp.putfo(io.BytesIO(data), remote + '.part'); sftp.posix_rename(remote + '.part', remote)
     def close(self):
         if self.transport: self.transport.close()
         self.socket.close()

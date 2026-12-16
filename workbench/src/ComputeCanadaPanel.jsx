@@ -211,7 +211,8 @@ export function ComputeCanadaPanel({language, tab}) {
             <div>
               <h3>{item.name} <span className="cc-status">{deploymentStatus(item)}</span></h3>
               <p className="cc-job-detail"><code>{item.folder}</code>{item.deployed&&item.deployedAt&&` · ${new Date(item.deployedAt).toLocaleDateString(language)}`}
-                {item.deployed&&item.source&&` · ${item.source==='server' ? copy('from the lab server','来自实验室服务器') : copy('uploaded from a Mac','从 Mac 上传')}`}</p>
+                {item.deployed&&item.source&&` · ${item.source==='server' ? copy('from the lab server','来自实验室服务器') : nativeCluster ? copy('uploaded from a Mac','从 Mac 上传') : copy('uploaded from this computer','从本机上传')}`}</p>
+              {item.detail&&<p className="cc-job-detail">{item.detail}</p>}
               {item.localProblem&&<p className="cc-job-detail">{item.localProblem}</p>}
             </div>
             <div className="cc-actions">

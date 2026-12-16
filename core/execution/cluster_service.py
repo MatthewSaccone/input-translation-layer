@@ -16,6 +16,8 @@ from types import SimpleNamespace
 
 from core.execution.desktop_hpc import parse_status
 from core.execution.hpc import Profile, SlurmDiagnostic
+from core.execution import remote_deploy as rd
+import shlex
 
 HOST = 'nibi.alliancecan.ca'
 CLUSTERS = [{'id': 'nibi', 'host': HOST, 'gpu': 'h100'}]
@@ -23,8 +25,8 @@ TERMINAL = {'COMPLETED', 'FAILED', 'CANCELLED', 'TIMEOUT', 'OUT_OF_MEMORY', 'NOD
 USERNAME = re.compile(r'^[a-z_][a-z0-9_.-]{0,31}$')
 ALLOCATION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 SETTING_KEYS = ('username', 'clusterID', 'customHost', 'allocation', 'root', 'modules', 'keyPath')
-DEPLOY_NOTE = 'Remote algorithm deployment is not implemented in this build; only the H100 diagnostic runs on Nibi.'
-DEPLOYMENTS = [('rl-diffusion', 'RL-Diffusion'), ('mac-amp', 'MAC-AMP')]
+DEPLOYMENTS = [(i, m['name']) for i, m in rd.MODELS.items()]
+ACTIVE = ('UPLOADING', 'JOB')
 
 
 class ClusterError(ValueError):
@@ -37,7 +39,7 @@ def _default_ssh(profile, known_hosts, key, prompt_handler):
 
 
 class ClusterService:
-    def __init__(self, directory, ssh_factory=_default_ssh, known_hosts=None, prompt_timeout=300):
+    def __init__(self, directory, ssh_factory=_default_ssh, known_hosts=None, prompt_timeout=300, sources=None):
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.settings_path = self.dir / 'compute-canada.json'
@@ -48,7 +50,13 @@ class ClusterService:
         self.op_lock = threading.Lock()
         self.db = sqlite3.connect(self.dir / 'compute-canada-jobs.sqlite3', check_same_thread=False)
         self.db.execute('CREATE TABLE IF NOT EXISTS cluster_jobs (owner TEXT, job TEXT, account TEXT, submitted TEXT, state TEXT, detail TEXT, PRIMARY KEY(owner,job))')
+        self.db.execute('CREATE TABLE IF NOT EXISTS cluster_deployments (owner TEXT, model TEXT, job TEXT, state TEXT, detail TEXT, deployed_at TEXT, updated TEXT, PRIMARY KEY(owner,model))')
+        self.db.execute('CREATE TABLE IF NOT EXISTS cluster_job_labels (owner TEXT, job TEXT, label TEXT, log_path TEXT, PRIMARY KEY(owner,job))')
         self.db.commit()
+        self.ssh_lock = threading.RLock()  # serialises the research runner's commands on the shared session
+        self.sources = sources or {}
+        self.remote_env = None
+        self.on_connected = None  # set by the research runner to start its GPU session
         self.settings = {'username': '', 'clusterID': 'nibi', 'customHost': '', 'allocation': '', 'root': '', 'modules': '', 'keyPath': ''}
         self._load()
         self.ssh = None
@@ -117,8 +125,10 @@ class ClusterService:
     def _jobs(self):
         rows = self.db.execute('SELECT job,account,submitted,state,detail FROM cluster_jobs WHERE owner=? ORDER BY submitted DESC', (self._owner(),)).fetchall()
         mine = self.connection == 'connected' and self.connected_user == self.settings['username']
-        return [{'id': j, 'summary': 'H100 diagnostic', 'label': s, 'state': s, 'slurmID': j, 'user': self.settings['username'], 'cluster': 'nibi',
-                 'gpu': 'H100', 'timeLimit': '00:05:00', 'elapsed': '', 'reason': d if s not in ('COMPLETED',) else '', 'finished': s in TERMINAL,
+        names = {job: rd.MODELS[m]['name'] for m, job in self.db.execute('SELECT model,job FROM cluster_deployments WHERE owner=? AND job IS NOT NULL', (self._owner(),)) if m in rd.MODELS}
+        labels = {job: label for job, label in self.db.execute('SELECT job,label FROM cluster_job_labels WHERE owner=?', (self._owner(),))}
+        return [{'id': j, 'summary': labels.get(j) or (('Deploy ' + names[j]) if j in names else 'H100 diagnostic'), 'label': s, 'state': s, 'slurmID': j, 'user': self.settings['username'], 'cluster': 'nibi',
+                 'gpu': 'H100', 'timeLimit': '' if j in labels else '00:05:00', 'elapsed': '', 'reason': d if s not in ('COMPLETED',) else '', 'finished': s in TERMINAL,
                  'currentAccount': mine, 'hasResult': False, 'candidates': 0, 'submitted': sub, 'allocation': acct} for j, acct, sub, s, d in rows]
 
     def state(self):
@@ -130,13 +140,58 @@ class ClusterService:
                 'allocationChoices': list(self.allocations), 'allocationsLoading': False,
                 'allocationsLoaded': self.allocations_loaded, 'allocationError': self.allocation_error,
                 'jobs': self._jobs(), 'busy': self.busy, 'canStopDeployment': False, 'message': self.message, 'log': self.log,
-                'lastRefresh': self.last_refresh, 'root': 'hulab', 'displayRoot': '~/hulab', 'deploymentsLoaded': True,
-                'deployProgress': None, 'deletingDeployment': None, 'prompt': self.prompt,
-                'deployments': [{'id': i, 'name': n, 'folder': 'models/' + i, 'deployed': False, 'present': False, 'localProblem': DEPLOY_NOTE} for i, n in DEPLOYMENTS],
+                'lastRefresh': self.last_refresh, 'root': 'hulab', 'displayRoot': self._display_root(), 'deploymentsLoaded': True,
+                'deployProgress': self._progress(), 'deletingDeployment': None, 'prompt': self.prompt,
+                'deployments': self._deployments(),
             }
+
+    def _display_root(self):
+        try:
+            return self._remote_root()
+        except rd.DeployError:
+            return self.settings['root'] or '$SCRATCH/hulab'
+
+    def _records(self):
+        rows = self.db.execute('SELECT model,job,state,detail,deployed_at FROM cluster_deployments WHERE owner=?', (self._owner(),)).fetchall()
+        return {m: {'job': j, 'state': st, 'detail': d, 'deployedAt': at} for m, j, st, d, at in rows}
+
+    def _progress(self):
+        for m, r in self._records().items():
+            if r['state'] in ACTIVE:
+                return {'model': m, 'step': r['detail']}
+        return None
+
+    def _source_problem(self, model):
+        src = self.sources.get(model)
+        try:
+            rd.manifest(src() if callable(src) else src)
+        except rd.DeployError as exc:
+            return str(exc)
+        except Exception:
+            return 'The RL-Diffusion source folder was not found next to the app (the same folder the local runs use).'
+        return ''
+
+    def _deployments(self):
+        recs = self._records()
+        try: root = self._remote_root()
+        except rd.DeployError: root = None
+        out = []
+        for model, name in DEPLOYMENTS:
+            r = recs.get(model)
+            problem = rd.MODELS[model].get('unsupported') or self._source_problem(model)
+            out.append({'id': model, 'name': name, 'folder': (root + '/models/' + model) if root else 'models/' + model,
+                        'deployed': bool(r and r['state'] == 'DEPLOYED'), 'present': bool(r), 'deployedAt': r and r['deployedAt'],
+                        'source': 'uploaded', 'localProblem': problem, 'detail': (r or {}).get('detail', '')})
+        return out
 
     # ----- actions
     def handle(self, body):
+        try:
+            return self._handle(body)
+        except rd.DeployError as exc:
+            raise ClusterError(str(exc)) from None
+
+    def _handle(self, body):
         if not isinstance(body, dict) or not isinstance(body.get('action'), str):
             raise ClusterError('Invalid request')
         action = body['action']
@@ -168,9 +223,15 @@ class ClusterService:
                 row = self.db.execute('SELECT state FROM cluster_jobs WHERE owner=? AND job=?', (self._owner(), job)).fetchone()
                 if row and row[0] in TERMINAL:
                     self.db.execute('DELETE FROM cluster_jobs WHERE owner=? AND job=?', (self._owner(), job)); self.db.commit()
-        elif action in ('refreshDeployments', 'deploy', 'deleteDeployment', 'terminal', 'fetch', 'openResult', 'showInFinder', 'stop'):
+        elif action == 'refreshDeployments':
+            self._guarded('refresh')
+        elif action == 'deploy':
+            self._start_deploy(body.get('modelId'))
+        elif action == 'deleteDeployment':
+            self._guarded('deleteDeployment', body.get('modelId'))
+        elif action in ('terminal', 'fetch', 'openResult', 'showInFinder', 'stop'):
             with self.mutex:
-                self.message = DEPLOY_NOTE if 'eploy' in action else 'Not available in this build.'
+                self.message = 'Not available in this build.'
         else:
             raise ClusterError('Unsupported action')
         return self.state()
@@ -203,7 +264,10 @@ class ClusterService:
                 self.ssh, self.connection, self.connected_user = ssh, 'connected', username
                 self.message = 'Connected to ' + HOST + '.'
                 ssh = None
+            self._read_env()
             self._load_allocations()
+            if self.on_connected:
+                self._after_connect()
         except BaseException as exc:
             with self.mutex:
                 if gen == self.generation:
@@ -217,11 +281,32 @@ class ClusterService:
                 try: ssh.close()
                 except Exception: pass
 
+    def _after_connect(self):
+        try:
+            note = self.on_connected()
+        except Exception as exc:  # the connection itself is fine, so only report this
+            note = 'The GPU session did not start: ' + self._safe(exc)
+        if note:
+            with self.mutex:
+                self.message = 'Connected to ' + HOST + '. ' + note
+
+    def _read_env(self):
+        try:
+            out = self.ssh.run('printf "%s\\n%s\\n" "$HOME" "$SCRATCH"').splitlines()
+            self.remote_env = (out[0].strip() if out else '', out[1].strip() if len(out) > 1 else '')
+        except Exception:
+            self.remote_env = None
+
+    def _remote_root(self):
+        if not self.remote_env:
+            raise rd.DeployError('Connect to the cluster first.')
+        return rd.resolve_root(self.settings['root'], *self.remote_env)
+
     @staticmethod
     def _safe(exc):
         if isinstance(exc, ModuleNotFoundError):
             return 'Install requirements-hpc.txt in the project .venv (python -m pip install -r requirements-hpc.txt).'
-        if isinstance(exc, (ClusterError, RuntimeError, ValueError, TimeoutError)):
+        if isinstance(exc, (ClusterError, rd.DeployError, RuntimeError, ValueError, TimeoutError)):
             return str(exc)[:300]
         if type(exc).__name__ == 'AuthenticationException':
             return 'SSH authentication failed. Check your username, key and Duo approval.'
@@ -266,7 +351,7 @@ class ClusterService:
         with self.mutex:
             self.generation += 1
             ssh, self.ssh = self.ssh, None
-            self.connection, self.connected_user, self.prompt = 'disconnected', '', None
+            self.connection, self.connected_user, self.prompt, self.remote_env = 'disconnected', '', None, None
             self.message = 'Disconnected. Submitted jobs keep running on the cluster.'
         self.answer_event.set()
         if ssh is not None:
@@ -298,7 +383,7 @@ class ClusterService:
         except Exception as exc:
             with self.mutex:
                 if ssh_dead(self.ssh): self.connection = 'disconnected'
-            raise ClusterError(self._safe(exc) if isinstance(exc, (RuntimeError, ValueError, TimeoutError)) else 'The cluster operation failed.')
+            raise ClusterError(self._safe(exc) if isinstance(exc, (RuntimeError, ValueError, TimeoutError, rd.DeployError)) else 'The cluster operation failed.')
         finally:
             with self.mutex:
                 self.busy = ''
@@ -338,8 +423,162 @@ class ClusterService:
         if slurm:
             for j in [j for j in self._jobs() if not j['finished']]:
                 self._update(j['id'], parse_status(slurm.status(j['id'])))
+        self._sync_deployments(ssh)
         with self.mutex:
             self.last_refresh = datetime.now(timezone.utc).isoformat()
+
+    # ----- remote deployment (RL-Diffusion only; each deployment is proven by a GPU smoke test)
+    def _source(self, model):
+        src = self.sources.get(model)
+        return src() if callable(src) else src
+
+    def _set_dep(self, model, state, detail, job=None, deployed_at=None):
+        with self.mutex:
+            now = datetime.now(timezone.utc).isoformat()
+            old = self.db.execute('SELECT job,deployed_at FROM cluster_deployments WHERE owner=? AND model=?', (self._owner(), model)).fetchone()
+            job = job if job is not None else (old[0] if old else None)
+            at = deployed_at if deployed_at is not None else ((old[1] if old and state == 'DEPLOYED' else None))
+            self.db.execute('INSERT OR REPLACE INTO cluster_deployments VALUES (?,?,?,?,?,?,?)', (self._owner(), model, job, state, detail[:300], at, now))
+            self.db.commit()
+
+    def _start_deploy(self, model):
+        if model not in rd.MODELS:
+            raise ClusterError('Unknown model.')
+        if rd.MODELS[model].get('unsupported'):
+            raise ClusterError(rd.MODELS[model]['unsupported'])
+        if self.connection != 'connected':
+            raise ClusterError('Connect to the cluster first.')
+        if not self.settings['allocation']:
+            raise ClusterError('Choose and save an allocation first.')
+        problem = self._source_problem(model)
+        if problem:
+            raise ClusterError(problem)
+        if self._progress():
+            raise ClusterError('A deployment is already in progress.')
+        self._remote_root()
+        rd.parse_modules(self.settings['modules'])
+        if not self.op_lock.acquire(blocking=False):
+            raise ClusterError('Another cluster operation is running.')
+        self._set_dep(model, 'UPLOADING', 'Preparing upload')
+        with self.mutex:
+            self.busy = 'Uploading ' + rd.MODELS[model]['name'] + '…'
+        threading.Thread(target=self._deploy, args=(model,), daemon=True).start()
+
+    def _deploy(self, model):
+        try:
+            ssh = self._live()
+            files = rd.manifest(self._source(model))
+            expected = rd.hashes(files)
+            mdir = self._remote_root() + '/models/' + model
+            dirs = sorted({mdir} | {mdir + '/' + rel.rsplit('/', 1)[0] for rel in files if '/' in rel})
+            ssh.run('mkdir -p ' + ' '.join(shlex.quote(d) for d in dirs))
+            for n, (rel, path) in enumerate(files.items(), 1):
+                with self.mutex:
+                    self.busy = f'Uploading {rd.MODELS[model]["name"]}: file {n} of {len(files)}'
+                self._set_dep(model, 'UPLOADING', f'Uploading file {n} of {len(files)}')
+                ssh.upload(path, mdir + '/' + rel)
+            script = rd.deploy_script(mdir, rd.parse_modules(self.settings['modules']), expected)
+            ssh.upload_bytes(script.encode(), mdir + '/deploy.sh')
+            args = ['sbatch', '--parsable', '--account=' + self.settings['allocation'], '--partition=gpubase_bygpu_b1', '--gpus=h100:1',
+                    '--cpus-per-task=4', '--mem=16G', '--time=00:30:00', '--job-name=hulab-deploy-' + model, '--chdir=' + mdir,
+                    '--output=' + mdir + '/deploy-%j.out', mdir + '/deploy.sh']
+            out = ssh.run(shlex.join(args)).strip()
+            if not re.fullmatch(r'[0-9]+(?:;[A-Za-z0-9_.-]+)?', out):
+                raise RuntimeError('Submission response unclear; inspect the queue before retrying.')
+            job = out.split(';')[0]
+            with self.mutex:
+                self.db.execute('INSERT OR REPLACE INTO cluster_jobs VALUES (?,?,?,?,?,?)', (self._owner(), job, self.settings['allocation'], datetime.now(timezone.utc).isoformat(), 'PENDING', 'Submitted'))
+                self.db.commit()
+                self.message = 'Deployment job ' + job + ' submitted. It builds the environment and runs a GPU smoke test.'
+            self._set_dep(model, 'JOB', 'Job ' + job + ' queued: building the environment and running a GPU smoke test', job=job)
+        except BaseException as exc:
+            self._set_dep(model, 'FAILED', 'Deployment did not start: ' + self._safe(exc))
+        finally:
+            with self.mutex:
+                self.busy = ''
+            self.op_lock.release()
+
+    def _sync_deployments(self, ssh):
+        for model, r in self._records().items():
+            if model not in rd.MODELS or rd.MODELS[model].get('unsupported'):
+                continue
+            if r['state'] != 'JOB':
+                continue
+            row = self.db.execute('SELECT state,detail FROM cluster_jobs WHERE owner=? AND job=?', (self._owner(), r['job'])).fetchone()
+            if not row or row[0] not in TERMINAL:
+                if row:
+                    self._set_dep(model, 'JOB', f'Job {r["job"]}: {row[0].lower()}' + (f' ({row[1]})' if row[1] and row[1] != 'Submitted' else ''))
+                continue
+            if row[0] != 'COMPLETED':
+                self._set_dep(model, 'FAILED', f'Deployment job {r["job"]} ended as {row[0]}. Open its log from the Jobs tab.')
+                continue
+            try:
+                expected = rd.hashes(rd.manifest(self._source(model)))
+            except rd.DeployError as exc:
+                self._set_dep(model, 'FAILED', 'Cannot verify: ' + str(exc)); continue
+            mdir = self._remote_root() + '/models/' + model
+            try: text = ssh.run('cat -- ' + shlex.quote(mdir + '/' + rd.MARKER))
+            except RuntimeError: text = ''
+            ok, detail, marker = rd.verify_marker(text, expected, r['job'])
+            self._set_dep(model, 'DEPLOYED' if ok else 'FAILED', detail, deployed_at=(marker or {}).get('finished') if ok else None)
+
+    def _op_deleteDeployment(self, ssh, model):
+        if model not in rd.MODELS or rd.MODELS[model].get('unsupported'):
+            raise ClusterError('Unknown model.')
+        if self._progress():
+            raise ClusterError('Wait for the running deployment to finish, or cancel its job first.')
+        mdir = self._remote_root() + '/models/' + model
+        if not rd.PATH_RE.match(mdir) or not mdir.endswith('/models/' + model):
+            raise ClusterError('Unsafe path.')
+        ssh.run('rm -rf -- ' + shlex.quote(mdir))
+        with self.mutex:
+            self.db.execute('DELETE FROM cluster_deployments WHERE owner=? AND model=?', (self._owner(), model))
+            self.db.commit()
+            self.message = 'Deleted ' + mdir + '. Job files and results are stored separately.'
+
+    # ----- narrow interface used by the research runner (core/execution/cluster_runs.py)
+    def run_readiness(self, model):
+        """Cheap check, no network: can a run be submitted right now? {'ready', 'reason', 'allocation'}."""
+        s = self.settings
+        if model not in rd.MODELS or rd.MODELS[model].get('unsupported'):
+            return {'ready': False, 'reason': 'This algorithm cannot run on Compute Canada.', 'allocation': ''}
+        if self.connection != 'connected' or self.connected_user != s['username']:
+            return {'ready': False, 'allocation': '', 'reason': 'Compute Canada is not connected. Open Settings \u2192 Compute Canada, connect, then send the request again.'}
+        if not s['allocation']:
+            return {'ready': False, 'allocation': '', 'reason': 'No allocation is saved. Choose one in Settings \u2192 Compute Canada and press Save settings.'}
+        rec = self._records().get(model)
+        if not rec or rec['state'] != 'DEPLOYED':
+            return {'ready': False, 'allocation': s['allocation'], 'reason': rd.MODELS[model]['name'] + ' is not deployed on Nibi. In Settings \u2192 Compute Canada press Deploy, wait for the job, then press Check deployments.'}
+        return {'ready': True, 'reason': None, 'allocation': s['allocation']}
+
+    def run_context(self, model):
+        """Everything one run needs, or ClusterError saying what to do first."""
+        ready = self.run_readiness(model)
+        if not ready['ready']:
+            raise ClusterError(ready['reason'])
+        ssh = self._live()
+        try:
+            root = self._remote_root()
+            modules = rd.parse_modules(self.settings['modules'])
+            expected = rd.hashes(rd.manifest(self._source(model)))
+        except rd.DeployError as exc:
+            raise ClusterError(str(exc)) from None
+        with self.mutex:
+            return SimpleNamespace(ssh=ssh, root=root, modules=modules, expected=expected, allocation=self.settings['allocation'],
+                                   username=self.settings['username'])
+
+    def live_ssh(self):
+        return self._live()
+
+    def register_run_job(self, job, label, log_path):
+        with self.mutex:
+            self.db.execute('INSERT OR REPLACE INTO cluster_jobs VALUES (?,?,?,?,?,?)', (self._owner(), job, self.settings['allocation'], datetime.now(timezone.utc).isoformat(), 'PENDING', 'Submitted'))
+            self.db.execute('INSERT OR REPLACE INTO cluster_job_labels VALUES (?,?,?,?)', (self._owner(), job, label, log_path))
+            self.db.commit()
+
+    def note_run_job(self, job, state, detail=''):
+        with self.mutex:
+            self._update(job, {'state': state, 'detail': detail[:300]})
 
     def _op_refreshAllocations(self, ssh, _):
         self._load_allocations(ssh)
@@ -350,6 +589,21 @@ class ClusterService:
         status = parse_status(slurm.status(job))
         with self.mutex:
             self._update(job, status)
+        lab = self.db.execute('SELECT log_path FROM cluster_job_labels WHERE owner=? AND job=?', (self._owner(), job)).fetchone()
+        if lab and lab[0] and rd.PATH_RE.match(lab[0]):
+            try: text = ssh.run('tail -c 100000 -- ' + shlex.quote(lab[0]))
+            except RuntimeError: raise ClusterError('No output yet for this run.')
+            with self.mutex:
+                self.log = text
+            return
+        dep = self.db.execute('SELECT model FROM cluster_deployments WHERE owner=? AND job=?', (self._owner(), job)).fetchone()
+        if dep:
+            path = self._remote_root() + '/models/' + dep[0] + '/deploy-' + job + '.out'
+            try: text = ssh.run('tail -c 100000 -- ' + shlex.quote(path))
+            except RuntimeError: raise ClusterError('No output yet for this deployment job.')
+            with self.mutex:
+                self.log = text
+            return
         if status['state'] not in TERMINAL:
             raise ClusterError('Output is not ready; wait until the job finishes.')
         with tempfile.TemporaryDirectory() as tmp:

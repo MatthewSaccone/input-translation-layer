@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,8 @@ SAMPLE_DESCRIPTIONS = {
                "every other MAC-AMP setting is fixed.",
 }
 TERMINAL_RUN_STATES = {"COMPLETE_VERIFIED", "FAILED", "CANCELLED", "LOST"}
+EXECUTIONS = ("local", "compute_canada")
+CLUSTER_ALGORITHMS = {"rl_diffusion"}
 
 
 class Busy(Exception):
@@ -74,10 +77,12 @@ def needs_input_reply(lang: str, issues: list[str]) -> str:
     return "\n".join(lines)
 
 
-def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str) -> str:
+def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str, execution: str = "local",
+               allocation: str = "", awaiting: bool = False) -> str:
     if algorithm == "mac_amp":
         return mac_plan_reply(lang, mapping, digest)
     label = ALGORITHM_LABELS.get(algorithm, algorithm)
+    remote = execution == "compute_canada"
     req = mapping.native_request or {}
     targets = req.get("conditions") or {}
     rows = [
@@ -86,18 +91,40 @@ def plan_reply(lang: str, algorithm: str, mapping: Any, digest: str) -> str:
         (_t(lang, "Conditioning targets", "条件目标"),
          ", ".join(f"{k} = {v:g}" for k, v in sorted(targets.items())) or _t(lang, "package defaults (sampled)", "使用包默认分布")),
         (_t(lang, "Seed", "随机种子"), req.get("seed") if req.get("seed") is not None else _t(lang, "assigned at run time and recorded", "运行时指定并记录")),
-        (_t(lang, "Device policy", "设备策略"), "cuda:0 (no CPU fallback)"),
+        (_t(lang, "Device policy", "设备策略"), _t(lang, "a 10 GB H100 slice on Nibi (no CPU fallback); the GPU name is read back from the node",
+                                                 "Nibi 上 10 GB 的 H100 切片（无 CPU 回退）；GPU 名称由计算节点回传") if remote else "cuda:0 (no CPU fallback)"),
+        *([(_t(lang, "Where", "运行位置"), _t(lang, "Compute Canada (Nibi). The first request of a session waits in the cluster queue; later ones use the same GPU job.",
+                                          "Compute Canada（Nibi）。每个会话的首个请求需在集群队列中等待；之后的请求复用同一 GPU 作业。")),
+           (_t(lang, "Allocation", "分配账户"), allocation or "—")] if remote else []),
         (_t(lang, "Plan digest", "计划摘要"), _short(digest)),
     ]
-    out = [_t(lang, f"**Running {label} locally.** This request was mapped to the plan below; the run must match it exactly.",
-              f"**正在本地运行 {label}。** 请求已映射为下列计划，运行必须与之完全一致。"),
+    if awaiting:
+        head = _t(lang, f"**Plan for {label} on Compute Canada (Nibi) — waiting for your confirmation.** Nothing has been submitted yet.",
+                  f"**{label} 在 Compute Canada（Nibi）上的运行计划 — 等待您确认。** 尚未提交任何作业。")
+    else:
+        head = _t(lang, f"**Running {label} {'on Compute Canada (Nibi)' if remote else 'locally'}.** This request was mapped to the plan below; the run must match it exactly.",
+                  f"**正在{'Compute Canada（Nibi）上' if remote else '本地'}运行 {label}。** 请求已映射为下列计划，运行必须与之完全一致。")
+    out = [head,
            "", "| " + _t(lang, "Setting", "设置") + " | " + _t(lang, "Value", "值") + " |", "|---|---|"]
     out += [f"| {_cell(k)} | {_cell(v)} |" for k, v in rows]
     out += ["", _t(lang, "Results appear here only after the output files have been verified.",
                    "只有在输出文件通过验证后，结果才会显示在这里。")]
     for note in mapping.notes:
         out.append(f"- {note}")
+    if awaiting:
+        out += ["", _t(lang, f"Press **Submit to Compute Canada** to send this plan. It uses allocation time on `{allocation or 'your saved allocation'}`: the GPU session stays reserved until 30 minutes pass with no request (3 hours at most). "
+                            "Press **Cancel** to discard it; nothing is submitted until you confirm.",
+                       f"点击 **提交到 Compute Canada** 发送此计划，将消耗 `{allocation or '已保存的分配账户'}` 的分配时间：GPU 会话会保留到连续 30 分钟无请求为止（最长 3 小时）。点击 **取消** 放弃；确认之前不会提交任何作业。")]
     return "\n".join(out)
+
+
+def cluster_unavailable_reply(lang: str, reason: str) -> str:
+    return "\n".join([_t(lang, "**No run was started.** This chat is set to run on Compute Canada (Nibi), which is not ready:",
+                          "**尚未开始运行。** 此对话设为在 Compute Canada（Nibi）上运行，但它尚未就绪："),
+                       f"- {reason}",
+                       _t(lang, "The request was not interpreted, nothing was submitted, and nothing fell back to your computer. "
+                                "You can also switch this chat to Local in the header.",
+                          "请求未被解析，未提交任何作业，也没有回退到本机运行。您也可以在页眉将此对话切换为“本地”。")])
 
 
 def _defaults_lines(lang: str, prov: Mapping[str, Any]) -> list[str]:
@@ -115,8 +142,11 @@ def result_reply(lang: str, record: Mapping[str, Any]) -> str:
     pre = prov.get("preflight") or {}
     label = ALGORITHM_LABELS.get(record.get("algorithm_id"), record.get("algorithm_id"))
     molecules = result.get("molecules") or []
-    out = [_t(lang, f"**{label} run complete. Output files verified.**",
-              f"**{label} 运行完成，输出文件已验证。**"), "",
+    cluster = (prov.get("cluster") or {}) if prov.get("execution") == "compute_canada" else {}
+    done = (_t(lang, f"**{label} run complete on Compute Canada (Nibi). Output files downloaded and verified.**",
+               f"**{label} 已在 Compute Canada（Nibi）上运行完成，输出文件已下载并验证。**") if cluster
+            else _t(lang, f"**{label} run complete. Output files verified.**", f"**{label} 运行完成，输出文件已验证。**"))
+    out = [done, "",
            "| # | SMILES | " + _t(lang, "RDKit valid", "RDKit 有效") + " | " + _t(lang, "Conditioning targets (qed / sas / affinity)", "条件目标 (qed / sas / affinity)") + " | " + _t(lang, "Flags", "标记") + " |",
            "|---|---|---|---|---|"]
     for m in molecules:
@@ -127,14 +157,19 @@ def result_reply(lang: str, record: Mapping[str, Any]) -> str:
             _cell(", ".join(m.get("flags") or [])) or "—"))
     out += ["", _t(lang, "**Provenance**", "**来源信息**"),
             f"- {_t(lang, 'Run ID', '运行 ID')}: {record.get('run_id')}",
+            *([f"- {_t(lang, 'Ran on', '运行位置')}: Compute Canada (Nibi), Slurm job {cluster.get('slurm_job')}, {_t(lang, 'allocation', '分配账户')} {cluster.get('allocation')}",
+               f"- {_t(lang, 'GPU (reported by the node)', 'GPU（由节点报告）')}: {cluster.get('gpu')}",
+               f"- {_t(lang, 'Remote job folder', '远程作业目录')}: {cluster.get('remote_job_dir')}",
+               f"- {_t(lang, 'Transfer check', '传输校验')}: " + _t(lang, "each downloaded file matched the SHA-256 computed on the node; the deployed files were re-checked against the deployment proof before the run",
+                                                                      "每个下载文件都与节点上计算的 SHA-256 一致；运行前已对照部署证明重新检查部署文件")] if cluster else []),
             f"- {_t(lang, 'Device (read from output)', '设备（取自输出）')}: {result.get('device')}",
             f"- {_t(lang, 'Seed', '随机种子')}: {result.get('seed')}; {_t(lang, 'diffusion steps', '扩散步数')}: {result.get('diffusion_steps')}",
             f"- {_t(lang, 'Checkpoint', '检查点')}: {result.get('checkpoint')} (SHA-256 {_short(pre.get('checkpoint_sha256'))}…)",
             f"- generate.py SHA-256: {_short(pre.get('generate_py_sha256'))}…",
-            f"- {_t(lang, 'Elapsed', '耗时')}: {prov.get('elapsed_seconds')} s",
+            f"- {_t(lang, 'Elapsed', '耗时')}: {prov.get('elapsed_seconds')} s" + (_t(lang, " (queue + run)", "（含排队）") if cluster else ""),
             f"- {_t(lang, 'Valid / generated', '有效 / 生成')}: {result.get('num_valid')} / {result.get('num_generated')} ({_fmt(result.get('rdkit_validity_percent'), 1)}%)",
             f"- {_t(lang, 'Validity means', '有效性含义')}: {result.get('validity_definition')}",
-            f"- {_t(lang, 'Output folder', '输出目录')}: {result.get('output_dir')}",
+            f"- {_t(lang, 'Output folder', '输出目录')}{_t(lang, ' (downloaded copy)', '（已下载副本）') if cluster else ''}: {result.get('output_dir')}",
             *_defaults_lines(lang, prov),
             "", _t(lang, "**Reading these results**", "**如何解读结果**"),
             "- " + _t(lang, "qed / sas / affinity are the conditioning targets the model was given, not measured properties of these molecules.",
@@ -266,8 +301,50 @@ class ResearchRuntime:
         algorithms.setdefault("mac_amp", {"ready": False, "reason": "MAC-AMP is not enabled (set HULAB_MACAMP=1 to turn it on)."})
         configured = self._provider_configured()
         any_ready = any(v["ready"] for v in algorithms.values())
-        return {"chat_available": configured and any_ready, "provider_configured": configured,
-                "native_execution": True, "algorithms": algorithms}
+        status = {"chat_available": configured and any_ready, "provider_configured": configured,
+                  "native_execution": True, "algorithms": algorithms}
+        runner = getattr(self.bridge, "cluster_runner", None)
+        if runner is not None:
+            try:
+                ready = runner.readiness()
+            except Exception as exc:  # status must never fail because of the cluster
+                ready = {"ready": False, "reason": f"{type(exc).__name__}"}
+            status["compute_canada"] = {"available": True, "ready": bool(ready.get("ready")), "reason": ready.get("reason"),
+                                        "algorithms": sorted(CLUSTER_ALGORITHMS)}
+        else:
+            status["compute_canada"] = {"available": False, "ready": False, "reason": "Compute Canada is not attached to this workbench.",
+                                        "algorithms": []}
+        return status
+
+    # -- Compute Canada -------------------------------------------------------------------------
+    @property
+    def cluster(self) -> Any:
+        return getattr(getattr(self.bridge, "cluster_runner", None), "service", None)
+
+    def cluster_readiness(self) -> dict[str, Any]:
+        runner = getattr(self.bridge, "cluster_runner", None)
+        if runner is None:
+            return {"ready": False, "reason": "Compute Canada is not attached to this workbench.", "allocation": ""}
+        try:
+            return dict(runner.readiness())
+        except Exception as exc:
+            return {"ready": False, "reason": f"Compute Canada could not be checked ({type(exc).__name__}).", "allocation": ""}
+
+    def execution_allowed(self, agent_id: str, execution: str) -> tuple[bool, str]:
+        """Can a chat with this agent run there? Chat never trusts a client-supplied algorithm."""
+        if execution == "local":
+            return True, ""
+        if getattr(self.bridge, "cluster_runner", None) is None:
+            return False, "Compute Canada is not attached to this workbench."
+        if AGENT_ALGORITHMS.get(agent_id or "") not in CLUSTER_ALGORITHMS:
+            return False, "Only RL-Diffusion can run on Compute Canada. MAC-AMP stays local."
+        return True, ""
+
+    def execution_for(self, agent_id: str) -> str:
+        """RL-Diffusion runs only on Compute Canada once it is attached; a stored or client choice cannot change that."""
+        if getattr(self.bridge, "cluster_runner", None) is not None and AGENT_ALGORITHMS.get(agent_id) in CLUSTER_ALGORITHMS:
+            return "compute_canada"
+        return "local"
 
     # -- MAC-AMP connection (link and key live in memory only) ----------------------------------
     def macamp_credentials(self) -> Any:
@@ -318,10 +395,17 @@ class ResearchRuntime:
                     self.bridge.store.update_run(run_id, state="LOST", error_code="APP_RESTARTED",
                                                  error_message="The application stopped before this run finished.")
                 state = "interrupted"
-                reply = failure_reply("en", "The application stopped before this run finished. Check the output folder before relying on any partial files."
-                                      + (" MAC-AMP may still be running on the GPU; check its own page before starting another run."
-                                         if record and record.get("algorithm_id") == "mac_amp" else ""),
-                                      "APP_RESTARTED", run_id)
+                message = "The application stopped before this run finished."
+                if record and (record.get("provenance") or {}).get("execution") == "compute_canada":
+                    job = str(record.get("external_ref") or "").split(":")[1:2]
+                    message += ((f" Slurm job {job[0]} may still be running or may have finished on Nibi; check the Jobs tab in Settings."
+                                 if job else " A job may still be running on Nibi; check the Jobs tab in Settings.")
+                                + " This app cannot re-attach to it, so its results are not downloaded automatically.")
+                else:
+                    message += " Check the output folder before relying on any partial files."
+                    if record and record.get("algorithm_id") == "mac_amp":
+                        message += " MAC-AMP may still be running on the GPU; check its own page before starting another run."
+                reply = failure_reply("en", message, "APP_RESTARTED", run_id)
             with self._connect() as db:
                 store.finish_turn(db, cid, turn_id, state, reply, run_id)
 
@@ -352,11 +436,28 @@ class ResearchRuntime:
                     raise store.Conflict("A research run is still active in this conversation")
                 if chat["revision"] != revision:
                     raise store.Conflict("Conversation changed; reload history.")
-                algorithm = AGENT_ALGORITHMS.get(store.draft_agent_id(db, cid) or "")
+                if chat.get("pendingPlan"):
+                    raise store.Conflict("Confirm or cancel the pending plan first.")
+                agent_id = store.draft_agent_id(db, cid) or ""
+                algorithm = AGENT_ALGORITHMS.get(agent_id)
+                execution = self.execution_for(agent_id)
                 if algorithm == "mac_amp" and not self.macamp_enabled:
                     algorithm = None
             if algorithm is None:
                 raise ValueError("This agent is not connected to a verified research runtime. Choose the RL-Diffusion Agent.")
+
+            turn_id = uuid.uuid4().hex
+            allocation, plan = "", None
+            if execution == "compute_canada":
+                ok, why = self.execution_allowed(agent_id, execution)
+                ready = {"ready": True, "allocation": ""} if not ok else self.cluster_readiness()
+                if not ok or not ready.get("ready"):
+                    # Checked before interpreting, so nothing is spent and nothing falls back to the local machine.
+                    reply = cluster_unavailable_reply(lang, why or ready.get("reason") or "Compute Canada is not ready.")
+                    with self._connect() as db:
+                        updated, _ = store.begin_turn(db, cid, revision, request_id, turn_id, text, reply, "needs_input", algorithm_id=algorithm)
+                    return updated
+                allocation = str(ready.get("allocation") or "")
 
             request = self._interpret(text, algorithm)
             state, reply, mapping, digest, report = "needs_input", "", None, "", None
@@ -372,18 +473,72 @@ class ResearchRuntime:
                     reply = needs_input_reply(lang, list(mapping.blockers))
                 else:
                     digest = mapping.digest()
-                    state, reply = "running", plan_reply(lang, algorithm, mapping, digest)
+                    if execution == "compute_canada":
+                        # A cluster job spends allocation time, so it waits for an explicit confirmation of this exact plan.
+                        state = "awaiting_confirmation"
+                        reply = plan_reply(lang, algorithm, mapping, digest, execution, allocation, awaiting=True)
+                        plan = {"execution": execution, "algorithm_id": algorithm, "digest": digest, "payload": dict(report.request)}
+                    else:
+                        state, reply = "running", plan_reply(lang, algorithm, mapping, digest)
 
-            turn_id = uuid.uuid4().hex
             with self._connect() as db:
                 updated, duplicate = store.begin_turn(db, cid, revision, request_id, turn_id, text, reply, state,
-                                                      algorithm_id=algorithm, request=dict(request))
+                                                      algorithm_id=algorithm, request=dict(request), plan=plan)
             if state == "running" and not duplicate:
                 self._active = turn_id
-                self._executor.submit(self._run, cid, turn_id, algorithm, dict(report.request), digest, lang)
+                self._executor.submit(self._run, cid, turn_id, algorithm, dict(report.request), digest, lang, "local")
             return updated
         finally:
             self._lock.release()
+
+    def confirm_turn(self, cid: str, turn_id: Any, digest: Any, language: str = "en") -> dict[str, Any]:
+        """Submit a waiting Compute Canada plan. ``digest`` must be the one the person was shown."""
+        lang = "zh" if language == "zh" else "en"
+        if not isinstance(turn_id, str) or not re.fullmatch(r"[0-9a-f]{32}", turn_id) or not isinstance(digest, str):
+            raise ValueError("Invalid confirmation.")
+        if not self._lock.acquire(blocking=False):
+            raise Busy("Another research request is being processed.")
+        try:
+            if self._active is not None:
+                raise Busy("A research run is already in progress.")
+            with self._connect() as db:
+                plan = store.get_plan(db, cid, turn_id)
+            if plan is None:
+                raise store.Conflict("This plan is no longer waiting for confirmation.")
+            if digest != plan["digest"]:
+                raise store.Conflict("The plan changed; reload the conversation before confirming.")
+            ready = self.cluster_readiness()
+            if not ready.get("ready"):
+                # Leaves the plan waiting so it can be confirmed after connecting.
+                raise ValueError(ready.get("reason") or "Compute Canada is not ready.")
+            algorithm = plan["algorithm_id"]
+            mapping = self.bridge.map_request(algorithm, plan["payload"])
+            if not mapping.runnable or mapping.digest() != plan["digest"]:
+                raise store.Conflict("The plan no longer matches the current limits; send the request again.")
+            reply = plan_reply(lang, algorithm, mapping, plan["digest"], plan["execution"], str(ready.get("allocation") or ""))
+            with self._connect() as db:
+                if not store.confirm_plan(db, cid, turn_id, reply):
+                    raise store.Conflict("This plan is no longer waiting for confirmation.")
+                chat = store.fetch_chat(db, cid)
+            self._active = turn_id
+            self._executor.submit(self._run, cid, turn_id, algorithm, dict(plan["payload"]), plan["digest"], lang, plan["execution"])
+            return chat
+        finally:
+            self._lock.release()
+
+    def decline_turn(self, cid: str, turn_id: Any, language: str = "en") -> dict[str, Any]:
+        lang = "zh" if language == "zh" else "en"
+        if not isinstance(turn_id, str) or not re.fullmatch(r"[0-9a-f]{32}", turn_id):
+            raise ValueError("Invalid cancellation.")
+        with self._connect() as db:
+            before = store.reply_of(db, cid, turn_id)
+            if not store.get_plan(db, cid, turn_id):
+                raise store.Conflict("This plan is no longer waiting for confirmation.")
+            note = _t(lang, "**Cancelled.** Nothing was submitted to Compute Canada and no allocation time was used.",
+                      "**已取消。** 未向 Compute Canada 提交任何作业，也未消耗分配时间。")
+            if not store.decline_plan(db, cid, turn_id, before + "\n\n" + note):
+                raise store.Conflict("This plan is no longer waiting for confirmation.")
+            return store.fetch_chat(db, cid)
 
     def _interpret(self, text: str, algorithm: str) -> dict[str, Any]:
         specs = {algorithm: copy.deepcopy(DEFAULT_ALGORITHM_SPECS[algorithm])}
@@ -399,15 +554,16 @@ class ResearchRuntime:
             raise ProviderUnavailable("The request could not be interpreted. Rephrase it and try again.") from None
 
     # -- background worker ---------------------------------------------------------------------
-    def _run(self, cid: str, turn_id: str, algorithm: str, request: dict[str, Any], digest: str, lang: str) -> None:
+    def _run(self, cid: str, turn_id: str, algorithm: str, request: dict[str, Any], digest: str, lang: str,
+             execution: str = "local") -> None:
         run_id = str(uuid.uuid4())
         state, reply = "failed", ""
         try:
             with self._connect() as db:
                 store.link_run(db, cid, turn_id, run_id)
             self.bridge.start_run(algorithm_id=algorithm, request_payload=request, confirmed_plan_digest=digest,
-                                  conversation_id=cid, turn_id=turn_id, run_id=run_id)
-            polled = self.bridge.poll_run(run_id)
+                                  conversation_id=cid, turn_id=turn_id, run_id=run_id, execution=execution)
+            polled = self.bridge.wait_run(run_id)
             record = polled if polled["state"] in TERMINAL_RUN_STATES else self.bridge.collect_run(run_id)
             if record["state"] == "COMPLETE_VERIFIED":
                 state, reply = "complete", result_reply(lang, record)
