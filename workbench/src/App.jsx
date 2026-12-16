@@ -159,7 +159,7 @@ export function App() {
   const nativeDesktop = window.webkit?.messageHandlers?.hulabDesktop;
   const wideChatLayout = useSyncExternalStore(subscribeToChatWidth, hasWideChat);
   const desktopChat = wideChatLayout && page === 'agent-chat';
-  const clusterAvailable = nativeCluster || desktopPreview;
+  const clusterAvailable = nativeCluster || desktopPreview || import.meta.env.VITE_HULAB_OWNER === 'true';
   useEffect(()=>{
     if (!desktopPreview || nativeDesktop || status !== 'authenticated') return;
     const shortcut = event=>{

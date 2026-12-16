@@ -107,8 +107,18 @@ def test_connection_route_needs_sign_in_and_never_returns_secrets(mac):
         assert client.get(CONNECTION).status_code == 401
         assert client.put(CONNECTION, headers=HEADERS, json={'api_key': KEY}).status_code == 401
         login(client)
-        assert client.get(CONNECTION).json() == {'enabled': True, 'link_set': False, 'key_set': False, 'ready': False,
-                                                  'reason': 'The MAC-AMP link is not set. Start MAC-AMP and enter the link it prints.'}
+        assert client.get(CONNECTION).json() == {
+            'enabled': True,
+            'link_set': False,
+            'key_set': False,
+            'ready': False,
+            'reason': 'The MAC-AMP link is not set. Start MAC-AMP and enter the link it prints.',
+            'launcher': {
+                'available': False,
+                'detail': '',
+                'state': 'stopped'
+            }
+        }
         assert client.put(CONNECTION, headers=HEADERS, json={'link': 'http://example.com:80/#access_token=abc'}).status_code == 400
         assert client.put(CONNECTION, headers=HEADERS, json={'api_key': 'has space'}).status_code == 400
         assert client.put(CONNECTION, headers=HEADERS, json={'extra': 'x'}).status_code == 400
