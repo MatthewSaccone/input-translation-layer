@@ -264,7 +264,13 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
  const researchActive=ownerMode&&Boolean(chat?.runActive||current.runActive);
  const ownerAlgorithm=ownerMode&&!direct?OWNER_AGENT_ALGORITHMS[agent.id]||null:null;
  const ownerAlgorithmStatus=ownerAlgorithm?chats.status?.algorithms?.[ownerAlgorithm]||null:null;
- const canResearch=researchAvailable&&Boolean(chat?.isDraft)&&!researchActive&&!ownerSending;
+ const pendingPlan=ownerMode?chat?.pendingPlan||null:null;
+ const cc=chats.status?.computeCanada;
+ // RL-Diffusion runs only on Compute Canada; the server enforces the same rule.
+ const remote=ownerMode&&cc?.available===true&&['rl-diffusion-sampling','resource-rl-diffusion-sampling'].includes(chat?.agentId||agent?.id);
+ const canResearch=researchAvailable&&Boolean(chat?.isDraft)&&!researchActive&&!ownerSending&&!pendingPlan;
+ // The connection can change in Settings while a chat is open, so re-read readiness when this chat targets the cluster.
+ useEffect(()=>{if(remote)void chats.refreshStatus?.();},[remote,pendingPlan?.turnId]);
  const canSend=ownerMode?canResearch&&Boolean(draft.trim())&&!selecting:Boolean(draft.trim()||attached.length||uploads.length)&&!uploadBusy;
  const providerLabel=provider==='openai'?'OpenAI':'Anthropic';
  const update=fn=>{const next=fn(ref.current);ref.current=next;setCurrent(next);return next;};
@@ -315,6 +321,13 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
    input.current?.focus();
   }catch(error){setUploadError(t(errorText(error)));}
   finally{setUploadBusy(false);}
+ }
+ async function resolvePlan(kind){
+  if(!pendingPlan||ownerSending)return;
+  setError('');setOwnerSending(true);
+  try{await (kind==='confirm'?chats.confirmPlan:chats.declinePlan)(chat,language);}
+  catch(err){setError(err?.message||(language==='zh'?'无法处理该计划。':'The plan could not be processed.'));void chats.reload?.(true);}
+  finally{setOwnerSending(false);}
  }
  async function send(text){
   const value=text.trim();if(busy||uploadBusy||(!value&&!uploads.length&&!attached.length))return;
@@ -412,7 +425,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
   <header className="ac-bar">
    {!desktop&&<IconButton name="LayoutSidebarLeft" label="Conversations" aria-controls="ac-conversations" aria-expanded={sideOpen} onClick={toggleSide}/>}
    <span className="ab-tile blue"><Icon name="Robot" size={18}/></span>
-   <div className="ac-bar-title"><h1>{direct?t('Direct chat'):agent.name}</h1><small>{ownerMode?(researchAvailable?(language==='zh'?'请求由本地算法执行，结果附带来源信息。':'Requests run locally; results include provenance.'):(language==='zh'?'算法执行尚未连接。':'Algorithm execution not connected.')):direct?t('Chat with the selected model.'):agent.description||t('No description yet')}</small></div>
+   <div className="ac-bar-title"><h1>{direct?t('Direct chat'):agent.name}</h1><small>{ownerMode?(researchAvailable?(remote?(cc?.ready?(language==='zh'?'确认计划后在 Compute Canada（Nibi）上运行，结果附带来源信息。':'Runs on Compute Canada (Nibi) after you confirm the plan; results include provenance.'):(language==='zh'?'Compute Canada 尚未就绪：':'Compute Canada is not ready: ')+(cc?.reason||'')):(language==='zh'?'请求由本地算法执行，结果附带来源信息。':'Requests run locally; results include provenance.')):(language==='zh'?'算法执行尚未连接。':'Algorithm execution not connected.')):direct?t('Chat with the selected model.'):agent.description||t('No description yet')}</small></div>
    <span className="toolbar-spacer"/>
    {!ownerMode&&<span className="ac-model-label">{model}</span>}
    {!desktop&&<IconButton name="MessagePlus" label="New chat" onClick={newChat}/>}
@@ -434,6 +447,11 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
      :b.type==='tools'?<ToolSteps key={j} calls={b.calls} tools={current.tools} results={results} desktop={desktop} pendingId={!busy&&current.pending?.id} onAnswer={answer} onOpenResult={setResultPanel} onJobEvent={jobEvent}/>
      :b.type==='mcp_tool_use'?<McpCard key={j} block={b} result={m.content.find(x=>x.type==='mcp_tool_result'&&x.tool_use_id===b.id)}/>:null)}{desktop&&<MessageTime value={current.messageTimes?.[m.index]}/>}</div>)}
    {(live||stopped)&&<div className="ac-msg agent"><Markdown text={live||stopped}/>{stopped&&<small className="ac-stopped">{t('Stopped')}</small>}</div>}
+   {pendingPlan&&<div className="ac-msg agent ac-plan-confirm" role="group" aria-label={language==='zh'?'确认运行计划':'Confirm the run plan'} style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8}}>
+    <Button icon="ArrowUpRight" disabled={ownerSending||cc?.ready!==true} onClick={()=>resolvePlan('confirm')}>{language==='zh'?'提交到 Compute Canada':'Submit to Compute Canada'}</Button>
+    <Button disabled={ownerSending} onClick={()=>resolvePlan('decline')}>{language==='zh'?'取消':'Cancel'}</Button>
+    {cc?.ready!==true&&<small>{cc?.reason||(language==='zh'?'Compute Canada 尚未就绪。':'Compute Canada is not ready.')}</small>}
+   </div>}
    {(busy||researchActive||ownerSending)&&!live&&<div className="ac-msg agent"><span className="ac-typing" aria-label={t('Working…')}><i/><i/><i/></span></div>}
    {notice&&<p className="ac-notice"><Icon name="InfoCircle" size={15}/>{notice}</p>}
    {error&&<p className="ac-error" role="alert"><Icon name="AlertTriangle" size={15}/>{t(error)}</p>}
@@ -446,7 +464,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
       if(id===mosaHandoff?.datasetId)setMosaHandoff(null);
      }}
      onRemoveUpload={uploadBusy?undefined:id=>setUploads(items=>items.filter(item=>item.meta.id!==id))}/>
-    <textarea ref={input} value={draft} rows={1} readOnly={selecting||(ownerMode&&!canEditDraft&&!canResearch)||uploadBusy} placeholder={ownerMode?(canResearch?(t('Send a message…')):researchActive?(language==='zh'?'研究运行进行中…':'Research run in progress…'):canEditDraft?(researchAvailable?(language==='zh'?'先保存 Agent 选择，再提交研究请求':'Save the agent selection, then submit a research request'):(language==='zh'?'编写研究请求草稿（不会提交）':'Draft a research request (not submitted)')):(language==='zh'?'历史对话':'Historical conversation')):direct?t('Send a message…'):language==='zh'?`问 ${agent.name} 一个问题`:`Ask ${agent.name} a question`} aria-label={t('Message')} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!ownerMode||canSend)send(draft);}}}/>
+    <textarea ref={input} value={draft} rows={1} readOnly={selecting||(ownerMode&&!canEditDraft&&!canResearch)||uploadBusy} placeholder={ownerMode?(canResearch?(t('Send a message…')):pendingPlan?(language==='zh'?'请先确认或取消上方的计划':'Confirm or cancel the plan above'):researchActive?(language==='zh'?'研究运行进行中…':'Research run in progress…'):canEditDraft?(researchAvailable?(language==='zh'?'先保存 Agent 选择，再提交研究请求':'Save the agent selection, then submit a research request'):(language==='zh'?'编写研究请求草稿（不会提交）':'Draft a research request (not submitted)')):(language==='zh'?'历史对话':'Historical conversation')):direct?t('Send a message…'):language==='zh'?`问 ${agent.name} 一个问题`:`Ask ${agent.name} a question`} aria-label={t('Message')} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!ownerMode||canSend)send(draft);}}}/>
     {!ownerMode&&provider&&!providerReady&&!needsFirstKey&&<p className="ac-key-hint"><Icon name="ShieldLock" size={15}/>{t(provider==='openai'?openAIStatusMessage:'Add your Anthropic API key to start chatting.')} <button type="button" className="text-button accent" onClick={openSettings}>{t(provider==='openai'?'Chat settings':'Add API key')}</button></p>}
     {ownerMode&&!direct&&ownerAlgorithm==='mac_amp'&&ownerAlgorithmStatus&&!ownerAlgorithmStatus.ready&&<p className="ac-key-hint"><Icon name="ShieldLock" size={15}/>{ownerAlgorithmStatus.reason||(language==='zh'?'MAC-AMP 本地服务尚未连接。':'MAC-AMP local service is not connected.')} <button type="button" className="text-button accent" onClick={()=>navigate('settings')}>{language==='zh'?'前往设置连接 MAC-AMP':'Connect MAC-AMP in Settings'}</button></p>}
     {ownerMode&&!direct&&!ownerAlgorithm&&<p className="ac-key-hint"><Icon name="InfoCircle" size={15}/>{language==='zh'?'此 Agent 尚未连接本地运行时。请选择 RL-Diffusion Agent 或 MAC-AMP Agent。':'This agent is not connected to a local runtime. Choose RL-Diffusion Agent or MAC-AMP Agent.'}</p>}
@@ -457,7 +475,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
       <ChatContextPicker direct={direct} agent={agent} agents={agents} disabled={(ownerMode&&!canEditDraft)||selecting||busy||uploadBusy||current.messages.length>0}
        onSelect={(id,template)=>onSelectAgent(id,{text:draft,attached,uploads},template,ownerMode?chat:null)} onBuild={buildFromTemplate}/>
       {ownerMode&&canEditDraft&&!direct&&!chat&&<Button primary disabled={selecting} onClick={()=>onSelectAgent(agent.id,{text:draft},null)}>{language==='zh'?'保存 Agent 选择':'Save agent selection'}</Button>}
-      {ownerMode?<span className="ac-selected-model">{!direct&&ownerAlgorithm&&ownerAlgorithmStatus?(ownerAlgorithmStatus.ready?(language==='zh'?'本地原生执行':'Local native execution'):ownerAlgorithm==='mac_amp'?(language==='zh'?'MAC-AMP 未连接':'MAC-AMP not connected'):(language==='zh'?'运行时未就绪':'Runtime not ready')):!direct&&!ownerAlgorithm?(language==='zh'?'未连接运行时':'Agent not connected'):researchAvailable?(language==='zh'?'本地原生执行':'Local native execution'):(language==='zh'?'算法执行不可用':'Execution unavailable')}</span>:needsFirstKey?<button type="button" className="ac-key-setup" onClick={openSettings}><Icon name="ShieldLock" size={15}/>{t('Configure API keys')}</button>:canChooseModel?<ComposerPicker
+      {ownerMode?<span className="ac-selected-model">{remote?(researchAvailable?'Compute Canada (Nibi)':(language==='zh'?'算法执行不可用':'Execution unavailable')):!direct&&ownerAlgorithm&&ownerAlgorithmStatus?(ownerAlgorithmStatus.ready?(language==='zh'?'本地原生执行':'Local native execution'):ownerAlgorithm==='mac_amp'?(language==='zh'?'MAC-AMP 未连接':'MAC-AMP not connected'):(language==='zh'?'运行时未就绪':'Runtime not ready')):!direct&&!ownerAlgorithm?(language==='zh'?'未连接运行时':'Agent not connected'):researchAvailable?(language==='zh'?'本地原生执行':'Local native execution'):(language==='zh'?'算法执行不可用':'Execution unavailable')}</span>:needsFirstKey?<button type="button" className="ac-key-setup" onClick={openSettings}><Icon name="ShieldLock" size={15}/>{t('Configure API keys')}</button>:canChooseModel?<ComposerPicker
        buttonRef={modelSelect} label={t('Language model')} value={modelChoice?.name||(model?`${model} · ${t('Unavailable')}`:t('Choose model'))}
        groups={modelGroups.map(group=>({label:group.label,items:group.models}))} selected={model} disabled={busy||uploadBusy} onSelect={item=>chooseModel(item.id)}/>:<span className="ac-selected-model">{model}</span>}
      </div>

@@ -27,6 +27,14 @@ def setup(db):
       turn_id TEXT NOT NULL, state TEXT NOT NULL, run_id TEXT, algorithm_id TEXT,
       message_index INTEGER NOT NULL, request_json TEXT, created INTEGER NOT NULL,
       PRIMARY KEY(chat_id,turn_id));
+    CREATE TABLE IF NOT EXISTS chat_execution (
+      chat_id TEXT PRIMARY KEY REFERENCES active_help_chats(id) ON DELETE CASCADE,
+      execution TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS research_plans (
+      chat_id TEXT NOT NULL, turn_id TEXT NOT NULL, execution TEXT NOT NULL, algorithm_id TEXT NOT NULL,
+      digest TEXT NOT NULL, payload_json TEXT NOT NULL,
+      PRIMARY KEY(chat_id,turn_id),
+      FOREIGN KEY(chat_id) REFERENCES active_help_chats(id) ON DELETE CASCADE);
     ''')
 
 
@@ -45,13 +53,25 @@ SELECT_CHATS = ("SELECT c.id,c.revision,c.created,c.updated,c.title,c.messages,a
                 "FROM active_help_chats c LEFT JOIN draft_chat_agents a ON c.id=a.chat_id")
 
 
+def _annotate(db,chats):
+    active={r[0] for r in db.execute("SELECT DISTINCT chat_id FROM research_turns WHERE state='running'")}
+    where={r[0]:r[1] for r in db.execute('SELECT chat_id,execution FROM chat_execution')}
+    plans={r[0]:{'turnId':r[1],'execution':r[2],'digest':r[3]} for r in db.execute(
+        "SELECT t.chat_id,t.turn_id,p.execution,p.digest FROM research_turns t JOIN research_plans p ON p.chat_id=t.chat_id AND p.turn_id=t.turn_id WHERE t.state='awaiting_confirmation'")}
+    for chat in chats:
+        if chat['id'] in active:chat['runActive']=True
+        if chat.get('isDraft'):chat['execution']=where.get(chat['id'],'local')
+        if chat['id'] in plans:chat['pendingPlan']=plans[chat['id']]
+    return chats
+
+
 def list_chats(db):
-    return [view(row) for row in db.execute(SELECT_CHATS+' ORDER BY c.updated DESC,c.id')]
+    return _annotate(db,[view(row) for row in db.execute(SELECT_CHATS+' ORDER BY c.updated DESC,c.id')])
 
 
 def fetch_chat(db,cid):
     row=db.execute(SELECT_CHATS+' WHERE c.id=?',(cid,)).fetchone()
-    return view(row) if row else None
+    return _annotate(db,[view(row)])[0] if row else None
 
 
 def select_draft_agent(db,cid,data):
@@ -91,7 +111,8 @@ def delete_chat(db,cid,revision):
 
 # ---- research turns -------------------------------------------------------------------------
 REQUEST_ID=re.compile(r'[A-Za-z0-9_-]{8,64}')
-TURN_STATES=('running','complete','failed','needs_input','interrupted')
+TURN_STATES=('running','complete','failed','needs_input','interrupted','awaiting_confirmation','declined')
+EXECUTIONS=('local','compute_canada')
 
 
 def has_request(db,cid,request_id):
@@ -108,7 +129,62 @@ def last_turn(db,cid):
     return {'turn_id':row[0],'state':row[1],'request':json.loads(row[2]) if row[2] else None} if row else None
 
 
-def begin_turn(db,cid,revision,request_id,turn_id,user_text,reply,state,*,algorithm_id=None,request=None):
+def chat_execution(db,cid):
+    row=db.execute('SELECT execution FROM chat_execution WHERE chat_id=?',(cid,)).fetchone()
+    return row[0] if row else 'local'
+
+
+def set_execution(db,cid,execution,*,allowed=True,reason=''):
+    """Choose where this chat's runs happen. Refused while a run is active or a plan awaits confirmation."""
+    if not CHAT_ID.fullmatch(cid) or execution not in EXECUTIONS:raise ValueError('Invalid execution choice')
+    db.execute('BEGIN IMMEDIATE')
+    chat=fetch_chat(db,cid)
+    if chat is None:raise LookupError('Conversation not found')
+    if not chat.get('isDraft'):raise ValueError('Choose a research agent first')
+    if chat.get('runActive'):raise Conflict('A research run is still active in this conversation')
+    if chat.get('pendingPlan'):raise Conflict('Confirm or cancel the pending plan first')
+    if execution!='local' and not allowed:raise ValueError(reason or 'This agent cannot run there.')
+    db.execute('INSERT OR REPLACE INTO chat_execution VALUES(?,?)',(cid,execution))
+    return fetch_chat(db,cid)
+
+
+def get_plan(db,cid,turn_id):
+    """The plan of a turn that is still waiting for confirmation, or None."""
+    row=db.execute("SELECT p.execution,p.algorithm_id,p.digest,p.payload_json,t.message_index FROM research_plans p JOIN research_turns t "
+                   "ON t.chat_id=p.chat_id AND t.turn_id=p.turn_id WHERE p.chat_id=? AND p.turn_id=? AND t.state='awaiting_confirmation'",(cid,turn_id)).fetchone()
+    return {'execution':row[0],'algorithm_id':row[1],'digest':row[2],'payload':json.loads(row[3]),'message_index':row[4]} if row else None
+
+
+def _resolve_plan(db,cid,turn_id,from_state,to_state,reply,*,keep_plan):
+    db.execute('BEGIN IMMEDIATE')
+    row=db.execute('SELECT message_index FROM research_turns WHERE chat_id=? AND turn_id=? AND state=?',(cid,turn_id,from_state)).fetchone()
+    if not row:return False
+    chat=fetch_chat(db,cid)
+    if chat is None:return False
+    messages=chat['messages'];messages[row[0]]={'role':'assistant','content':reply}
+    now=time.time_ns()//1_000_000
+    db.execute('UPDATE active_help_chats SET revision=revision+1,updated=?,messages=? WHERE id=?',(now,json.dumps(messages),cid))
+    db.execute('UPDATE research_turns SET state=? WHERE chat_id=? AND turn_id=?',(to_state,cid,turn_id))
+    if not keep_plan:db.execute('DELETE FROM research_plans WHERE chat_id=? AND turn_id=?',(cid,turn_id))
+    return True
+
+
+def confirm_plan(db,cid,turn_id,reply):
+    """Atomically move a waiting plan to 'running'. False if it was already confirmed, declined or is gone."""
+    return _resolve_plan(db,cid,turn_id,'awaiting_confirmation','running',reply,keep_plan=False)
+
+
+def decline_plan(db,cid,turn_id,reply):
+    return _resolve_plan(db,cid,turn_id,'awaiting_confirmation','declined',reply,keep_plan=False)
+
+
+def reply_of(db,cid,turn_id):
+    row=db.execute('SELECT message_index FROM research_turns WHERE chat_id=? AND turn_id=?',(cid,turn_id)).fetchone()
+    chat=fetch_chat(db,cid)
+    return chat['messages'][row[0]]['content'] if row and chat else ''
+
+
+def begin_turn(db,cid,revision,request_id,turn_id,user_text,reply,state,*,algorithm_id=None,request=None,plan=None):
     """Append a request and its reply. Returns (chat, duplicate). Idempotent per request_id."""
     if not CHAT_ID.fullmatch(cid) or not REQUEST_ID.fullmatch(request_id) or state not in TURN_STATES or type(revision) is not int:
         raise ValueError('Invalid turn')
@@ -120,6 +196,7 @@ def begin_turn(db,cid,revision,request_id,turn_id,user_text,reply,state,*,algori
     if chat['revision']!=revision:raise Conflict('Conversation changed; reload history.')
     if not chat.get('isDraft'):raise ValueError('Choose a research agent first')
     if chat.get('runActive'):raise Conflict('A research run is still active in this conversation')
+    if chat.get('pendingPlan'):raise Conflict('Confirm or cancel the pending plan first')
     messages=chat['messages']
     index=len(messages)+1
     messages+= [{'role':'user','content':user_text},{'role':'assistant','content':reply}]
@@ -127,6 +204,9 @@ def begin_turn(db,cid,revision,request_id,turn_id,user_text,reply,state,*,algori
     db.execute('UPDATE active_help_chats SET revision=revision+1,updated=?,messages=? WHERE id=?',(now,json.dumps(messages),cid))
     db.execute('INSERT INTO help_turns VALUES(?,?,?)',(cid,request_id,json.dumps({'turn_id':turn_id})))
     db.execute('INSERT INTO research_turns VALUES(?,?,?,?,?,?,?,?)',(cid,turn_id,state,None,algorithm_id,index,json.dumps(request) if request is not None else None,now))
+    if state=='awaiting_confirmation':
+        if not plan:raise ValueError('A plan awaiting confirmation needs its plan')
+        db.execute('INSERT INTO research_plans VALUES(?,?,?,?,?,?)',(cid,turn_id,plan['execution'],plan['algorithm_id'],plan['digest'],json.dumps(plan['payload'])))
     return fetch_chat(db,cid),False
 
 

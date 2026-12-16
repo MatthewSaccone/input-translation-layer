@@ -21,7 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, FileResponse, Response
 from starlette.concurrency import run_in_threadpool
 from owner_research import Busy, ProviderUnavailable
-from owner_chat_store import setup as setup_chats, list_chats, delete_chat, select_draft_agent, Conflict
+from owner_chat_store import setup as setup_chats, list_chats, delete_chat, select_draft_agent, set_execution, draft_agent_id, Conflict
 
 ROOT = Path(__file__).resolve().parent
 PORT = 4174
@@ -309,6 +309,23 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
         if runtime is None or not runtime.macamp_enabled:return JSONResponse({'error':'MAC-AMP is not enabled on this server.'},404)
         runtime.macamp_credentials().clear()
         return await run_in_threadpool(runtime.macamp_connection)
+    cluster=None
+    def cluster_service():
+        nonlocal cluster
+        if cluster is None:
+            # The research runner and the Settings panel must share one SSH session and one job table.
+            cluster=getattr(runtime,'cluster',None) if runtime is not None else None
+            if cluster is None:cluster=make_cluster(root,state)
+        return cluster
+    @app.post('/api/local/compute-canada')
+    async def compute_canada(req:Request):
+        if not current(req):return unauthorized()
+        from core.execution.cluster_service import ClusterError
+        try:
+            data=await body_json(req,16384)
+            return {'data':await run_in_threadpool(cluster_service().handle,data)}
+        except ClusterError as e:return JSONResponse({'error':str(e)},400)
+        except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid request'},400)
     @app.get('/api/hulab/owner-chats')
     def chats(req:Request):
         if not current(req):return unauthorized()
@@ -327,6 +344,48 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
             return await run_in_threadpool(save)
         except Conflict:return JSONResponse({'error':'Draft changed; reload history.'},409)
         except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid agent selection'},400)
+    @app.put('/api/hulab/owner-chats/{cid}/execution')
+    async def choose_execution(cid:str,req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None:return JSONResponse({'error':'Algorithm execution is not connected to the account workbench.','code':'research_chat_unavailable'},503)
+        try:
+            data=await body_json(req)
+            if set(data)!={'execution'} or not isinstance(data['execution'],str):raise ValueError()
+            def save():
+                if not turn_lock.acquire(blocking=False):return JSONResponse({'error':'Conversation update in progress'},409)
+                try:
+                    if not current(req):return unauthorized()
+                    with connect(state) as db:
+                        allowed,reason=runtime.execution_allowed(draft_agent_id(db,cid) or '',data['execution'])
+                        return set_execution(db,cid,data['execution'],allowed=allowed,reason=reason)
+                finally:turn_lock.release()
+            return await run_in_threadpool(save)
+        except Conflict as e:return JSONResponse({'error':str(e) or 'Conversation changed; reload history.'},409)
+        except LookupError:return JSONResponse({'error':'Conversation not found'},404)
+        except ValueError as e:return JSONResponse({'error':str(e) if str(e) else 'Invalid execution choice'},400)
+        except (UnicodeError,RecursionError):return JSONResponse({'error':'Invalid execution choice'},400)
+    def plan_action(kind):
+        async def handler(cid:str,turn_id:str,req:Request):
+            if not current(req):return unauthorized()
+            if runtime is None:return JSONResponse({'error':'Algorithm execution is not connected to the account workbench.','code':'research_chat_unavailable'},503)
+            try:
+                data=await body_json(req,4096)
+                allowed={'digest','language'} if kind=='confirm' else {'language'}
+                if set(data)-allowed or (kind=='confirm' and 'digest' not in data) or data.get('language') not in (None,'en','zh'):raise ValueError()
+            except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid request','code':'invalid_request'},400)
+            def act():
+                try:
+                    if not current(req):return unauthorized()
+                    if kind=='confirm':return runtime.confirm_turn(cid,turn_id,data['digest'],data.get('language') or 'en')
+                    return runtime.decline_turn(cid,turn_id,data.get('language') or 'en')
+                except Busy as e:return JSONResponse({'error':str(e),'code':'run_in_progress'},409)
+                except Conflict as e:return JSONResponse({'error':str(e) or 'Conversation changed; reload history.','code':'conflict'},409)
+                except LookupError:return JSONResponse({'error':'Conversation not found','code':'not_found'},404)
+                except ValueError as e:return JSONResponse({'error':str(e) or 'Invalid request','code':'not_ready' if kind=='confirm' else 'invalid_request'},400)
+            return await run_in_threadpool(act)
+        return handler
+    app.post('/api/hulab/owner-chats/{cid}/turns/{turn_id}/confirm')(plan_action('confirm'))
+    app.post('/api/hulab/owner-chats/{cid}/turns/{turn_id}/decline')(plan_action('decline'))
     @app.post('/api/hulab/owner-chats/{cid}/turn')
     async def chat_turn(cid:str,req:Request):
         if not current(req):return unauthorized()
@@ -408,6 +467,17 @@ def check_prerequisites(root,state):
     print('Account workbench prerequisites present. Native execution readiness is reported after sign-in.')
 
 
+def make_cluster(root,state):
+    """The one Compute Canada session for this backend process (Nibi; RL-Diffusion deployment only)."""
+    from core.execution.cluster_service import ClusterService
+    def rl_source():
+        from core.integration_manager import resolve_directory
+        return resolve_directory(root,'rl_diffusion')[0]
+    service=ClusterService(state.parent,sources={'rl-diffusion':rl_source})
+    import atexit;atexit.register(service.close)
+    return service
+
+
 def build_runtime(root,state):
     """Attach the native research runtime: configured packages, local run store, OpenAI interpreter."""
     from dotenv import load_dotenv
@@ -432,9 +502,10 @@ def build_runtime(root,state):
         if os.environ.get(ENV_AUTOSTART,'').strip()=='1' and launcher.available:launcher.start()
     try:hours=max(2.0,float(os.environ.get('HULAB_MACAMP_TIMEOUT_HOURS') or 6))
     except ValueError:hours=6.0
+    from core.execution.cluster_runs import ClusterRunner
     bridge=NativeExecutionBridge(NativeSettings(runs_dir=runs,db_path=root/'data'/'native-runs.sqlite3',
         rl_package_dir=rl,mac_package_dir=mac,mac_port=8766,lock_path=runs/'.gpu.lock',
-        mac_timeout_seconds=hours*3600,mac_config=creds))
+        mac_timeout_seconds=hours*3600,mac_config=creds),cluster_runner=ClusterRunner(make_cluster(root,state)))
     return ResearchRuntime(bridge,OpenAIIntentProvider(os.environ.get('OPENAI_MODEL') or 'gpt-4o-mini'),lambda:connect(state),
         enable_numeric_objectives=os.environ.get('HULAB_NUMERIC_OBJECTIVES','1')!='0',macamp_enabled=macamp,macamp_launcher=launcher)
 

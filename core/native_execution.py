@@ -13,6 +13,7 @@ Adding a new algorithm:
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,6 +151,8 @@ class NativeSettings:
     runner: RunnerFn | None = None
     http_json: HttpJsonFn | None = None
     is_linux_or_wsl: Callable[[], bool] | None = None
+    cluster_timeout_seconds: float = 4 * 3600.0
+    cluster_poll_interval: float = 20.0
 
 
 def _utc_now() -> str:
@@ -615,6 +618,134 @@ class RlDiffusionAdapter:
         }
 
 
+class ClusterRlDiffusionAdapter(RlDiffusionAdapter):
+    """RL-Diffusion on the verified Compute Canada (Nibi) deployment.
+
+    The mapped request is the same as for a local run. ``submit`` only sends the Slurm job and returns
+    ``cc:<job>:<run id>``; ``poll`` reports the job's state and, once it has completed, downloads the four
+    output files and checks them against the checksums computed on the node. ``collect`` then applies exactly
+    the verification a local run gets (record count, CUDA device, required files).
+    A cluster job cannot be re-attached after an app restart: its in-memory handle is gone, so it polls as lost.
+    """
+
+    execution = "compute_canada"
+    POLL_FAILURE_LIMIT = 40
+    UNKNOWN_LIMIT = 20
+
+    def __init__(self, settings: NativeSettings, runs_root: Path, cluster: Any, *,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        # The local CUDA probe says nothing about the cluster, so it is not applied here.
+        super().__init__(dataclasses.replace(settings, rl_probe=None), runs_root, runner=lambda *a, **k: (1, "", "not used"))
+        self.cluster = cluster
+        self.clock = clock
+
+    def preflight(self) -> dict[str, Any]:
+        local = super().preflight()
+        if not local.get("ready"):
+            return local
+        ready = self.cluster.readiness()
+        if not ready.get("ready"):
+            return {"ready": False, "reason": ready.get("reason") or "Compute Canada is not ready."}
+        return {**local, "device_policy": "cuda (10 GB H100 slice on Nibi)", "execution": "compute_canada", "allocation": ready.get("allocation")}
+
+    def submit(self, run_id: str, mapped_request: Mapping[str, Any]) -> str:
+        seed = mapped_request.get("seed")
+        if seed is None:
+            seed = self.settings.seed_factory() if self.settings.seed_factory else int(time.time()) % 1_000_000
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        out_dir = self.runs_root / "rl_diffusion" / f"{stamp}_{run_id[:8]}"
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        started_wall = _utc_now()
+        t0 = self.clock()
+        try:
+            info = self.cluster.submit(run_id, mapped_request, int(seed))
+        except Exception as exc:  # ClusterRunError carries a safe message
+            raise NativeValidationError(str(exc)) from None
+        ref = f"cc:{info['job']}:{run_id}"
+        self._handles[ref] = {"run_id": run_id, "out_dir": out_dir, "job": info["job"], "job_dir": info["job_dir"],
+                              "log_path": info["log_path"], "seed": seed, "status": "queued", "t0": t0,
+                              "started_wall_clock": started_wall, "info": info, "poll_failures": 0, "unknown": 0,
+                              "cmd": ["sbatch", info["job_dir"] + "/run.sh"]}
+        return ref
+
+    def _fail(self, rec: dict[str, Any], ref: str, code: str, message: str) -> dict[str, Any]:
+        rec["status"] = "failed"
+        return {"state": "failed", "output_dir": ref, "error_code": code, "error_message": message}
+
+    def poll(self, handle_ref: str) -> dict[str, Any]:
+        rec = self._handles.get(handle_ref)
+        if rec is None:
+            return {"state": "lost", "output_dir": handle_ref}
+        if rec["status"] == "cancelled":
+            return {"state": "cancelled", "output_dir": handle_ref}
+        if rec["status"] == "failed":
+            return {"state": "failed", "output_dir": handle_ref, "error_code": "CLUSTER_RUN_FAILED", "error_message": rec.get("message", "")}
+        if rec["status"] == "completed":
+            return {"state": "complete_candidate", "output_dir": handle_ref}
+        job = rec["job"]
+        try:
+            state = self.cluster.state(job)
+            rec["poll_failures"] = 0
+        except Exception as exc:
+            rec["poll_failures"] += 1
+            if rec["poll_failures"] > self.POLL_FAILURE_LIMIT:
+                rec["message"] = f"Lost contact with the cluster ({exc}). Slurm job {job} may still be running; see the Jobs tab."
+                return self._fail(rec, handle_ref, "CLUSTER_UNREACHABLE", rec["message"])
+            return {"state": "running", "output_dir": handle_ref}
+        if state in {"PENDING", "RUNNING", "COMPLETING", "CONFIGURING", "REQUEUED", "RESIZING", "SUSPENDED", "STOPPED", "SIGNALING", "STAGE_OUT"}:
+            rec["unknown"] = 0
+            return {"state": "running", "output_dir": handle_ref}
+        if state == "COMPLETED":
+            try:
+                manifest = self.cluster.fetch(rec["job_dir"], rec["run_id"], job, rec["out_dir"])
+            except Exception as exc:
+                rec["message"] = f"Slurm job {job} completed but its results could not be verified: {exc}"
+                return self._fail(rec, handle_ref, "CLUSTER_RESULT_UNVERIFIED", rec["message"])
+            rec["manifest"], rec["elapsed"], rec["status"] = manifest, round(self.clock() - rec["t0"], 3), "completed"
+            return {"state": "complete_candidate", "output_dir": handle_ref}
+        if state == "":
+            rec["unknown"] += 1
+            if rec["unknown"] > self.UNKNOWN_LIMIT:
+                rec["message"] = f"The cluster no longer reports Slurm job {job}. Check the Jobs tab."
+                return self._fail(rec, handle_ref, "CLUSTER_JOB_UNKNOWN", rec["message"])
+            return {"state": "running", "output_dir": handle_ref}
+        tail = " ".join((self.cluster.log_tail(rec["log_path"]) or "").split())[-500:]
+        rec["message"] = f"The run on Slurm job {job} ended as {state}." + (f" Log tail: {tail}" if tail else "")
+        return self._fail(rec, handle_ref, "CLUSTER_JOB_" + state, rec["message"])
+
+    def cancel(self, handle_ref: str) -> dict[str, Any]:
+        rec = self._handles.get(handle_ref)
+        if rec is not None:
+            rec["status"] = "cancelled"
+            try:
+                self.cluster.cancel(rec["job"])
+            except Exception:
+                pass  # the job may already be gone; the Jobs tab can still cancel it
+        return {"state": "cancelled", "output_dir": handle_ref}
+
+    def collect(self, run_id: str, handle_ref: str, mapped_request: Mapping[str, Any]) -> dict[str, Any]:
+        rec = self._handles.get(handle_ref)
+        if rec is None or rec.get("status") != "completed" or "manifest" not in rec:
+            raise NativeValidationError("The cluster results were not downloaded and verified.")
+        out_dir = str(rec["out_dir"])
+        manifest = rec["manifest"]
+        gpu = str(manifest.get("gpu") or "")
+        if not gpu:
+            raise NativeValidationError("The cluster did not report which GPU ran the job.")
+        self._handles[out_dir] = {"returncode": 0, "stderr": "", "cmd": rec["cmd"], "started_wall_clock": rec["started_wall_clock"],
+                                  "elapsed_seconds": rec.get("elapsed")}
+        try:
+            collected = super().collect(run_id, out_dir, mapped_request)
+        finally:
+            self._handles.pop(out_dir, None)
+        cluster_info = {"execution": "compute_canada", "slurm_job": rec["job"], "remote_job_dir": rec["job_dir"], "gpu": gpu,
+                        "torch": manifest.get("torch"), "allocation": rec["info"].get("allocation"), "time_limit": rec["info"].get("time_limit"),
+                        "elapsed_includes_queue": True}
+        collected["presentable_result"].update(execution="compute_canada", cluster_job=rec["job"], gpu=gpu)
+        collected["provenance_patch"]["cluster"] = cluster_info
+        return collected
+
+
 _AMINO_ACIDS = re.compile(r"[ACDEFGHIKLMNPQRSTVWY]+")
 _SCORE_NAMES = ("activity", "amp", "safety", "structure")
 
@@ -849,14 +980,20 @@ class NativeExecutionBridge:
         settings: NativeSettings,
         adapters: Mapping[str, NativeAlgorithmAdapter] | None = None,
         mappers: Mapping[str, Callable[[Mapping[str, Any]], NativeMapping]] | None = None,
+        cluster_runner: Any = None,
     ) -> None:
         self.settings = settings
+        self.cluster_runner = cluster_runner
         self.store = NativeRunStore(settings.db_path)
         self.adapters: dict[str, NativeAlgorithmAdapter] = dict(
             adapters if adapters is not None else build_algorithms(settings)
         )
         self.mappers: dict[str, Callable[[Mapping[str, Any]], NativeMapping]] = dict(
             mappers if mappers is not None else build_default_mappers()
+        )
+        # Only RL-Diffusion is deployable to the cluster. MAC-AMP stays local-only.
+        self.cluster_adapters: dict[str, NativeAlgorithmAdapter] = (
+            {"rl_diffusion": ClusterRlDiffusionAdapter(settings, settings.runs_dir, cluster_runner)} if cluster_runner is not None else {}
         )
 
     def close(self) -> None:
@@ -867,6 +1004,15 @@ class NativeExecutionBridge:
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
+
+    def _adapter_for(self, algorithm_id: str, execution: str) -> NativeAlgorithmAdapter | None:
+        if execution == "compute_canada":
+            return self.cluster_adapters.get(algorithm_id)
+        return self.adapters.get(algorithm_id)
+
+    @staticmethod
+    def _execution_of(record: Mapping[str, Any]) -> str:
+        return str((record.get("provenance") or {}).get("execution") or "local")
 
     def map_request(
         self,
@@ -892,16 +1038,21 @@ class NativeExecutionBridge:
         conversation_id: str | None = None,
         turn_id: str | None = None,
         run_id: str | None = None,
+        execution: str = "local",
     ) -> dict[str, Any]:
+        if execution not in ("local", "compute_canada"):
+            raise NativeValidationError(f"Unknown execution target '{execution}'.")
         mapping = self.map_request(algorithm_id, request_payload)
         if not mapping.runnable or mapping.native_request is None:
             raise NativeValidationError("; ".join(mapping.blockers) or "Request is not runnable.")
         if mapping.digest() != confirmed_plan_digest:
             raise NativeConflict("Confirmed plan_digest does not match current mapped request.")
 
-        adapter = self.adapters.get(algorithm_id)
+        adapter = self._adapter_for(algorithm_id, execution)
         if adapter is None:
-            raise NativeValidationError(f"No native adapter registered for '{algorithm_id}'.")
+            raise NativeValidationError(
+                f"{algorithm_id} cannot run on Compute Canada." if execution == "compute_canada"
+                else f"No native adapter registered for '{algorithm_id}'.")
 
         preflight_info = adapter.preflight()
         if not preflight_info.get("ready"):
@@ -917,13 +1068,14 @@ class NativeExecutionBridge:
             plan_digest=confirmed_plan_digest,
             request_payload=request_payload,
             mapped_request=mapping.native_request,
-            provenance={"preflight": preflight_info, "notes": list(mapping.notes)},
+            provenance={"preflight": preflight_info, "notes": list(mapping.notes), "execution": execution},
             conversation_id=conversation_id,
             turn_id=turn_id,
         )
 
         try:
-            with cross_algorithm_gpu_lock(self.settings.lock_path):
+            # The cluster has its own GPUs, so a remote run must not wait for (or hold) the local GPU lock.
+            with (cross_algorithm_gpu_lock(self.settings.lock_path) if execution == "local" else nullcontext()):
                 handle_ref = adapter.submit(run_id, mapping.native_request)
                 return self.store.update_run(
                     run_id,
@@ -940,40 +1092,69 @@ class NativeExecutionBridge:
             )
             raise
 
-    def poll_run(self, run_id: str) -> dict[str, Any]:
+    def _poll_once(self, run_id: str) -> tuple[dict[str, Any], str]:
         record = self.store.get_run(run_id)
         if record["state"] in {"COMPLETE_VERIFIED", "FAILED", "CANCELLED", "LOST"}:
-            return record
-        adapter = self.adapters.get(record["algorithm_id"])
+            return record, record["state"].lower()
+        adapter = self._adapter_for(record["algorithm_id"], self._execution_of(record))
         if adapter is None or not record["external_ref"]:
-            return self.store.update_run(run_id, state="LOST")
+            return self.store.update_run(run_id, state="LOST"), "lost"
         status = adapter.poll(record["external_ref"])
         polled_state = str(status.get("state") or "running").lower()
         if polled_state == "cancelled":
-            return self.store.update_run(run_id, state="CANCELLED")
+            return self.store.update_run(run_id, state="CANCELLED"), polled_state
         if polled_state == "lost":
-            return self.store.update_run(run_id, state="LOST")
+            return self.store.update_run(run_id, state="LOST"), polled_state
         if polled_state == "failed":
             return self.store.update_run(
                 run_id,
                 state="FAILED",
                 error_code=str(status.get("error_code") or "NATIVE_FAILED"),
                 error_message=str(status.get("error_message") or "Native execution failed."),
-            )
-        return record
+            ), polled_state
+        return record, polled_state
+
+    def poll_run(self, run_id: str) -> dict[str, Any]:
+        return self._poll_once(run_id)[0]
+
+    def wait_run(
+        self,
+        run_id: str,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> dict[str, Any]:
+        """Poll until the run is terminal or its output is ready to collect.
+
+        Local adapters finish inside ``submit``, so they are polled exactly once. A cluster run is polled
+        every ``cluster_poll_interval`` seconds, queue time included, until ``cluster_timeout_seconds``.
+        """
+        deadline = clock() + self.settings.cluster_timeout_seconds
+        while True:
+            record, polled = self._poll_once(run_id)
+            if record["state"] in {"COMPLETE_VERIFIED", "FAILED", "CANCELLED", "LOST"} or polled != "running":
+                return record
+            if self._execution_of(record) != "compute_canada":
+                return record
+            if clock() >= deadline:
+                self.cancel_run(run_id)
+                return self.store.update_run(
+                    run_id, state="FAILED", error_code="CLUSTER_TIMEOUT",
+                    error_message="The run did not finish within the app's waiting limit and its Slurm job was cancelled.")
+            sleep(self.settings.cluster_poll_interval)
 
     def cancel_run(self, run_id: str) -> dict[str, Any]:
         record = self.store.get_run(run_id)
         if record["state"] in {"COMPLETE_VERIFIED", "FAILED", "CANCELLED"}:
             return record
-        adapter = self.adapters.get(record["algorithm_id"])
+        adapter = self._adapter_for(record["algorithm_id"], self._execution_of(record))
         if adapter is not None and record["external_ref"]:
             adapter.cancel(record["external_ref"])
         return self.store.update_run(run_id, state="CANCELLED")
 
     def collect_run(self, run_id: str) -> dict[str, Any]:
         record = self.store.get_run(run_id)
-        adapter = self.adapters.get(record["algorithm_id"])
+        adapter = self._adapter_for(record["algorithm_id"], self._execution_of(record))
         if adapter is None or not record["external_ref"]:
             raise NativeValidationError("Run has no active adapter or execution reference.")
         try:
