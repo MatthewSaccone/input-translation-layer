@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {useLocale} from './i18n';
 import {OwnerRunInventory} from './OwnerRunInventory.jsx';
+import {MacAmpConnection} from './MacAmpConnection.js';
 import {ownerResourceId,readModelPreference,saveModelPreference} from './ownerModelPreferences.js';
 
 // Mounted by model ID, so an old request can never update another model page.
@@ -45,5 +46,6 @@ export function OwnerModelStatus({modelId}) {
       <button type="button" className="market-pill" disabled={state.phase==='loading'} onClick={()=>void update()}>{L('刷新','Refresh')}</button>
     </>}
     {modelId==='rl-diffusion'&&<OwnerRunInventory/>}
+    {modelId==='mac-amp'&&<MacAmpConnection/>}
   </section>;
 }

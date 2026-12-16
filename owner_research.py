@@ -356,7 +356,8 @@ class ResearchRuntime:
                 if algorithm == "mac_amp" and not self.macamp_enabled:
                     algorithm = None
             if algorithm is None:
-                raise ValueError("This agent is not connected to a verified research runtime. Choose the RL-Diffusion Agent.")
+                choices = "RL-Diffusion Agent or MAC-AMP Agent" if self.macamp_enabled else "RL-Diffusion Agent"
+                raise ValueError(f"This agent is not connected to a verified research runtime. Choose the {choices}.")
 
             request = self._interpret(text, algorithm)
             state, reply, mapping, digest, report = "needs_input", "", None, "", None
@@ -371,8 +372,29 @@ class ResearchRuntime:
                 if not mapping.runnable:
                     reply = needs_input_reply(lang, list(mapping.blockers))
                 else:
-                    digest = mapping.digest()
-                    state, reply = "running", plan_reply(lang, algorithm, mapping, digest)
+                    adapter = self.bridge.adapters.get(algorithm)
+                    try:
+                        preflight = adapter.preflight() if adapter else {"ready": False, "reason": "No adapter registered."}
+                    except Exception as exc:
+                        preflight = {"ready": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}
+                    if not preflight.get("ready"):
+                        reason = str(preflight.get("reason") or f"{ALGORITHM_LABELS[algorithm]} is not ready.")
+                        creds = self.macamp_credentials() if algorithm == "mac_amp" else None
+                        if creds is not None:
+                            reason = creds.scrub(reason)
+                        issues = [reason]
+                        if algorithm == "mac_amp":
+                            issues.append(
+                                _t(
+                                    lang,
+                                    "Open Settings or the MAC-AMP model page to start/connect MAC-AMP and enter your OpenAI API key.",
+                                    "请打开「设置」或 MAC-AMP 模型页面，启动/连接 MAC-AMP 并输入 OpenAI API 密钥。",
+                                )
+                            )
+                        reply = needs_input_reply(lang, issues)
+                    else:
+                        digest = mapping.digest()
+                        state, reply = "running", plan_reply(lang, algorithm, mapping, digest)
 
             turn_id = uuid.uuid4().hex
             with self._connect() as db:

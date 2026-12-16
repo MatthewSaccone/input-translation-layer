@@ -108,7 +108,8 @@ def test_connection_route_needs_sign_in_and_never_returns_secrets(mac):
         assert client.put(CONNECTION, headers=HEADERS, json={'api_key': KEY}).status_code == 401
         login(client)
         assert client.get(CONNECTION).json() == {'enabled': True, 'link_set': False, 'key_set': False, 'ready': False,
-                                                  'reason': 'The MAC-AMP link is not set. Start MAC-AMP and enter the link it prints.'}
+                                                  'reason': 'The MAC-AMP link is not set. Start MAC-AMP and enter the link it prints.',
+                                                  'launcher': {'available': False, 'state': 'stopped', 'detail': ''}}
         assert client.put(CONNECTION, headers=HEADERS, json={'link': 'http://example.com:80/#access_token=abc'}).status_code == 400
         assert client.put(CONNECTION, headers=HEADERS, json={'api_key': 'has space'}).status_code == 400
         assert client.put(CONNECTION, headers=HEADERS, json={'extra': 'x'}).status_code == 400
@@ -157,3 +158,41 @@ def test_start_is_refused_when_mac_amp_is_not_installed_in_the_project(mac):
         login(client)
         r = client.post(CONNECTION + '/start', headers=HEADERS)
         assert r.status_code == 400 and 'not installed' in r.json()['error']
+
+
+def test_unconnected_macamp_turn_returns_needs_input_without_starting_run(mac):
+    runtime, app = build(mac, link=False, key='')
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client)
+        draft(client, MAC_AGENT)
+        r = turn(client, 'Generate 2 AMP sequences against E. coli')
+        assert r.status_code == 200
+        chat = r.json()
+        assert not chat.get('runActive')
+        reply = chat['messages'][-1]['content']
+        assert 'No run was started' in reply and 'MAC-AMP link is not set' in reply and 'Settings' in reply
+        assert runtime.bridge.store.list_runs() == []
+
+
+def test_chinese_target_and_expanded_parse_target_succeed(mac):
+    tmp, state, dist, fake = mac
+    fake.opts['parsed_task'] = {'count': 2, 'max_length': 40, 'target': 'Escherichia coli'}
+    zh_intent = intent(
+        algorithm_id='mac_amp',
+        operation='peptide_generation',
+        target_organism='大肠杆菌',
+        n_samples=None,
+        mac_amp_settings=MacAmpSettings(num_samples=2, max_length=40),
+    )
+    runtime, app = build(mac, FakeProvider(zh_intent))
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client)
+        draft(client, MAC_AGENT)
+        r = client.post(
+            f'{BASE}/{CID}/turn',
+            headers=HEADERS,
+            json={'text': '生成2条针对大肠杆菌的抗菌肽', 'language': 'zh', 'revision': 1, 'request_id': 'req-zh-0001'},
+        )
+        assert r.status_code == 200
+        reply = wait_idle(client)['messages'][-1]['content']
+        assert 'MAC-AMP 运行完成，输出已验证。' in reply

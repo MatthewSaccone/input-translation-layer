@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {clearMacAmpConnection,describeMacAmp,normalizeMacAmp,readMacAmpConnection,saveMacAmpConnection,startMacAmp,stopMacAmp} from '../src/ownerMacAmp.js';
 
 const reply=(status,body)=>async(url,options)=>({ok:status<400,status,json:async()=>body,url,options});
@@ -70,4 +71,12 @@ test('managed launcher states are described honestly',()=>{
   assert.match(describeMacAmp(s({state:'stopped'})),/Press Start MAC-AMP/);
   assert.match(describeMacAmp(s({state:'running'},{link_set:true,key_set:true,ready:true})),/Connected/);
   assert.equal(describeMacAmp(s({state:'running'},{link_set:true,key_set:false,reason:'No OpenAI API key is set for MAC-AMP.'})),'No OpenAI API key is set for MAC-AMP.');
+});
+
+test('ModelSettings renders MacAmpConnection inside the ownerMode branch',async()=>{
+  const source=await readFile(new URL('../src/ModelSettings.jsx',import.meta.url),'utf8');
+  const start=source.indexOf('if(ownerMode)return');
+  const end=source.indexOf('</section>;',start);
+  assert.ok(start!==-1&&end!==-1,'Expected ownerMode branch in ModelSettings.jsx');
+  assert.ok(source.slice(start,end).includes('<MacAmpConnection/>'));
 });
