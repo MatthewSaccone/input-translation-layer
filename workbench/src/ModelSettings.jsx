@@ -66,6 +66,7 @@ export function ModelSettings({embedded = false}) {
   if(ownerMode)return <section className={embedded?'model-settings':'page-pad model-settings'} aria-labelledby={embedded?undefined:'model-settings-title'}>
     {!embedded&&<h1 id="model-settings-title">{t('Model API keys')}</h1>}
     <PersonalProviderKeys/>
+    <MacAmpConnection/>
     <OwnerResourceInventory/>
   </section>;
   return <section className={embedded?'model-settings':'page-pad model-settings'} aria-labelledby={embedded?undefined:'model-settings-title'}>
@@ -74,7 +75,6 @@ export function ModelSettings({embedded = false}) {
     <PlatformOpenAIAvailability/>
     <ApiKeyField provider="anthropic" label="Claude API key"/>
     {reviewOnly&&(import.meta.env.VITE_HULAB_OWNER==='true'?<OwnerResourceInventory/>:<LocalReviewSummary/>)}
-    {reviewOnly&&import.meta.env.VITE_HULAB_OWNER==='true'&&<MacAmpConnection/>}
   </section>;
 }
 

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 try:
-    from hulab_native.macamp import MacAmpTask, normalize_target
+    from hulab_native.macamp import MacAmpTask, normalize_target as _upstream_normalize_target
     from hulab_native.rl_diffusion import CONDITION_NAMES, RlPolicy, RlRequest
 except ImportError:  # pragma: no cover
     CONDITION_NAMES = ("qed", "sas", "affinity")
@@ -43,11 +43,30 @@ except ImportError:  # pragma: no cover
         max_length: int
         target: str
 
-    def normalize_target(raw: str) -> str:
-        cleaned = " ".join(raw.strip().split())
-        if cleaned.lower() in {"e. coli", "e coli", "escherichia coli"}:
-            return "E. coli"
-        return cleaned
+    def _upstream_normalize_target(raw: str) -> str:
+        return " ".join(raw.strip().split())
+
+
+_ECOLI_ALIASES = {
+    "e. coli",
+    "e.coli",
+    "e coli",
+    "ecoli",
+    "e. coli.",
+    "escherichia coli",
+    "ec",
+    "大肠杆菌",
+}
+
+
+def normalize_target(raw: str) -> str:
+    cleaned = " ".join(str(raw or "").strip().split())
+    if cleaned.lower() in _ECOLI_ALIASES:
+        return "E. coli"
+    normalized = _upstream_normalize_target(cleaned)
+    if normalized.lower() in _ECOLI_ALIASES:
+        return "E. coli"
+    return normalized
 
 _EXAMPLES = {
     "qed": "qed 0.9",

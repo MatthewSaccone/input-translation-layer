@@ -1,5 +1,6 @@
 import {useEffect,useState,useCallback,useRef} from 'react';
 import {readOwnerStatus,sendOwnerTurn,setOwnerExecution,confirmOwnerPlan,declineOwnerPlan} from './ownerTurns.js';
+import {OWNER_STATUS_EVENT} from './ownerMacAmp.js';
 export const ownerMode=import.meta.env.VITE_HULAB_OWNER==='true';
 async function request(path,options={}){
   const response=await fetch(path,{credentials:'same-origin',...options});
@@ -18,7 +19,17 @@ export function useOwnerChats(){
   },[]);
   useEffect(()=>{void reload();return()=>{sequence.current++;};},[reload]);
   const refreshStatus=useCallback(()=>readOwnerStatus().then(setStatus).catch(()=>setStatus({chatAvailable:false,nativeExecution:false,algorithms:{}})),[]);
-  useEffect(()=>{if(ownerMode)void refreshStatus();},[refreshStatus]);
+  useEffect(()=>{
+    if(!ownerMode)return;
+    void refreshStatus();
+    const onRefresh=()=>{void refreshStatus();};
+    window.addEventListener('focus',onRefresh);
+    window.addEventListener(OWNER_STATUS_EVENT,onRefresh);
+    return()=>{
+      window.removeEventListener('focus',onRefresh);
+      window.removeEventListener(OWNER_STATUS_EVENT,onRefresh);
+    };
+  },[refreshStatus]);
   // While a native run is active, refresh quietly until the server records its outcome.
   useEffect(()=>{
     if(!ownerMode||!list.some(item=>item.runActive))return;

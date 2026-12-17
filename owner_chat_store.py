@@ -39,14 +39,17 @@ def setup(db):
 
 
 def view(row):
-    cid,rev,created,updated,title,messages,agent_id,agent_name=row
+    cid,rev,created,updated,title,messages,agent_id,agent_name,run_active=row
     result={'id':cid,'agentId':agent_id or 'direct','revision':rev,'createdAt':created,'updatedAt':updated,'title':title,'messages':json.loads(messages),'tools':{},'model':'','pending':None}
     if agent_id is not None:
         result.update(isDraft=True,agentName=agent_name)
+    if run_active:
+        result['runActive']=True
     return result
 
 
-SELECT_CHATS = ("SELECT c.id,c.revision,c.created,c.updated,c.title,c.messages,a.agent_id,a.agent_name "
+SELECT_CHATS = ("SELECT c.id,c.revision,c.created,c.updated,c.title,c.messages,a.agent_id,a.agent_name,"
+                "EXISTS(SELECT 1 FROM research_turns rt WHERE rt.chat_id=c.id AND rt.state='running') "
                 "FROM active_help_chats c LEFT JOIN draft_chat_agents a ON c.id=a.chat_id")
 
 

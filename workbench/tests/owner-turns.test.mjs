@@ -8,9 +8,9 @@ test('status maps only the documented fields and defaults to unavailable',async(
   let seen;
   const ok=await readOwnerStatus(async(url,options)=>{seen={url,options};return reply(200,{chat_available:true,native_execution:true,algorithms:{rl_diffusion:{ready:true}},extra:1});});
   assert.equal(seen.url,'/api/hulab/owner-status');assert.equal(seen.options.method,'GET');assert.equal(seen.options.credentials,'same-origin');
-  assert.deepEqual(ok,{chatAvailable:true,nativeExecution:true,algorithms:{rl_diffusion:{ready:true}}});
+  assert.deepEqual(ok,{chatAvailable:true,nativeExecution:true,algorithms:{rl_diffusion:{ready:true}},computeCanada:{available:false,ready:false,reason:''}});
   const off=await readOwnerStatus(async()=>reply(200,{chat_available:'yes'}));
-  assert.deepEqual(off,{chatAvailable:false,nativeExecution:false,algorithms:{}});
+  assert.deepEqual(off,{chatAvailable:false,nativeExecution:false,algorithms:{},computeCanada:{available:false,ready:false,reason:''}});
   await assert.rejects(readOwnerStatus(async()=>reply(401,{})));
 });
 

@@ -18,14 +18,14 @@ const QUESTIONS = {
 
   peptide: {
     en: [
-      'Generate antimicrobial peptides against E. coli with a maximum length of 25 amino acids.',
-      'Generate antimicrobial peptides using the selected target bacterium with a maximum length of 20 amino acids.',
-      'Generate antimicrobial peptides using my uploaded dataset with a maximum length of 40 amino acids.'
+      'Generate 4 antimicrobial peptides against E. coli with a maximum length of 25 amino acids.',
+      'Generate 6 antimicrobial peptides targeting E. coli with a maximum length of 30 amino acids.',
+      'Generate 10 antimicrobial peptides against Escherichia coli with a maximum length of 40 amino acids.'
     ],
     zh: [
-      '生成针对大肠杆菌的抗菌肽，最大长度为25个氨基酸。',
-      '使用所选目标细菌生成抗菌肽，最大长度为20个氨基酸。',
-      '使用我上传的数据集生成抗菌肽，最大长度为40个氨基酸。'
+      '生成4条针对大肠杆菌的抗菌肽，最大长度为25个氨基酸。',
+      '生成6条针对 E. coli 的抗菌肽，最大长度为30个氨基酸。',
+      '生成10条针对 Escherichia coli 的抗菌肽，最大长度为40个氨基酸。'
     ]
   },
 

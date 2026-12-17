@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Protocol
 
-from core.native_mapping import NativeMapping, build_default_mappers
+from core.native_mapping import NativeMapping, build_default_mappers, normalize_target
 
 MAX_GRID_BYTES = 6 * 1024 * 1024
 MIN_MAC_CHECKPOINT_BYTES = 340_569_639
@@ -815,7 +815,7 @@ class MacAmpAdapter:
             info = self._call("GET", "/api/info", None, 10.0)
             checkpoint = self._verify_checkpoint()
         except NativeValidationError as exc:
-            return {"ready": False, "reason": str(exc)[:300]}
+            return {"ready": False, "reason": self.credentials.scrub(str(exc))[:300]}
         if info.get("preview") is not False:
             return {"ready": False, "reason": "The MAC-AMP service is not confirmed to be a full (non-preview) server; refusing it."}
         readiness = info.get("readiness") if isinstance(info.get("readiness"), Mapping) else {}
@@ -845,8 +845,12 @@ class MacAmpAdapter:
 
         parsed = self._call("POST", "/api/parse", {"prompt": prompt, "api_key": key}, 120.0)
         got = parsed.get("task") if isinstance(parsed.get("task"), Mapping) else {}
-        same = (got.get("count") == task.get("count") and got.get("max_length") == task.get("max_length")
-                and str(got.get("target") or "").strip().lower() == str(task.get("target") or "").strip().lower())
+        same = (
+            got.get("count") == task.get("count")
+            and got.get("max_length") == task.get("max_length")
+            and normalize_target(str(got.get("target") or "")).lower()
+            == normalize_target(str(task.get("target") or "")).lower()
+        )
         if not same or not isinstance(parsed.get("task_id"), str):
             raise NativeValidationError(
                 f"MAC-AMP understood the request as {dict(got) or 'nothing'}, not {task}. Nothing was started.")
@@ -874,7 +878,7 @@ class MacAmpAdapter:
             if status.get("preview") is True:
                 raise NativeValidationError("MAC-AMP job reported preview=true; its output is not a real result.")
             state = str(status.get("state") or "").lower()
-            if state == "complete":
+            if state in {"complete", "completed"}:
                 rec["status"], rec["elapsed"] = "complete", round(self._clock() - started, 1)
                 return job_id
             if state in {"failed", "cancelled"}:
