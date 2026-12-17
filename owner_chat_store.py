@@ -54,14 +54,11 @@ def view(row):
     result={'id':cid,'agentId':agent_id or 'direct','revision':rev,'createdAt':created,'updatedAt':updated,'title':title,'messages':json.loads(messages),'tools':{},'model':'','pending':None}
     if agent_id is not None:
         result.update(isDraft=True,agentName=agent_name)
-<<<<<<< HEAD
     first=next((m['content'] for m in result['messages'] if m.get('role')=='user' and isinstance(m.get('content'),str) and m['content'].strip()),None)
     # Drafts are stored under the agent name until they have a request to be named after.
     if first and title==agent_name:result['title']=topic_title(first)
-=======
     if run_active:
         result['runActive']=True
->>>>>>> 6a98e8f32c76c9cdf466d557dc4e328a8f29bfc9
     return result
 
 

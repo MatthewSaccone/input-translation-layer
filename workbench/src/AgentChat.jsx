@@ -470,22 +470,13 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
     {ownerMode&&!direct&&!ownerAlgorithm&&<p className="ac-key-hint"><Icon name="InfoCircle" size={15}/>{language==='zh'?'此 Agent 尚未连接本地运行时。请选择 RL-Diffusion Agent 或 MAC-AMP Agent。':'This agent is not connected to a local runtime. Choose RL-Diffusion Agent or MAC-AMP Agent.'}</p>}
     {uploadError&&<p className="ac-error ac-upload-error" role="alert">{uploadError}</p>}
     <div className="ac-input-toolbar">
-<<<<<<< HEAD
      <ChatAddMenu onFiles={addUploads} onDataset={meta=>setAttached(items=>items.some(item=>item.id===meta.id)?items:[...items,meta])}
        attachments={!ownerMode} busy={busy||uploadBusy} direct={direct} agent={agent} agents={agents}
        agentsLocked={(ownerMode&&!canEditDraft)||selecting||busy||uploadBusy||current.messages.length>0}
        onSelectAgent={(id,template)=>onSelectAgent(id,{text:draft,attached,uploads},template,ownerMode?chat:null)} onBuild={buildFromTemplate}/>
       <div className="ac-chat-selectors">
-      {ownerMode&&canEditDraft&&!direct&&!chat&&<Button disabled={selecting} onClick={()=>onSelectAgent(agent.id,{text:draft},null)}>{language==='zh'?'保存 Agent 选择':'Save agent selection'}</Button>}
-      {ownerMode?<span className="ac-selected-model">{researchAvailable?(remote?'Compute Canada (Nibi)':(language==='zh'?'本地原生执行':'Local native execution')):(language==='zh'?'算法执行不可用':'Execution unavailable')}</span>:needsFirstKey?<button type="button" className="ac-key-setup" onClick={openSettings}><Icon name="ShieldLock" size={15}/>{t('Configure API keys')}</button>:canChooseModel?<ComposerPicker
-=======
-     <ChatAttachmentMenu onFiles={addUploads} onDataset={meta=>setAttached(items=>items.some(item=>item.id===meta.id)?items:[...items,meta])} disabled={ownerMode||busy||uploadBusy}/>
-     <div className="ac-chat-selectors">
-      <ChatContextPicker direct={direct} agent={agent} agents={agents} disabled={(ownerMode&&!canEditDraft)||selecting||busy||uploadBusy||current.messages.length>0}
-       onSelect={(id,template)=>onSelectAgent(id,{text:draft,attached,uploads},template,ownerMode?chat:null)} onBuild={buildFromTemplate}/>
       {ownerMode&&canEditDraft&&!direct&&!chat&&<Button primary disabled={selecting} onClick={()=>onSelectAgent(agent.id,{text:draft},null)}>{language==='zh'?'保存 Agent 选择':'Save agent selection'}</Button>}
       {ownerMode?<span className="ac-selected-model">{remote?(researchAvailable?'Compute Canada (Nibi)':(language==='zh'?'算法执行不可用':'Execution unavailable')):!direct&&ownerAlgorithm&&ownerAlgorithmStatus?(ownerAlgorithmStatus.ready?(language==='zh'?'本地原生执行':'Local native execution'):ownerAlgorithm==='mac_amp'?(language==='zh'?'MAC-AMP 未连接':'MAC-AMP not connected'):(language==='zh'?'运行时未就绪':'Runtime not ready')):!direct&&!ownerAlgorithm?(language==='zh'?'未连接运行时':'Agent not connected'):researchAvailable?(language==='zh'?'本地原生执行':'Local native execution'):(language==='zh'?'算法执行不可用':'Execution unavailable')}</span>:needsFirstKey?<button type="button" className="ac-key-setup" onClick={openSettings}><Icon name="ShieldLock" size={15}/>{t('Configure API keys')}</button>:canChooseModel?<ComposerPicker
->>>>>>> 6a98e8f32c76c9cdf466d557dc4e328a8f29bfc9
        buttonRef={modelSelect} label={t('Language model')} value={modelChoice?.name||(model?`${model} · ${t('Unavailable')}`:t('Choose model'))}
        groups={modelGroups.map(group=>({label:group.label,items:group.models}))} selected={model} disabled={busy||uploadBusy} onSelect={item=>chooseModel(item.id)}/>:<span className="ac-selected-model">{model}</span>}
      </div>
@@ -570,7 +561,6 @@ function ComposerPicker({label,value,groups,selected,disabled,buttonRef,onSelect
  </div>;
 }
 
-<<<<<<< HEAD
 function ChatAddMenu({onFiles,onDataset,attachments,busy,direct,agent,agents,agentsLocked,onSelectAgent,onBuild}){
   const {t,language}=useLocale();
   const [open,setOpen]=useState(false),[pickingDataset,setPickingDataset]=useState(false);
@@ -578,7 +568,8 @@ function ChatAddMenu({onFiles,onDataset,attachments,busy,direct,agent,agents,age
   const acquired=useAcquiredResources();
   const {downloaded}=useDownloadedResources({enabled:open});
   const owned=new Set([...acquired.list,...downloaded].map(resourceKey));
-  const templates=AGENT_TEMPLATES.filter(template=>(template.startInChat||owned.has(resourceKey({kind:'agent',id:template.id})))
+  const isOwnerBuiltin=template=>ownerMode&&OWNER_CHAT_AGENTS.has(template.id);
+  const templates=AGENT_TEMPLATES.filter(template=>(template.startInChat||isOwnerBuiltin(template)||owned.has(resourceKey({kind:'agent',id:template.id})))
    && !agents.some(item=>item.id==='resource-'+template.id));
   const files=attachments?[
    {id:'file',name:t('Upload files'),icon:<Icon name="FileImport" size={17}/>,choose:()=>fileInput.current.click()},
@@ -588,8 +579,8 @@ function ChatAddMenu({onFiles,onDataset,attachments,busy,direct,agent,agents,age
   const agentItems=agentsLocked?[]:[
    ...agents.map(item=>({id:'agent:'+item.id,name:item.name,icon:<AgentPortrait agent={item}/>,choose:()=>onSelectAgent(item.id)})),
    ...templates.map(template=>({id:'agent:template:'+template.id,name:t(template.name),icon:<AgentPortrait agent={template}/>,
-     detail:template.startInChat?(language==='zh'?'内置':'Built in'):(language==='zh'?'从模板构建':'Build from template'),
-     choose:()=>template.startInChat?onSelectAgent('template:'+template.id,template):onBuild(template)}))];
+     detail:template.startInChat||isOwnerBuiltin(template)?(language==='zh'?'内置':'Built in'):(language==='zh'?'从模板构建':'Build from template'),
+     choose:()=>template.startInChat||isOwnerBuiltin(template)?onSelectAgent('template:'+template.id,template):onBuild(template)}))];
   const groups=[...(files.length?[{items:files}]:[]),...(agentItems.length?[{label:t('Agents'),items:agentItems}]:[])];
   function selectFiles(event,type){
    const chosen=Array.from(event.target.files||[]);
@@ -604,47 +595,6 @@ function ChatAddMenu({onFiles,onDataset,attachments,busy,direct,agent,agents,age
    <input ref={imageInput} type="file" hidden multiple accept={CHAT_IMAGE_ACCEPT} onChange={event=>selectFiles(event,'image')}/>
    {pickingDataset&&<DatasetPicker zh={language==='zh'} all onClose={()=>setPickingDataset(false)} onPick={meta=>{setPickingDataset(false);onDataset(meta);}}/>}
   </>;
-=======
-function ChatAttachmentMenu({onFiles,onDataset,disabled}){
- const {t,language}=useLocale();
- const [pickingDataset,setPickingDataset]=useState(false);
- const fileInput=useRef(null),imageInput=useRef(null);
- const items=[
-  {id:'file',name:t('Upload files'),icon:<Icon name="FileImport" size={17}/>,choose:()=>fileInput.current.click()},
-  {id:'image',name:t('Upload images'),icon:<Icon name="Focus2" size={17}/>,choose:()=>imageInput.current.click()},
-  {id:'dataset',name:t('Choose a dataset'),icon:<Icon name="Database" size={17}/>,choose:()=>setPickingDataset(true)},
- ];
- function selectFiles(event,type){
-  const files=Array.from(event.target.files||[]);
-  event.target.value='';
-  if(files.length)void onFiles(files,type);
- }
- return <>
-  <ComposerPicker label={t('Add attachments')} actions groups={[{items}]} disabled={disabled} onSelect={item=>item.choose()}/>
-  <input ref={fileInput} type="file" hidden multiple accept={CHAT_FILE_ACCEPT} onChange={event=>selectFiles(event,'file')}/>
-  <input ref={imageInput} type="file" hidden multiple accept={CHAT_IMAGE_ACCEPT} onChange={event=>selectFiles(event,'image')}/>
-  {pickingDataset&&<DatasetPicker zh={language==='zh'} all onClose={()=>setPickingDataset(false)} onPick={meta=>{setPickingDataset(false);onDataset(meta);}}/>}
- </>;
-}
-
-function ChatContextPicker({direct,agent,agents,disabled,onSelect,onBuild}){
- const {t,language}=useLocale();
- const [open,setOpen]=useState(false);
- const acquired=useAcquiredResources();
- const {downloaded}=useDownloadedResources({enabled:open});
- const owned=new Set([...acquired.list,...downloaded].map(resourceKey));
- const isOwnerBuiltin=template=>ownerMode&&OWNER_CHAT_AGENTS.has(template.id);
- const templates=AGENT_TEMPLATES.filter(template=>(template.startInChat||isOwnerBuiltin(template)||owned.has(resourceKey({kind:'agent',id:template.id})))
-  && !agents.some(agent=>agent.id==='resource-'+template.id));
- const items=[
-  ...agents.map(item=>({id:item.id,name:item.name,icon:<AgentPortrait agent={item}/>})),
-  ...templates.map(template=>({id:'template:'+template.id,name:t(template.name),icon:<AgentPortrait agent={template}/>,
-   detail:template.startInChat||isOwnerBuiltin(template)?(language==='zh'?'内置':'Built in'):(language==='zh'?'从模板构建':'Build from template'),template}))];
- return <ComposerPicker label={t('Chat context')} value={direct?t('Choose an agent'):agent.name} groups={[{items}]}
-  selected={direct?undefined:agent.id} disabled={disabled} onOpenChange={setOpen}
-  emptyText={language==='zh'?'仓库中还没有 Agent':'No agents in your repository'}
-  onSelect={item=>item.template&&!item.template.startInChat&&!isOwnerBuiltin(item.template)?onBuild(item.template):onSelect(item.id,item.template)}/>;
->>>>>>> 6a98e8f32c76c9cdf466d557dc4e328a8f29bfc9
 }
 
 function DesktopChatContext({direct,agent,messages,tools}){
