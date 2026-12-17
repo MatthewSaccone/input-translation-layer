@@ -80,8 +80,9 @@ class FakeSSH:
 
 def svc(tmp_path, src=True):
     FakeSSH.log, FakeSSH.sched, FakeSSH.marker, FakeSSH.uploads = [], '', '', []
+    src_dir = source(tmp_path) if src else None
     s = ClusterService(tmp_path / 'st', ssh_factory=FakeSSH, known_hosts=tmp_path / 'kh', prompt_timeout=5,
-                       sources={'rl-diffusion': (lambda: source(tmp_path)) if src else None})
+                       sources={'rl-diffusion': src_dir})
     s.handle({'action': 'connect', 'changes': {'username': 'matt', 'allocation': 'rrg-x_gpu'}})
     for _ in range(300):
         if s.state()['prompt']: break

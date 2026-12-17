@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import os
+from pathlib import Path
 import re
 import threading
 import uuid
@@ -17,12 +18,14 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Mapping
 
 import owner_chat_store as store
-from core.native_execution import NativeError, NativeExecutionBridge
+from core.native_execution import NativeError, NativeExecutionBridge, NativeNotFound
 from core.validator import validate_translation_request
 from llm.interpreter import interpret_user_prompt
 from llm.prompts import DEFAULT_ALGORITHM_SPECS
 
 MAX_TEXT = 4000
+MAX_SDF_BYTES = 8 * 1024 * 1024
+RUN_ID_RE = re.compile(r"^[0-9a-fA-F-]{8,64}$")
 # Only agents whose algorithm has a verified native adapter may run. Chat never trusts a
 # client-supplied algorithm: the agent is read from the saved draft.
 AGENT_ALGORITHMS = {"rl-diffusion-sampling": "rl_diffusion", "resource-rl-diffusion-sampling": "rl_diffusion",
@@ -123,8 +126,8 @@ def cluster_unavailable_reply(lang: str, reason: str) -> str:
                           "**尚未开始运行。** 此对话设为在 Compute Canada（Nibi）上运行，但它尚未就绪："),
                        f"- {reason}",
                        _t(lang, "The request was not interpreted, nothing was submitted, and nothing fell back to your computer. "
-                                "You can also switch this chat to Local in the header.",
-                          "请求未被解析，未提交任何作业，也没有回退到本机运行。您也可以在页眉将此对话切换为“本地”。")])
+                                "Open Settings → Compute Canada to connect, choose an allocation, or deploy RL-Diffusion.",
+                          "请求未被解析，未提交任何作业，也没有回退到本机运行。请打开「设置 → Compute Canada」进行连接、选择分配账户或部署 RL-Diffusion。")])
 
 
 def _defaults_lines(lang: str, prov: Mapping[str, Any]) -> list[str]:
@@ -290,30 +293,39 @@ class ResearchRuntime:
         return bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
     def status(self) -> dict[str, Any]:
+        runner = getattr(self.bridge, "cluster_runner", None)
         algorithms: dict[str, Any] = {}
         for aid in sorted(a for a in set(AGENT_ALGORITHMS.values()) if a != "mac_amp" or self.macamp_enabled):
-            adapter = self.bridge.adapters.get(aid)
+            use_cluster = runner is not None and aid in CLUSTER_ALGORITHMS
+            adapter = self.bridge.cluster_adapters.get(aid) if use_cluster else self.bridge.adapters.get(aid)
             try:
                 info = adapter.preflight() if adapter else {"ready": False, "reason": "No adapter registered."}
             except Exception as exc:  # preflight must never break the status route
                 info = {"ready": False, "reason": f"{type(exc).__name__}: {exc}"[:300]}
-            algorithms[aid] = {"ready": bool(info.get("ready")), "reason": None if info.get("ready") else info.get("reason")}
-        algorithms.setdefault("mac_amp", {"ready": False, "reason": "MAC-AMP is not enabled (set HULAB_MACAMP=1 to turn it on)."})
+            entry: dict[str, Any] = {
+                "ready": bool(info.get("ready")),
+                "reason": None if info.get("ready") else info.get("reason"),
+                "execution": "compute_canada" if use_cluster else "local",
+            }
+            if use_cluster and info.get("allocation"):
+                entry["allocation"] = str(info.get("allocation"))
+            algorithms[aid] = entry
+        algorithms.setdefault("mac_amp", {"ready": False, "reason": "MAC-AMP is not enabled (set HULAB_MACAMP=1 to turn it on).", "execution": "local"})
         configured = self._provider_configured()
         any_ready = any(v["ready"] for v in algorithms.values())
         status = {"chat_available": configured and any_ready, "provider_configured": configured,
                   "native_execution": True, "algorithms": algorithms}
-        runner = getattr(self.bridge, "cluster_runner", None)
         if runner is not None:
             try:
                 ready = runner.readiness()
             except Exception as exc:  # status must never fail because of the cluster
                 ready = {"ready": False, "reason": f"{type(exc).__name__}"}
             status["compute_canada"] = {"available": True, "ready": bool(ready.get("ready")), "reason": ready.get("reason"),
+                                        "allocation": str(ready.get("allocation") or ""),
                                         "algorithms": sorted(CLUSTER_ALGORITHMS)}
         else:
             status["compute_canada"] = {"available": False, "ready": False, "reason": "Compute Canada is not attached to this workbench.",
-                                        "algorithms": []}
+                                        "allocation": "", "algorithms": []}
         return status
 
     # -- Compute Canada -------------------------------------------------------------------------
@@ -616,6 +628,138 @@ class ResearchRuntime:
     def _stored_code(self, run_id: str) -> str | None:
         rec = self._stored(run_id)
         return rec.get("error_code") if rec else None
+
+    # -- verified native run readouts (read-only, strictly contained inside runs_dir) ----------
+    def _sdf_path_for(self, record: Mapping[str, Any]) -> Path | None:
+        if record.get("algorithm_id") != "rl_diffusion" or record.get("state") != "COMPLETE_VERIFIED":
+            return None
+        out_raw = (record.get("result") or {}).get("output_dir")
+        if not isinstance(out_raw, str) or not out_raw.strip():
+            return None
+        try:
+            runs_root = self.bridge.settings.runs_dir.resolve()
+            out_dir = Path(out_raw)
+            if out_dir.is_symlink():
+                return None
+            sdf = out_dir / "molecules.sdf"
+            if sdf.is_symlink():
+                return None
+            resolved = sdf.resolve(strict=True)
+            if not resolved.is_relative_to(runs_root) or not resolved.is_file():
+                return None
+            size = resolved.stat().st_size
+            if size <= 0 or size > MAX_SDF_BYTES:
+                return None
+            return resolved
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    def _public_run_summary(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        prov = record.get("provenance") or {}
+        cluster = prov.get("cluster") if isinstance(prov.get("cluster"), Mapping) else {}
+        res = record.get("result") if isinstance(record.get("result"), Mapping) else {}
+        summary: dict[str, Any] = {
+            "run_id": record.get("run_id"),
+            "algorithm_id": record.get("algorithm_id"),
+            "state": record.get("state"),
+            "execution": str(prov.get("execution") or "local"),
+            "created_at": record.get("created_at"),
+            "updated_at": record.get("updated_at"),
+            "elapsed_seconds": prov.get("elapsed_seconds"),
+            "has_sdf": self._sdf_path_for(record) is not None,
+        }
+        if record.get("algorithm_id") == "rl_diffusion":
+            summary.update({
+                "num_generated": res.get("num_generated"),
+                "num_valid": res.get("num_valid"),
+                "rdkit_validity_percent": res.get("rdkit_validity_percent"),
+                "condition_overrides": dict(res.get("condition_overrides") or {}),
+                "seed": res.get("seed"),
+                "device": res.get("device"),
+                "gpu": res.get("gpu") or cluster.get("gpu"),
+                "cluster_job": res.get("cluster_job") or cluster.get("slurm_job"),
+            })
+        elif record.get("algorithm_id") == "mac_amp":
+            summary.update({
+                "target": res.get("target"),
+                "requested_count": res.get("requested_count"),
+                "max_length": res.get("max_length"),
+            })
+        if record.get("error_code"):
+            summary["error_code"] = record.get("error_code")
+        return summary
+
+    def _public_run_detail(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        prov = record.get("provenance") or {}
+        pre = prov.get("preflight") if isinstance(prov.get("preflight"), Mapping) else {}
+        cluster = prov.get("cluster") if isinstance(prov.get("cluster"), Mapping) else {}
+        res = dict(record.get("result") or {}) if isinstance(record.get("result"), Mapping) else None
+        if res is not None:
+            res.pop("output_dir", None)
+            res.pop("artifact_path", None)
+        safe_prov: dict[str, Any] = {
+            "execution": str(prov.get("execution") or "local"),
+            "elapsed_seconds": prov.get("elapsed_seconds"),
+            "notes": list(prov.get("notes") or []),
+            "checkpoint": pre.get("checkpoint"),
+            "checkpoint_sha256": pre.get("checkpoint_sha256"),
+        }
+        if cluster:
+            safe_prov["cluster"] = {
+                k: cluster.get(k) for k in ("execution", "slurm_job", "gpu", "torch", "allocation", "time_limit", "elapsed_includes_queue")
+                if cluster.get(k) is not None
+            }
+        return {
+            "run_id": record.get("run_id"),
+            "algorithm_id": record.get("algorithm_id"),
+            "state": record.get("state"),
+            "execution": safe_prov["execution"],
+            "created_at": record.get("created_at"),
+            "updated_at": record.get("updated_at"),
+            "mapped_request": dict(record.get("mapped_request") or {}),
+            "result": res,
+            "provenance": safe_prov,
+            "historical_reference": record.get("historical_reference"),
+            "error_code": record.get("error_code"),
+            "error_message": record.get("error_message"),
+            "has_sdf": self._sdf_path_for(record) is not None,
+        }
+
+    def list_native_runs(self, algorithm_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        bounded = max(1, min(int(limit), 50))
+        records = self.bridge.store.list_runs(limit=min(200, bounded * 4 if algorithm_id else bounded))
+        out = []
+        for rec in records:
+            if algorithm_id and rec.get("algorithm_id") != algorithm_id:
+                continue
+            out.append(self._public_run_summary(rec))
+            if len(out) >= bounded:
+                break
+        return out
+
+    def get_native_run(self, run_id: str) -> dict[str, Any]:
+        if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+            raise LookupError("Run not found")
+        try:
+            rec = self.bridge.store.get_run(run_id)
+        except NativeNotFound:
+            raise LookupError("Run not found") from None
+        return self._public_run_detail(rec)
+
+    def read_native_run_sdf(self, run_id: str) -> bytes:
+        if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+            raise LookupError("SDF not available")
+        try:
+            rec = self.bridge.store.get_run(run_id)
+        except NativeNotFound:
+            raise LookupError("SDF not available") from None
+        sdf = self._sdf_path_for(rec)
+        if sdf is None:
+            raise LookupError("SDF not available")
+        data = sdf.read_bytes()
+        if not data or len(data) > MAX_SDF_BYTES:
+            raise LookupError("SDF not available")
+        return data
 
     def close(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)

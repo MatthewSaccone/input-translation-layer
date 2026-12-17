@@ -259,6 +259,26 @@ def make_app(state, dist, root=ROOT, port=PORT, runtime=None):
         except (OSError, RuntimeError):
             return {**inventory(None), 'status':'directory_unavailable'}
         return inventory(source)
+    @app.get('/api/hulab/native-runs')
+    def native_runs(req:Request,algorithm:str|None=None,limit:int=20):
+        if not current(req):return unauthorized()
+        if algorithm is not None and algorithm not in ('rl_diffusion','mac_amp'):
+            return JSONResponse({'error':'Unknown algorithm'},400)
+        if runtime is None:return {'runs':[]}
+        return {'runs':runtime.list_native_runs(algorithm_id=algorithm,limit=limit)}
+    @app.get('/api/hulab/native-runs/{run_id}')
+    def native_run_detail(run_id:str,req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None:return JSONResponse({'error':'Run not found'},404)
+        try:return runtime.get_native_run(run_id)
+        except LookupError:return JSONResponse({'error':'Run not found'},404)
+    @app.get('/api/hulab/native-runs/{run_id}/sdf')
+    def native_run_sdf(run_id:str,req:Request):
+        if not current(req):return unauthorized()
+        if runtime is None:return JSONResponse({'error':'SDF not available'},404)
+        try:data=runtime.read_native_run_sdf(run_id)
+        except LookupError:return JSONResponse({'error':'SDF not available'},404)
+        return Response(content=data,media_type='chemical/x-mdl-sdfile')
     @app.get('/api/hulab/owner-resources')
     def resources(req:Request):return resource_inventory(state,root) if current(req) else unauthorized()
     @app.put('/api/hulab/owner-resources/{rid}')

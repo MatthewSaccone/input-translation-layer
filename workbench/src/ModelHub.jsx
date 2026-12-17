@@ -84,7 +84,8 @@ function ModelPage({modelId}){
    <ResourceAvatar kind="model" id={model.id} size={112} className="model-detail-art"/>
    <div className="model-detail-title"><h1>{model.name}</h1><p>{model.local?'Molecular Subspace Assembly · HU Lab':`${model.author} · ${t(model.publication)}`}</p></div>
    <div className="model-detail-actions">
-    {ownerMode&&tab!=='Local'&&<button type="button" className="market-pill" onClick={()=>pick('Local')}>{L('本地状态','Local status')}</button>}
+    {ownerMode&&tab!=='Local'&&<button type="button" className="market-pill" onClick={()=>pick('Local')}>{L('运行与本地状态','Runtime & status')}</button>}
+    {ownerMode&&model.id==='rl-diffusion'&&openClusterPanel&&<button type="button" className="market-pill" onClick={openClusterPanel}><Icon name="Server" size={14}/>Compute Canada</button>}
     {!ownerMode&&tab!=='Demo'&&<button type="button" className="market-pill" onClick={()=>pick('Demo')}>{L('试用演示','Try demo')}</button>}
     {!ownerMode&&model.local&&openClusterPanel&&<button type="button" className="market-pill" onClick={openClusterPanel}><Icon name="Server" size={14}/>{L('集群作业','Cluster jobs')}</button>}
     {model.id==='graphban'&&<button type="button" className="market-pill" onClick={()=>navigate('structures/pin1')}>{L('查看 PIN1 结合位点','Explore PIN1 binding site')}</button>}

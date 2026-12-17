@@ -28,6 +28,9 @@ import {ToolSteps,assistantParts,TOOL_LABELS,TOOL_ICONS} from './ChatSteps';
 import {chatModelBridge} from './desktopPreview';
 import {ChatOcean} from './ChatOcean';
 import {ChatResultPanel} from './ChatResultPanel';
+import {RLDiffusionSummary} from './RLDiffusionResult';
+import {computeCanadaRoute} from './ComputeCanadaPanel';
+import {normalizeOwnerRlDiffusionRun,readNativeRun} from './ownerRuns.js';
 import {canEditDiffusionCandidate,saveMosaHandoff} from './moleculeDesign.js';
 import './desktop-chat.css';
 
@@ -44,6 +47,26 @@ const OWNER_AGENT_ALGORITHMS={
 const BUILTIN_CHAT_AGENTS=AGENT_TEMPLATES.filter(template=>template.startInChat||(ownerMode&&OWNER_CHAT_AGENTS.has(template.id)));
 function readDirectModel(){try{return localStorage.getItem('hu-direct-chat-model')||'';}catch{return '';}}
 function AgentPortrait({agent}){return <img className="ac-agent-avatar" src={agentPortrait(agent.id)} alt=""/>;}
+
+const ownerRunCache=new Map();
+function OwnerRLDiffusionResultCard({runId,onOpenResult}){
+ const [normalized,setNormalized]=useState(()=>ownerRunCache.get(runId)||null);
+ useEffect(()=>{
+  if(!runId||ownerRunCache.has(runId))return;
+  let active=true;
+  const controller=new AbortController();
+  readNativeRun(runId,globalThis.fetch,controller.signal)
+   .then(record=>{
+    const next=normalizeOwnerRlDiffusionRun(record);
+    if(next)ownerRunCache.set(runId,next);
+    if(active&&next)setNormalized(next);
+   })
+   .catch(()=>{/* Markdown provenance/table remains visible even if card fails to load */});
+  return()=>{active=false;controller.abort();};
+ },[runId]);
+ if(!normalized||!onOpenResult)return null;
+ return <div className="ac-step-preview"><RLDiffusionSummary result={normalized} onOpen={()=>onOpenResult({model:'rl-diffusion',result:normalized})}/></div>;
+}
 
 // Tool results the model never answered (stopped turn) get a closing result so the history stays valid.
 // A card still waiting for the person (`pending`) keeps the results of the calls that already ran.
@@ -269,6 +292,8 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
  // RL-Diffusion runs only on Compute Canada; the server enforces the same rule.
  const remote=ownerMode&&cc?.available===true&&['rl-diffusion-sampling','resource-rl-diffusion-sampling'].includes(chat?.agentId||agent?.id);
  const canResearch=researchAvailable&&Boolean(chat?.isDraft)&&!researchActive&&!ownerSending&&!pendingPlan;
+ const rlReady=remote?cc?.ready===true&&ownerAlgorithmStatus?.ready!==false:ownerAlgorithmStatus?.ready===true;
+ const rlHintReason=remote?(cc?.reason||ownerAlgorithmStatus?.reason||(language==='zh'?'Compute Canada 尚未就绪。':'Compute Canada is not ready.')):(ownerAlgorithmStatus?.reason||(language==='zh'?'RL-Diffusion 本地运行时尚未就绪。':'RL-Diffusion local runtime is not ready.'));
  // The connection can change in Settings while a chat is open, so re-read readiness when this chat targets the cluster.
  useEffect(()=>{if(remote)void chats.refreshStatus?.();},[remote,pendingPlan?.turnId]);
  const canSend=ownerMode?canResearch&&Boolean(draft.trim())&&!selecting:Boolean(draft.trim()||attached.length||uploads.length)&&!uploadBusy;
@@ -445,7 +470,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
    {displayMessages.map(m=>m.role==='user'?<div key={m.index} className="ac-msg user"><div className="ac-bubble"><ChatAttachments uploads={m.uploads?.map(meta=>({meta}))}/><AttachedNote text={m.content}/>{splitAttachment(m.content).body&&<div>{splitAttachment(m.content).body}</div>}{desktop&&<MessageTime value={current.messageTimes?.[m.index]}/>}</div></div>
     :<div key={m.index} className="ac-msg agent">{assistantParts(m.content).map((b,j)=>b.type==='text'?<Markdown key={j} text={b.text}/>
      :b.type==='tools'?<ToolSteps key={j} calls={b.calls} tools={current.tools} results={results} desktop={desktop} pendingId={!busy&&current.pending?.id} onAnswer={answer} onOpenResult={setResultPanel} onJobEvent={jobEvent}/>
-     :b.type==='mcp_tool_use'?<McpCard key={j} block={b} result={m.content.find(x=>x.type==='mcp_tool_result'&&x.tool_use_id===b.id)}/>:null)}{desktop&&<MessageTime value={current.messageTimes?.[m.index]}/>}</div>)}
+     :b.type==='mcp_tool_use'?<McpCard key={j} block={b} result={m.content.find(x=>x.type==='mcp_tool_result'&&x.tool_use_id===b.id)}/>:null)}{ownerMode&&current.turnRuns?.[String(m.index)]?.algorithmId==='rl_diffusion'&&current.turnRuns[String(m.index)].state==='complete'&&current.turnRuns[String(m.index)].runId&&<OwnerRLDiffusionResultCard runId={current.turnRuns[String(m.index)].runId} onOpenResult={setResultPanel}/>}{desktop&&<MessageTime value={current.messageTimes?.[m.index]}/>}</div>)}
    {(live||stopped)&&<div className="ac-msg agent"><Markdown text={live||stopped}/>{stopped&&<small className="ac-stopped">{t('Stopped')}</small>}</div>}
    {pendingPlan&&<div className="ac-msg agent ac-plan-confirm" role="group" aria-label={language==='zh'?'确认运行计划':'Confirm the run plan'} style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8}}>
     <Button icon="ArrowUpRight" disabled={ownerSending||cc?.ready!==true} onClick={()=>resolvePlan('confirm')}>{language==='zh'?'提交到 Compute Canada':'Submit to Compute Canada'}</Button>
@@ -467,6 +492,8 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
     <textarea ref={input} value={draft} rows={1} readOnly={selecting||(ownerMode&&!canEditDraft&&!canResearch)||uploadBusy} placeholder={ownerMode?(canResearch?(t('Send a message…')):pendingPlan?(language==='zh'?'请先确认或取消上方的计划':'Confirm or cancel the plan above'):researchActive?(language==='zh'?'研究运行进行中…':'Research run in progress…'):canEditDraft?(researchAvailable?(language==='zh'?'先保存 Agent 选择，再提交研究请求':'Save the agent selection, then submit a research request'):(language==='zh'?'编写研究请求草稿（不会提交）':'Draft a research request (not submitted)')):(language==='zh'?'历史对话':'Historical conversation')):direct?t('Send a message…'):language==='zh'?`问 ${agent.name} 一个问题`:`Ask ${agent.name} a question`} aria-label={t('Message')} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!ownerMode||canSend)send(draft);}}}/>
     {!ownerMode&&provider&&!providerReady&&!needsFirstKey&&<p className="ac-key-hint"><Icon name="ShieldLock" size={15}/>{t(provider==='openai'?openAIStatusMessage:'Add your Anthropic API key to start chatting.')} <button type="button" className="text-button accent" onClick={openSettings}>{t(provider==='openai'?'Chat settings':'Add API key')}</button></p>}
     {ownerMode&&!direct&&ownerAlgorithm==='mac_amp'&&ownerAlgorithmStatus&&!ownerAlgorithmStatus.ready&&<p className="ac-key-hint"><Icon name="ShieldLock" size={15}/>{ownerAlgorithmStatus.reason||(language==='zh'?'MAC-AMP 本地服务尚未连接。':'MAC-AMP local service is not connected.')} <button type="button" className="text-button accent" onClick={()=>navigate('settings')}>{language==='zh'?'前往设置连接 MAC-AMP':'Connect MAC-AMP in Settings'}</button></p>}
+    {ownerMode&&!direct&&ownerAlgorithm==='rl_diffusion'&&chats.status?.nativeExecution===true&&!rlReady&&<p className="ac-key-hint"><Icon name="Server" size={15}/>{rlHintReason}{remote&&<> <button type="button" className="text-button accent" onClick={()=>navigate(computeCanadaRoute)}>{language==='zh'?'前往 Compute Canada 设置':'Open Compute Canada settings'}</button></>}</p>}
+    {ownerMode&&!direct&&ownerAlgorithm==='rl_diffusion'&&chats.status?.nativeExecution===true&&rlReady&&!researchAvailable&&<p className="ac-key-hint"><Icon name="ShieldLock" size={15}/>{language==='zh'?'后端尚未配置 OPENAI_API_KEY（根目录 .env），暂时无法解析研究请求。':'OPENAI_API_KEY is not configured in the server .env, so research requests cannot be interpreted yet.'}</p>}
     {ownerMode&&!direct&&!ownerAlgorithm&&<p className="ac-key-hint"><Icon name="InfoCircle" size={15}/>{language==='zh'?'此 Agent 尚未连接本地运行时。请选择 RL-Diffusion Agent 或 MAC-AMP Agent。':'This agent is not connected to a local runtime. Choose RL-Diffusion Agent or MAC-AMP Agent.'}</p>}
     {uploadError&&<p className="ac-error ac-upload-error" role="alert">{uploadError}</p>}
     <div className="ac-input-toolbar">
@@ -475,7 +502,7 @@ function ChatView({direct,desktop,agent:savedAgent,agents,initialDraft,onDraftCo
       <ChatContextPicker direct={direct} agent={agent} agents={agents} disabled={(ownerMode&&!canEditDraft)||selecting||busy||uploadBusy||current.messages.length>0}
        onSelect={(id,template)=>onSelectAgent(id,{text:draft,attached,uploads},template,ownerMode?chat:null)} onBuild={buildFromTemplate}/>
       {ownerMode&&canEditDraft&&!direct&&!chat&&<Button primary disabled={selecting} onClick={()=>onSelectAgent(agent.id,{text:draft},null)}>{language==='zh'?'保存 Agent 选择':'Save agent selection'}</Button>}
-      {ownerMode?<span className="ac-selected-model">{remote?(researchAvailable?'Compute Canada (Nibi)':(language==='zh'?'算法执行不可用':'Execution unavailable')):!direct&&ownerAlgorithm&&ownerAlgorithmStatus?(ownerAlgorithmStatus.ready?(language==='zh'?'本地原生执行':'Local native execution'):ownerAlgorithm==='mac_amp'?(language==='zh'?'MAC-AMP 未连接':'MAC-AMP not connected'):(language==='zh'?'运行时未就绪':'Runtime not ready')):!direct&&!ownerAlgorithm?(language==='zh'?'未连接运行时':'Agent not connected'):researchAvailable?(language==='zh'?'本地原生执行':'Local native execution'):(language==='zh'?'算法执行不可用':'Execution unavailable')}</span>:needsFirstKey?<button type="button" className="ac-key-setup" onClick={openSettings}><Icon name="ShieldLock" size={15}/>{t('Configure API keys')}</button>:canChooseModel?<ComposerPicker
+      {ownerMode?<span className="ac-selected-model">{remote?(rlReady?(researchAvailable?'Compute Canada (Nibi)':(language==='zh'?'需要 OpenAI 密钥':'OpenAI key required')):(language==='zh'?'Compute Canada 未就绪':'Compute Canada not ready')):!direct&&ownerAlgorithm&&ownerAlgorithmStatus?(ownerAlgorithmStatus.ready?(language==='zh'?'本地原生执行':'Local native execution'):ownerAlgorithm==='mac_amp'?(language==='zh'?'MAC-AMP 未连接':'MAC-AMP not connected'):(language==='zh'?'运行时未就绪':'Runtime not ready')):!direct&&!ownerAlgorithm?(language==='zh'?'未连接运行时':'Agent not connected'):researchAvailable?(language==='zh'?'本地原生执行':'Local native execution'):(language==='zh'?'算法执行不可用':'Execution unavailable')}</span>:needsFirstKey?<button type="button" className="ac-key-setup" onClick={openSettings}><Icon name="ShieldLock" size={15}/>{t('Configure API keys')}</button>:canChooseModel?<ComposerPicker
        buttonRef={modelSelect} label={t('Language model')} value={modelChoice?.name||(model?`${model} · ${t('Unavailable')}`:t('Choose model'))}
        groups={modelGroups.map(group=>({label:group.label,items:group.models}))} selected={model} disabled={busy||uploadBusy} onSelect={item=>chooseModel(item.id)}/>:<span className="ac-selected-model">{model}</span>}
      </div>

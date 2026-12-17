@@ -20,15 +20,41 @@ export async function readOwnerResourceStatus(fetcher = globalThis.fetch, signal
   return result;
 }
 
-export function ownerCatalogLabel(modelId, snapshot, language) {
+function runtimeSuffix(modelId, runtimeStatus, zh) {
+  if (!runtimeStatus || runtimeStatus.nativeExecution !== true) {
+    return zh ? '运行未连接' : 'Runtime not connected';
+  }
+  if (modelId === 'rl-diffusion') {
+    const algo = runtimeStatus.algorithms?.rl_diffusion;
+    const cc = runtimeStatus.computeCanada;
+    if (cc?.available === true || algo?.execution === 'compute_canada') {
+      const ready = cc?.ready === true && algo?.ready !== false;
+      return ready
+        ? (zh ? 'Compute Canada (Nibi) 已就绪' : 'Ready on Compute Canada (Nibi)')
+        : (zh ? '需要配置 Compute Canada' : 'Compute Canada setup needed');
+    }
+    return algo?.ready === true
+      ? (zh ? '本地运行时已就绪' : 'Local runtime ready')
+      : (zh ? '本地运行时未就绪' : 'Local runtime not ready');
+  }
+  if (modelId === 'mac-amp') {
+    return runtimeStatus.algorithms?.mac_amp?.ready === true
+      ? (zh ? 'MAC-AMP 已连接' : 'MAC-AMP connected')
+      : (zh ? 'MAC-AMP 未连接' : 'MAC-AMP not connected');
+  }
+  return zh ? '运行未连接' : 'Runtime not connected';
+}
+
+export function ownerCatalogLabel(modelId, snapshot, language, runtimeStatus = snapshot?.runtimeStatus) {
   const zh = language === 'zh';
   const id = OWNER_IDS.get(modelId);
-  if (!id) return zh ? '仅目录资料 · 运行未连接' : 'Catalog reference · Runtime not connected';
+  const suffix = runtimeSuffix(modelId, runtimeStatus, zh);
+  if (!id) return zh ? `仅目录资料 · ${suffix}` : `Catalog reference · ${suffix}`;
   if (snapshot.phase === 'loading') return zh ? '正在读取本地状态…' : 'Reading local status…';
   if (snapshot.phase !== 'ready' || !snapshot.entries?.has(id)) {
-    return zh ? '本地状态未知 · 运行未连接' : 'Local status unknown · Runtime not connected';
+    return zh ? `本地状态未知 · ${suffix}` : `Local status unknown · ${suffix}`;
   }
   return snapshot.entries.get(id)
-    ? (zh ? '检测到本地目录 · 运行未连接' : 'Local directory detected · Runtime not connected')
-    : (zh ? '未检测到已知目录 · 运行未连接' : 'Known directory not detected · Runtime not connected');
+    ? (zh ? `检测到本地目录 · ${suffix}` : `Local directory detected · ${suffix}`)
+    : (zh ? `未检测到已知目录 · ${suffix}` : `Known directory not detected · ${suffix}`);
 }

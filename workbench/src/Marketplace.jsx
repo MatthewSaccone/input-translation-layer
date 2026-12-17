@@ -26,7 +26,7 @@ import {ownerMode,useOwnerResourceStatus} from './useOwnerResourceStatus.js';
 import {ownerCatalogLabel} from './ownerResourceStatus.js';
 import './marketplace.css';
 
-const clusterAvailable = nativeCluster || desktopPreview;
+const clusterAvailable = nativeCluster || desktopPreview || ownerMode;
 
 const CATEGORIES = [
   ['all', '全部资源', 'All resources'],

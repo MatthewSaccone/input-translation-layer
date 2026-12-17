@@ -58,10 +58,15 @@ def _annotate(db,chats):
     where={r[0]:r[1] for r in db.execute('SELECT chat_id,execution FROM chat_execution')}
     plans={r[0]:{'turnId':r[1],'execution':r[2],'digest':r[3]} for r in db.execute(
         "SELECT t.chat_id,t.turn_id,p.execution,p.digest FROM research_turns t JOIN research_plans p ON p.chat_id=t.chat_id AND p.turn_id=t.turn_id WHERE t.state='awaiting_confirmation'")}
+    runs={}
+    for cid,turn_id,run_id,algorithm_id,state,msg_idx in db.execute(
+        "SELECT chat_id,turn_id,run_id,algorithm_id,state,message_index FROM research_turns WHERE run_id IS NOT NULL"):
+        runs.setdefault(cid,{})[str(msg_idx)]={'turnId':turn_id,'runId':run_id,'algorithmId':algorithm_id,'state':state}
     for chat in chats:
         if chat['id'] in active:chat['runActive']=True
         if chat.get('isDraft'):chat['execution']=where.get(chat['id'],'local')
         if chat['id'] in plans:chat['pendingPlan']=plans[chat['id']]
+        if chat['id'] in runs:chat['turnRuns']=runs[chat['id']]
     return chats
 
 

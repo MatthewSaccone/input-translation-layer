@@ -12,6 +12,7 @@ import './model-settings.css';
 import {LocalReviewSummary} from './LocalReviewSummary';
 import {OwnerResourceInventory} from './OwnerResourceInventory.jsx';
 import {MacAmpConnection} from './MacAmpConnection.js';
+import {RlDiffusionConnection} from './RlDiffusionConnection.jsx';
 import {PersonalProviderKeys} from './PersonalProviderKeys.jsx';
 
 export function ApiKeyField({provider,label,onSaved}) {
@@ -66,6 +67,7 @@ export function ModelSettings({embedded = false}) {
   if(ownerMode)return <section className={embedded?'model-settings':'page-pad model-settings'} aria-labelledby={embedded?undefined:'model-settings-title'}>
     {!embedded&&<h1 id="model-settings-title">{t('Model API keys')}</h1>}
     <PersonalProviderKeys/>
+    <RlDiffusionConnection/>
     <MacAmpConnection/>
     <OwnerResourceInventory/>
   </section>;

@@ -4,6 +4,7 @@ import './compute-canada.css';
 
 import {desktopPreview} from './desktopPreview';
 import {clusterRequest as request, nativeCluster} from './clusterRequest.js';
+import {OWNER_STATUS_EVENT} from './ownerMacAmp.js';
 export {clusterRequest,nativeCluster} from './clusterRequest.js';
 export {desktopPreview};
 export const computeCanadaRoute = 'settings/compute-canada';
@@ -47,7 +48,17 @@ export function ComputeCanadaPanel({language, tab}) {
   const [deleteModel, setDeleteModel] = useState(null);
   const requestVersion = useRef(0);
   const running = useRef(false);
+  const lastStatusSignature = useRef('');
   const online = data !== null && !unavailable;
+
+  function notifyOwnerStatus(next) {
+    const dep = next?.deployments?.find(item => item.id === 'rl-diffusion');
+    const signature = `${next?.connection || ''}|${next?.settings?.allocation || ''}|${dep?.deployed === true}`;
+    if (signature !== lastStatusSignature.current) {
+      lastStatusSignature.current = signature;
+      try { globalThis.dispatchEvent?.(new Event(OWNER_STATUS_EVENT)); } catch { /* ignore */ }
+    }
+  }
 
   useEffect(()=>{
     let disposed = false;
@@ -60,6 +71,7 @@ export function ComputeCanadaPanel({language, tab}) {
         const next = await request({action:'state', language});
         if (!disposed && version === requestVersion.current) {
           setData(next); setUnavailable('');
+          notifyOwnerStatus(next);
         }
       } catch (failure) {
         if (!disposed && version === requestVersion.current) setUnavailable(failure?.status === 401 ? 'unpaired' : 'offline');
@@ -97,6 +109,7 @@ export function ComputeCanadaPanel({language, tab}) {
       }
       const next = await request(body);
       setData(next);
+      notifyOwnerStatus(next);
       if (save) setChanges({});
     } catch (failure) { setError(String(failure?.message ?? failure)); }
     finally { running.current = false; setPending(false); }
@@ -244,7 +257,7 @@ export function ComputeCanadaPanel({language, tab}) {
             {data.lastRefresh&&<small>{copy('Updated', '更新于')} {new Date(data.lastRefresh).toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'})}</small>}
           </div>
         </section>
-        {!jobs.length&&<p className="cc-empty">{copy('No jobs yet. Connect, choose an allocation and submit an H100 diagnostic. Algorithm jobs are not available yet.', '还没有作业。请先连接、选择 Allocation 并提交 H100 诊断作业。算法作业暂不可用。')}</p>}
+        {!jobs.length&&<p className="cc-empty">{copy('No jobs yet. Connect, choose an allocation, and run RL-Diffusion from Agent Chat or submit an H100 diagnostic.', '还没有作业。请先连接、选择 Allocation，然后在 Agent Chat 中运行 RL-Diffusion 或提交 H100 诊断作业。')}</p>}
         {jobs.map(job=><article className="cc-card" key={job.id}>
           <div className="cc-job-header"><h2>{job.summary}</h2><span className="cc-status">{job.label}</span></div>
           <p className="cc-job-detail">#{job.slurmID} · {job.user}@{job.cluster} · {job.gpu} · {job.timeLimit}

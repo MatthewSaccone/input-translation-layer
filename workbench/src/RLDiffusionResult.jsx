@@ -8,6 +8,7 @@ import {Button,Icon} from './App';
 import {useLocale} from './i18n';
 import {useMolecules,StructureImage,Molecule3D,saveFile,round} from './moleculeViews';
 import {chatModelBridge} from './desktopPreview';
+import {readNativeRunSDF} from './ownerRuns.js';
 import {diffusionConformers} from '../science/js/modelResults';
 import './model-result.css';
 
@@ -34,25 +35,33 @@ export function RLDiffusionSummary({result,onOpen}){
 export function RLDiffusionPanel({result,onEditCandidate,editDisabled}){
  const {language}=useLocale(),zh=language==='zh';
  const {rows:drawn,failed,drawing,retry}=useMolecules(result.molecules);
- const run=result.source==='local'?result.raw?.outputPath?.split('/').filter(Boolean).pop():result.source==='cluster'?result.runId:'';
- const needsFile=Boolean(run&&result.molecules.some(row=>!row.molblock));
+ const ownerRunId=result.raw?.ownerRunId||'';
+ const run=ownerRunId||(result.source==='local'?result.raw?.outputPath?.split('/').filter(Boolean).pop():result.source==='cluster'?result.runId:'');
+ const canLoadOwnerSdf=Boolean(ownerRunId&&result.raw?.hasSdf!==false);
+ const needsFile=Boolean(run&&result.molecules.some(row=>!row.molblock)&&(!ownerRunId||canLoadOwnerSdf));
  const [attempt,setAttempt]=useState(0),[file,setFile]=useState(null);
  useEffect(()=>{
   if(!needsFile)return;
   let active=true;
+  const controller=new AbortController();
   async function load(){
    try{
-    const bridge=chatModelBridge();
-    if(!bridge)throw new Error('Desktop unavailable');
-    const sdf=await bridge.postMessage({action:'resultSDF',model:'rl-diffusion',run});
+    let sdf='';
+    if(ownerRunId){
+     sdf=await readNativeRunSDF(ownerRunId,globalThis.fetch,controller.signal);
+    }else{
+     const bridge=chatModelBridge();
+     if(!bridge)throw new Error('Desktop unavailable');
+     sdf=await bridge.postMessage({action:'resultSDF',model:'rl-diffusion',run});
+    }
     const conformers=diffusionConformers(sdf);
     if(active)setFile({run,conformers});
    }catch{if(active)setFile({run,error:true});}
   }
   setFile(null);
   load();
-  return ()=>{active=false;};
- },[needsFile,run,attempt]);
+  return ()=>{active=false;controller.abort();};
+ },[needsFile,ownerRunId,run,attempt]);
  const rows=useMemo(()=>drawn.map(row=>{
   const entry=file?.run===run?file?.conformers?.get(row.sampleIndex):null;
   return !row.molblock&&entry?.smiles===row.smiles?{...row,molblock:entry.molblock}:row;
@@ -87,7 +96,7 @@ export function RLDiffusionPanel({result,onEditCandidate,editDisabled}){
     {zh?'用 MOSA 编辑':'Edit with MOSA'}
    </Button></div>}
    {!current.molblock&&<p className="mr-note">{needsFile&&file?.run!==run?(zh?'正在读取本次采样的三维坐标…':'Loading coordinates from this run…')
-    :needsFile&&file?.error?<>{zh?'暂时无法从桌面版读取三维坐标。':'Could not read coordinates from the desktop app.'} <button type="button" className="mr-link" onClick={()=>setAttempt(n=>n+1)}>{zh?'重试':'Retry'}</button></>
+    :needsFile&&file?.error?<>{ownerRunId?(zh?'暂时无法读取本次运行的三维坐标。':'Could not load 3D coordinates for this run.'):(zh?'暂时无法从桌面版读取三维坐标。':'Could not read coordinates from the desktop app.')} <button type="button" className="mr-link" onClick={()=>setAttempt(n=>n+1)}>{zh?'重试':'Retry'}</button></>
     :(zh?'这份结果没有该分子的三维坐标，只能查看 2D 结构。':'This result has no 3D coordinates for this molecule. Only its 2D structure is available.')}</p>}
    {current.values&&<dl className="mr-values">{Object.entries(current.values).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{round(value,2)}</dd></div>)}</dl>}
    {Object.keys(current.metrics||{}).length>0&&<dl className="mr-values runner">{Object.entries(current.metrics).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{round(value,2)}</dd></div>)}</dl>}

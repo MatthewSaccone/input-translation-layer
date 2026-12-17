@@ -1,8 +1,8 @@
-"""Application-wide Compute Canada session for the local workbench (Nibi, diagnostic jobs only).
+"""Application-wide Compute Canada session for the local workbench (Nibi).
 
 One authenticated SSH session is owned by this object, i.e. by the backend process, not by any window.
 Credentials (key passphrase, Duo answers) are passed straight to the SSH transport and never stored,
-logged or returned in state. No algorithm is deployed or dispatched from here.
+logged or returned in state. Supports H100 diagnostics and verified RL-Diffusion deployment/runs.
 """
 import os
 import re
@@ -128,7 +128,7 @@ class ClusterService:
         names = {job: rd.MODELS[m]['name'] for m, job in self.db.execute('SELECT model,job FROM cluster_deployments WHERE owner=? AND job IS NOT NULL', (self._owner(),)) if m in rd.MODELS}
         labels = {job: label for job, label in self.db.execute('SELECT job,label FROM cluster_job_labels WHERE owner=?', (self._owner(),))}
         return [{'id': j, 'summary': labels.get(j) or (('Deploy ' + names[j]) if j in names else 'H100 diagnostic'), 'label': s, 'state': s, 'slurmID': j, 'user': self.settings['username'], 'cluster': 'nibi',
-                 'gpu': 'H100', 'timeLimit': '' if j in labels else '00:05:00', 'elapsed': '', 'reason': d if s not in ('COMPLETED',) else '', 'finished': s in TERMINAL,
+                 'gpu': 'H100', 'timeLimit': '03:00:00' if j in labels else ('00:30:00' if j in names else '00:05:00'), 'elapsed': '', 'reason': d if s not in ('COMPLETED',) else '', 'finished': s in TERMINAL,
                  'currentAccount': mine, 'hasResult': False, 'candidates': 0, 'submitted': sub, 'allocation': acct} for j, acct, sub, s, d in rows]
 
     def state(self):
@@ -385,9 +385,9 @@ class ClusterService:
                 if ssh_dead(self.ssh): self.connection = 'disconnected'
             raise ClusterError(self._safe(exc) if isinstance(exc, (RuntimeError, ValueError, TimeoutError, rd.DeployError)) else 'The cluster operation failed.')
         finally:
+            self.op_lock.release()
             with self.mutex:
                 self.busy = ''
-            self.op_lock.release()
 
     def _slurm(self, ssh):
         s = self.settings
@@ -494,9 +494,9 @@ class ClusterService:
         except BaseException as exc:
             self._set_dep(model, 'FAILED', 'Deployment did not start: ' + self._safe(exc))
         finally:
+            self.op_lock.release()
             with self.mutex:
                 self.busy = ''
-            self.op_lock.release()
 
     def _sync_deployments(self, ssh):
         for model, r in self._records().items():
@@ -572,7 +572,7 @@ class ClusterService:
 
     def register_run_job(self, job, label, log_path):
         with self.mutex:
-            self.db.execute('INSERT OR REPLACE INTO cluster_jobs VALUES (?,?,?,?,?,?)', (self._owner(), job, self.settings['allocation'], datetime.now(timezone.utc).isoformat(), 'PENDING', 'Submitted'))
+            self.db.execute('INSERT OR IGNORE INTO cluster_jobs VALUES (?,?,?,?,?,?)', (self._owner(), job, self.settings['allocation'], datetime.now(timezone.utc).isoformat(), 'PENDING', 'Submitted'))
             self.db.execute('INSERT OR REPLACE INTO cluster_job_labels VALUES (?,?,?,?)', (self._owner(), job, label, log_path))
             self.db.commit()
 
