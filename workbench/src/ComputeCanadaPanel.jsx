@@ -176,7 +176,7 @@ export function ComputeCanadaPanel({language, tab}) {
             {field('username')}
             <label className="cc-field"><span>{copy('Cluster', '集群')}</span>
               <select value={settings.clusterID} disabled={blocked} onChange={event=>change('clusterID',event.target.value)}>
-                {data.clusters.map(({id,gpu})=><option value={id} key={id}>{id} · {gpu.toUpperCase()}</option>)}
+                {data.clusters.map(({id,name,gpu,backup})=><option value={id} key={id}>{(name||id)} · {gpu.toUpperCase()}{backup?' (backup, opportunistic)':''}</option>)}
                 <option value="other">{copy('Other host', '其他主机')}</option>
               </select>
             </label>

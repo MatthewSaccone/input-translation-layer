@@ -22,14 +22,23 @@ class SSHSession:
                 if instructions: print(instructions)
                 return [input(q) if echo else getpass.getpass(q) for q,echo in questions]
             if key:
-                try: private = paramiko.PKey.from_path(Path(key))
-                except paramiko.PasswordRequiredException:
-                    private = paramiko.PKey.from_path(Path(key),passphrase=prompts('', '', [('Key passphrase: ', False)])[0])
-                methods=t.auth_publickey(profile.username,private)
-                if not t.is_authenticated() and 'keyboard-interactive' in methods:
-                    t.auth_interactive(profile.username,prompts)
+                try:
+                    try: private = paramiko.PKey.from_path(Path(key))
+                    except paramiko.PasswordRequiredException:
+                        private = paramiko.PKey.from_path(Path(key),passphrase=prompts('', '', [('Key passphrase: ', False)])[0])
+                except paramiko.SSHException:
+                    raise RuntimeError('Could not read the SSH key file (wrong passphrase, or a key format Paramiko cannot read). Duo is not asked until the key works.') from None
+                try: methods=t.auth_publickey(profile.username,private)
+                except paramiko.AuthenticationException:
+                    raise RuntimeError('The cluster rejected your SSH key, so no Duo request was sent. Check the username and that this key\'s public half is registered in your Alliance account (CCDB).') from None
+                if not t.is_authenticated() and 'keyboard-interactive' not in methods:
+                    raise RuntimeError('The cluster accepted the key but offered no Duo/interactive step (allowed: ' + ', '.join(methods) + ').')
+                if not t.is_authenticated():
+                    try: t.auth_interactive(profile.username,prompts)
+                    except paramiko.AuthenticationException:
+                        raise RuntimeError('The Duo step failed or was denied. Approve the push on your phone, or enter a passcode.') from None
             else:
-                t.auth_interactive(profile.username,prompts)
+                raise RuntimeError('No SSH key was given. Alliance clusters need your key first; the Duo request only follows a successful key login.')
             if not t.is_authenticated(): raise RuntimeError('SSH authentication incomplete')
             t.set_keepalive(30)
         except BaseException:

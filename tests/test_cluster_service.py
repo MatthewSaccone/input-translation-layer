@@ -117,6 +117,15 @@ def test_missing_key_file_and_failure_message(tmp_path):
     assert 'not found' in st['failure']
 
 
+def test_blank_key_uses_standard_key_and_never_falls_back(tmp_path, monkeypatch):
+    home = tmp_path / 'home'; (home / '.ssh').mkdir(parents=True)
+    monkeypatch.setattr('pathlib.Path.home', lambda: home)
+    with pytest.raises(ClusterError, match='No SSH key found'): ClusterService._key_file('')
+    (home / '.ssh' / 'id_rsa').write_text('x'); (home / '.ssh' / 'id_ed25519').write_text('y')
+    assert ClusterService._key_file('').endswith('id_ed25519')
+    assert ClusterService._key_file(str(home / '.ssh' / 'id_rsa')).endswith('id_rsa')
+
+
 def test_connection_loss_is_reported(tmp_path):
     svc = make(tmp_path); connect(svc)
     svc.ssh.transport.alive = False

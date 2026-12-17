@@ -19,8 +19,17 @@ from core.execution.hpc import Profile, SlurmDiagnostic
 from core.execution import remote_deploy as rd
 import shlex
 
-HOST = 'nibi.alliancecan.ca'
-CLUSTERS = [{'id': 'nibi', 'host': HOST, 'gpu': 'h100'}]
+# Nibi is the primary cluster (the rrg-hup GPU allocation). Fir and Rorqual are explicit backups: the person picks
+# them in Settings; the app never switches cluster by itself. gres/partition/session_gpu are what the job requests.
+CLUSTERS = [
+    {'id': 'nibi', 'name': 'Nibi', 'host': 'nibi.alliancecan.ca', 'gpu': 'h100', 'gres': 'h100:1', 'partition': 'gpubase_bygpu_b1',
+     'session_gpu': 'nvidia_h100_80gb_hbm3_1g.10gb', 'autoSession': True, 'backup': False},
+    {'id': 'fir', 'name': 'Fir', 'host': 'fir.alliancecan.ca', 'gpu': 'h100', 'gres': 'h100:1', 'partition': '',
+     'session_gpu': 'h100', 'autoSession': False, 'backup': True},
+    {'id': 'rorqual', 'name': 'Rorqual', 'host': 'rorqual.alliancecan.ca', 'gpu': 'h100', 'gres': 'h100:1', 'partition': '',
+     'session_gpu': 'h100', 'autoSession': False, 'backup': True},
+]
+HOST = CLUSTERS[0]['host']  # default / backwards compatible name
 TERMINAL = {'COMPLETED', 'FAILED', 'CANCELLED', 'TIMEOUT', 'OUT_OF_MEMORY', 'NODE_FAIL', 'PREEMPTED', 'BOOT_FAIL', 'DEADLINE', 'REVOKED'}
 USERNAME = re.compile(r'^[a-z_][a-z0-9_.-]{0,31}$')
 ALLOCATION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
@@ -100,10 +109,14 @@ class ClusterService:
         if not isinstance(changes, dict) or set(changes) - set(SETTING_KEYS) or any(not isinstance(v, str) for v in changes.values()):
             raise ClusterError('Invalid settings')
         new = {**self.settings, **{k: v.strip() for k, v in changes.items()}}
-        if new['clusterID'] not in ('nibi', 'other'):
+        known = {c['id']: c for c in CLUSTERS}
+        if new['clusterID'] == 'other':
+            match = [c for c in CLUSTERS if c['host'] == new['customHost'].lower()]
+            if not match:
+                raise ClusterError('Supported clusters: ' + ', '.join(c['host'] for c in CLUSTERS) + '.')
+            new['clusterID'] = match[0]['id']
+        if new['clusterID'] not in known:
             raise ClusterError('Unknown cluster')
-        if new['clusterID'] == 'other' and new['customHost'].lower() != HOST:
-            raise ClusterError('Only Nibi (' + HOST + ') is supported by this build.')
         if new['username'] and not USERNAME.match(new['username']):
             raise ClusterError('Invalid username')
         if new['allocation'] and not ALLOCATION.match(new['allocation']):
@@ -111,6 +124,10 @@ class ClusterService:
         if len(new['keyPath']) > 512 or len(new['root']) > 256 or len(new['modules']) > 256 or len(new['customHost']) > 253:
             raise ClusterError('A setting is too long')
         identity_changed = (new['username'], new['clusterID']) != (self.settings['username'], self.settings['clusterID'])
+        if new['clusterID'] != self.settings['clusterID'] and self.connection == 'connecting':
+            raise ClusterError('Cancel the connection attempt before switching cluster.')
+        if new['clusterID'] != self.settings['clusterID']:
+            new['allocation'] = ''  # allocations belong to one cluster's accounts; choose again
         if identity_changed and self.connection == 'connected':
             raise ClusterError('Disconnect before changing the account.')
         if identity_changed:
@@ -119,16 +136,25 @@ class ClusterService:
         self._save()
 
     # ----- state for the panel
+    @property
+    def cluster(self):
+        return next((c for c in CLUSTERS if c['id'] == self.settings['clusterID']), CLUSTERS[0])
+
+    @property
+    def host(self):
+        return self.cluster['host']
+
     def _owner(self):
-        return HOST + '|' + self.settings['username']
+        # Jobs, deployments and labels are stored per cluster, so a backup cluster never shows Nibi's state.
+        return self.host + '|' + self.settings['username']
 
     def _jobs(self):
         rows = self.db.execute('SELECT job,account,submitted,state,detail FROM cluster_jobs WHERE owner=? ORDER BY submitted DESC', (self._owner(),)).fetchall()
         mine = self.connection == 'connected' and self.connected_user == self.settings['username']
         names = {job: rd.MODELS[m]['name'] for m, job in self.db.execute('SELECT model,job FROM cluster_deployments WHERE owner=? AND job IS NOT NULL', (self._owner(),)) if m in rd.MODELS}
         labels = {job: label for job, label in self.db.execute('SELECT job,label FROM cluster_job_labels WHERE owner=?', (self._owner(),))}
-        return [{'id': j, 'summary': labels.get(j) or (('Deploy ' + names[j]) if j in names else 'H100 diagnostic'), 'label': s, 'state': s, 'slurmID': j, 'user': self.settings['username'], 'cluster': 'nibi',
-                 'gpu': 'H100', 'timeLimit': '' if j in labels else '00:05:00', 'elapsed': '', 'reason': d if s not in ('COMPLETED',) else '', 'finished': s in TERMINAL,
+        return [{'id': j, 'summary': labels.get(j) or (('Deploy ' + names[j]) if j in names else 'H100 diagnostic'), 'label': s, 'state': s, 'slurmID': j, 'user': self.settings['username'], 'cluster': self.cluster['id'],
+                 'gpu': self.cluster['gpu'].upper(), 'timeLimit': '' if j in labels else '00:05:00', 'elapsed': '', 'reason': d if s not in ('COMPLETED',) else '', 'finished': s in TERMINAL,
                  'currentAccount': mine, 'hasResult': False, 'candidates': 0, 'submitted': sub, 'allocation': acct} for j, acct, sub, s, d in rows]
 
     def state(self):
@@ -136,7 +162,7 @@ class ClusterService:
             s = dict(self.settings)
             return {
                 'settings': s, 'clusters': CLUSTERS, 'connection': self.connection, 'failure': self.failure,
-                'destination': (s['username'] + '@' + HOST) if s['username'] else '',
+                'destination': (s['username'] + '@' + self.host) if s['username'] else '',
                 'allocationChoices': list(self.allocations), 'allocationsLoading': False,
                 'allocationsLoaded': self.allocations_loaded, 'allocationError': self.allocation_error,
                 'jobs': self._jobs(), 'busy': self.busy, 'canStopDeployment': False, 'message': self.message, 'log': self.log,
@@ -250,10 +276,8 @@ class ClusterService:
     def _connect(self, gen, username, key):
         ssh = None
         try:
-            profile = SimpleNamespace(host=HOST, username=username)
-            key_file = os.path.expanduser(key) if key else None
-            if key_file and not Path(key_file).is_file():
-                raise ClusterError('SSH key file not found: ' + key)
+            profile = SimpleNamespace(host=self.host, username=username)
+            key_file = self._key_file(key)
             ssh = self.ssh_factory(profile, self.known_hosts, key_file, lambda t, i, q: self._ask(gen, t, i, q))
             identity = ssh.run('hostname; whoami').strip().splitlines()
             if not identity or identity[-1] != username:
@@ -262,7 +286,7 @@ class ClusterService:
                 if gen != self.generation:
                     raise ClusterError('cancelled')
                 self.ssh, self.connection, self.connected_user = ssh, 'connected', username
-                self.message = 'Connected to ' + HOST + '.'
+                self.message = 'Connected to ' + self.host + '.'
                 ssh = None
             self._read_env()
             self._load_allocations()
@@ -281,6 +305,20 @@ class ClusterService:
                 try: ssh.close()
                 except Exception: pass
 
+    @staticmethod
+    def _key_file(key):
+        """The key to log in with. A blank field means the standard OpenSSH key; it never falls back to a password."""
+        if key:
+            path = os.path.expanduser(key)
+            if not Path(path).is_file():
+                raise ClusterError('SSH key file not found: ' + key)
+            return path
+        for name in ('id_ed25519', 'id_ecdsa', 'id_rsa'):
+            candidate = Path.home() / '.ssh' / name
+            if candidate.is_file():
+                return str(candidate)
+        raise ClusterError('No SSH key found in ~/.ssh. Enter the path of your Alliance key in the SSH key file field.')
+
     def _after_connect(self):
         try:
             note = self.on_connected()
@@ -288,7 +326,7 @@ class ClusterService:
             note = 'The GPU session did not start: ' + self._safe(exc)
         if note:
             with self.mutex:
-                self.message = 'Connected to ' + HOST + '. ' + note
+                self.message = 'Connected to ' + self.host + '. ' + note
 
     def _read_env(self):
         try:
@@ -479,7 +517,7 @@ class ClusterService:
                 ssh.upload(path, mdir + '/' + rel)
             script = rd.deploy_script(mdir, rd.parse_modules(self.settings['modules']), expected)
             ssh.upload_bytes(script.encode(), mdir + '/deploy.sh')
-            args = ['sbatch', '--parsable', '--account=' + self.settings['allocation'], '--partition=gpubase_bygpu_b1', '--gpus=h100:1',
+            args = ['sbatch', '--parsable', '--account=' + self.settings['allocation'], *(['--partition=' + self.cluster['partition']] if self.cluster['partition'] else []), '--gpus=' + self.cluster['gres'],
                     '--cpus-per-task=4', '--mem=16G', '--time=00:30:00', '--job-name=hulab-deploy-' + model, '--chdir=' + mdir,
                     '--output=' + mdir + '/deploy-%j.out', mdir + '/deploy.sh']
             out = ssh.run(shlex.join(args)).strip()
@@ -548,7 +586,7 @@ class ClusterService:
             return {'ready': False, 'allocation': '', 'reason': 'No allocation is saved. Choose one in Settings \u2192 Compute Canada and press Save settings.'}
         rec = self._records().get(model)
         if not rec or rec['state'] != 'DEPLOYED':
-            return {'ready': False, 'allocation': s['allocation'], 'reason': rd.MODELS[model]['name'] + ' is not deployed on Nibi. In Settings \u2192 Compute Canada press Deploy, wait for the job, then press Check deployments.'}
+            return {'ready': False, 'allocation': s['allocation'], 'reason': rd.MODELS[model]['name'] + ' is not deployed on ' + self.cluster['name'] + '. In Settings \u2192 Compute Canada press Deploy, wait for the job, then press Check deployments.'}
         return {'ready': True, 'reason': None, 'allocation': s['allocation']}
 
     def run_context(self, model):

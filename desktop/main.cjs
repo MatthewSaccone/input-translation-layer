@@ -46,6 +46,8 @@ function createWindow() {
   window.webContents.on('will-attach-webview',e=>e.preventDefault());
   window.on('page-title-updated',e=>e.preventDefault());
   window.on('closed',()=>{window=null;});
+  // Ctrl+, opens the Compute Canada window that used to be under the Settings menu.
+  window.webContents.on('before-input-event',(e,input)=>{if(input.type==='keyDown'&&(input.control||input.meta)&&input.key===','){e.preventDefault();openSettings(window,savedRoot());}});
   return window.loadFile(loading);
 }
 async function boot() {
@@ -68,12 +70,8 @@ if(!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',()=>{if(window){if(window.isMinimized())window.restore();window.focus();}});
   app.whenReady().then(async()=>{
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      ...(process.platform==='darwin'?[{role:'appMenu'}]:[]),
-      {label:'File',submenu:[{label:'Forget project folder',click:()=>{try{fs.rmSync(settingsFile(),{force:true});}catch{}dialog.showMessageBox({message:'The folder preference was cleared. Reopen the app to choose a different folder.'});}},{role:'quit'}]},
-      {label:'Settings',submenu:[{label:'Compute Canada…',click:()=>openSettings(window,savedRoot())}]},
-      {role:'editMenu'}, {label:'View',submenu:[{role:'reload'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]}
-    ]));
+    // No menu bar on Windows and Linux. macOS needs one for copy and paste shortcuts.
+    Menu.setApplicationMenu(process.platform==='darwin'?Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]):null);
     try { await boot(); } catch(error) { if(!closing){dialog.showErrorBox(title,error.message);app.quit();} }
   });
   app.on('window-all-closed',()=>app.quit());

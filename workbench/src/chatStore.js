@@ -71,10 +71,17 @@ function writeChats(list) {
 export function blankChat(id, agentId, now = Date.now()) {
   return {id, agentId, title: '', messages: [], tools: {}, createdAt: now, updatedAt: now};
 }
+const FILLER = /^(?:(?:hi|hello|hey|please|can you|could you|would you|help me(?: to)?|i want(?: you)? to|i would like to|i'd like to)\b[\s,!.:]*)+/i;
+function topicTitle(text) {
+  const words = text.replace(/\s+/g, ' ').trim();
+  let title = words.replace(FILLER, '').replace(/^[ ,.!?:]+|[ ,.!?:]+$/g, '') || words;
+  if (title.length > 48) title = title.slice(0, 49).replace(/ [^ ]*$/, '').slice(0, 48).replace(/[ ,.;:]+$/, '') + '…';
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}
 export function chatTitle(chat) {
   if (chat.title) return chat.title;
   const first = chat.messages.find(m => m.role === 'user' && typeof m.content === 'string');
-  return first ? (first.content||first.uploads?.[0]?.name||'').replace(/\s+/g, ' ').slice(0, 60) : '';
+  return first ? topicTitle(first.content||first.uploads?.[0]?.name||'') : '';
 }
 
 export function useChats() {

@@ -38,11 +38,25 @@ def setup(db):
     ''')
 
 
+FILLER=re.compile(r"^(?:(?:hi|hello|hey|please|can you|could you|would you|help me(?: to)?|i want(?: you)? to|i would like to|i'd like to)\b[\s,!.:]*)+",re.I)
+
+
+def topic_title(text):
+    """A short title from the wording of the first request. No model call."""
+    words=' '.join(text.split())
+    title=FILLER.sub('',words).strip(' ,.!?:') or words
+    if len(title)>48:title=(title[:49].rsplit(' ',1)[0] if ' ' in title[:49] else title[:48]).rstrip(' ,.;:')+'…'
+    return title[:1].upper()+title[1:]
+
+
 def view(row):
     cid,rev,created,updated,title,messages,agent_id,agent_name=row
     result={'id':cid,'agentId':agent_id or 'direct','revision':rev,'createdAt':created,'updatedAt':updated,'title':title,'messages':json.loads(messages),'tools':{},'model':'','pending':None}
     if agent_id is not None:
         result.update(isDraft=True,agentName=agent_name)
+    first=next((m['content'] for m in result['messages'] if m.get('role')=='user' and isinstance(m.get('content'),str) and m['content'].strip()),None)
+    # Drafts are stored under the agent name until they have a request to be named after.
+    if first and title==agent_name:result['title']=topic_title(first)
     return result
 
 

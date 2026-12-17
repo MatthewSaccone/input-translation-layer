@@ -169,8 +169,8 @@ class ClusterRunner:
 
     def start_session(self):
         """Queue a GPU session right after connecting, so the queue wait starts before the first request."""
-        if not self.readiness()['ready']:
-            return ''  # not deployed or no allocation: hold no GPU
+        if not self.readiness()['ready'] or not self.service.cluster['autoSession']:
+            return ''  # not deployed, no allocation, or a backup cluster: hold no GPU until a run is confirmed
         ctx = self.service.run_context(MODEL)
         jobs_dir = ctx.root + '/jobs/' + MODEL
         with self.service.ssh_lock:
@@ -189,7 +189,7 @@ class ClusterRunner:
                 return fields[0]
         ssh.run('rm -f -- ' + shlex.quote(jobs_dir + '/.queue') + '/*')  # nothing left over from an ended session
         ssh.upload_bytes(session_script(jobs_dir).encode(), jobs_dir + '/session.sh')
-        args = ['sbatch', '--parsable', '--account=' + allocation, '--gpus=' + SESSION_GPU + ':1', '--cpus-per-task=2',
+        args = ['sbatch', '--parsable', '--account=' + allocation, '--gpus=' + self.service.cluster['session_gpu'] + ':1', '--cpus-per-task=2',
                 '--mem=8G', '--time=' + SESSION_LIMIT, '--job-name=' + SESSION_NAME, '--chdir=' + jobs_dir,
                 '--output=' + jobs_dir + '/session-%j.out', jobs_dir + '/session.sh']
         out = ssh.run(shlex.join(args)).strip()
@@ -223,7 +223,7 @@ class ClusterRunner:
                 text = ''
             ok, detail, _ = rd.verify_marker(text, ctx.expected)
             if not ok:
-                raise ClusterRunError('The Nibi deployment is not usable: ' + detail + ' Deploy again from Settings.')
+                raise ClusterRunError('The ' + self.service.cluster['name'] + ' deployment is not usable: ' + detail + ' Deploy again from Settings.')
             ssh.run('mkdir -p ' + shlex.quote(jdir) + ' ' + shlex.quote(jobs_dir + '/.queue'))
             ssh.upload_bytes(script.encode(), jdir + '/run.sh')
             batches = -(-mapped['num_molecules'] // mapped['batch_size'])
