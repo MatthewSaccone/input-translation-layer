@@ -2,7 +2,11 @@
 // can be syntax-checked on its own. Both fields are password inputs and are cleared after saving.
 import {createElement as h,useCallback,useEffect,useState} from 'react';
 import {Button} from './Button';
-import {clearMacAmpConnection,describeMacAmp,readMacAmpConnection,saveMacAmpConnection,startMacAmp,stopMacAmp} from './ownerMacAmp.js';
+import {OWNER_STATUS_EVENT,clearMacAmpConnection,describeMacAmp,readMacAmpConnection,saveMacAmpConnection,startMacAmp,stopMacAmp} from './ownerMacAmp.js';
+
+function notifyOwnerStatus(){
+  try{globalThis.dispatchEvent?.(new Event(OWNER_STATUS_EVENT));}catch{/* ignore */}
+}
 
 export function MacAmpConnection(){
   const [status,setStatus]=useState(null);
@@ -12,7 +16,7 @@ export function MacAmpConnection(){
   const [error,setError]=useState('');
   const run=useCallback(async action=>{
     setBusy(true);setError('');
-    try{setStatus(await action());setLink('');setApiKey('');}
+    try{const next=await action();setStatus(next);setLink('');setApiKey('');notifyOwnerStatus();}
     catch(e){setError(e instanceof Error?e.message:'The MAC-AMP connection could not be updated.');}
     finally{setBusy(false);}
   },[]);
@@ -24,7 +28,7 @@ export function MacAmpConnection(){
   const starting=status?.launcher?.state==='starting';
   useEffect(()=>{
     if(!starting)return undefined;
-    const timer=setInterval(()=>{readMacAmpConnection().then(setStatus).catch(()=>{});},3000);
+    const timer=setInterval(()=>{readMacAmpConnection().then(next=>{setStatus(next);if(next.ready||next.launcher.state!=='starting')notifyOwnerStatus();}).catch(()=>{});},3000);
     return()=>clearInterval(timer);
   },[starting]);
   if(!status||!status.enabled)return null;

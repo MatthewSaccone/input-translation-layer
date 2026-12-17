@@ -291,10 +291,12 @@ class MacAmpConnectorTests(unittest.TestCase):
 
     # -- mapper -----------------------------------------------------------------------------------
     def test_mapper_accepts_interpreter_spellings(self):
-        m = map_mac_amp({"parameters": {"num_samples": 4, "max_seq_len": 30, "target_organism": "Escherichia coli"}})
-        self.assertTrue(m.runnable, m.blockers)
-        self.assertEqual(m.native_request["task"], {"count": 4, "max_length": 30, "target": "E. coli"})
-        self.assertEqual(m.native_request["canonical_prompt"], "Generate 4 AMP sequences with maximum length = 30 against E. coli")
+        for organism in ("Escherichia coli", "E.coli", "ecoli", "EC", "大肠杆菌"):
+            with self.subTest(organism=organism):
+                m = map_mac_amp({"parameters": {"num_samples": 4, "max_seq_len": 30, "target_organism": organism}})
+                self.assertTrue(m.runnable, m.blockers)
+                self.assertEqual(m.native_request["task"], {"count": 4, "max_length": 30, "target": "E. coli"})
+                self.assertEqual(m.native_request["canonical_prompt"], "Generate 4 AMP sequences with maximum length = 30 against E. coli")
         m = map_mac_amp({"parameters": {"num_samples": 4, "target_organism": "E. coli"}})
         self.assertEqual(m.native_request["task"]["max_length"], 40)
 

@@ -2,6 +2,7 @@
 // OpenAI key are sent to this app's own server and kept in its memory only. Nothing here stores
 // them in the browser, and the server never sends either back.
 const ENDPOINT='/api/hulab/macamp-connection';
+export const OWNER_STATUS_EVENT='hulab-owner-status-change';
 
 const LAUNCHER_STATES=['stopped','starting','running','failed'];
 export function normalizeMacAmp(data){

@@ -319,8 +319,27 @@ function ResourceBrowser({onBack, inventory, modelControl}) {
     setSetup({agent, modelId:template.runtimeModel});
   }
 
-  function startAgent(template) {
+  async function startAgent(template) {
     const agent = activateAgentTemplate(template, agents, t);
+    if (ownerMode) {
+      try {
+        const res = await fetch('/api/hulab/owner-chats/' + encodeURIComponent(newId('chat')) + '/agent', {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({agent_id: agent.id, agent_name: agent.name, revision: 0}),
+        });
+        if (res.ok) {
+          const updated = await res.json();
+          if (updated?.id) {
+            navigate('agent-chat/' + encodeURIComponent(agent.id) + '/' + encodeURIComponent(updated.id));
+            return;
+          }
+        }
+      } catch {
+        // Fall through to unsaved draft route where user can click Save agent selection.
+      }
+    }
     navigate('agent-chat/' + encodeURIComponent(agent.id));
   }
 
@@ -333,8 +352,11 @@ function ResourceBrowser({onBack, inventory, modelControl}) {
         await installBuiltin(item.id,zh);
         notify(local('已下载到「我的数据」 · ','Saved in My data · ')+name(item));setChooser(null);return;
       }
-      if (item.template?.startInChat) { startAgent(item.template); return; }
-      if (item.template?.runtimeModel) { setupAgent(item.template); return; }
+      if (item.template?.startInChat) { await startAgent(item.template); return; }
+      if (item.template?.runtimeModel) {
+        if (ownerMode) { await startAgent(item.template); return; }
+        setupAgent(item.template); return;
+      }
       if (item.kind === 'model') {
         if (!bridge) throw new Error(local('网页版不会把模型下载到本机，请在 HU LAB 桌面 App 中获取。', 'The website does not download models to this computer. Get them in the HU LAB desktop app.'));
         if (manifest.status !== 'ready') throw new Error(local('请先重试读取模型下载文件。', 'Retry loading the model download files first.'));
@@ -435,11 +457,15 @@ function ResourceBrowser({onBack, inventory, modelControl}) {
     }
     const template = item.template || (item.agent && AGENT_TEMPLATES.find(t=>t.id === item.agent.templateId));
     if (template?.startInChat && !item.agent) {
-      try { startAgent(template); } catch (error) { notify(error.message); }
+      try { await startAgent(template); } catch (error) { notify(error.message); }
       return;
     }
-    if (template?.runtimeModel && (!item.agent || item.agent.tools.includes('model:' + template.runtimeModel))) {
+    if (!ownerMode && template?.runtimeModel && (!item.agent || item.agent.tools.includes('model:' + template.runtimeModel))) {
       try { setupAgent(template, item.agent); } catch (error) { notify(error.message); }
+      return;
+    }
+    if (ownerMode && template?.runtimeModel && !item.agent) {
+      try { await startAgent(template); } catch (error) { notify(error.message); }
       return;
     }
     if (item.agent) navigate('agent-chat/' + encodeURIComponent(item.id));

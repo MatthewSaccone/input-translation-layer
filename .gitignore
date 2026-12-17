@@ -24,7 +24,7 @@ env/
 data/
 outputs/
 checkpoints/
-models/
+/models/
 dist/
 build/
 *.egg-info/
